@@ -92,7 +92,10 @@ Builds a character the way you would in game and works out what it does: **DPS f
 
 ### How it decides
 
-- **The rotation is chosen for you.** It tries every rotation your class has and keeps the one with the most single-target damage, or the most threat for tanks.
+- **The rotation is chosen for you.** It tries every rotation your class has. Single target, burst AoE and sustained AoE each keep their own best rotation (tanks: the most threat).
+  - A Cat Form Druid may shift out to Hurricane a pack. Shifting out is free, but each pull is charged one Cat Form shift back (55% of base mana, less with Natural Shapeshifter).
+  - A Survival Hunter may step back to range for AoE (Multi-Shot, Volley, Explosive Trap).
+  - Debuffs the spec applies itself (Sunder Armor, Expose Armor, Faerie Fire, Curse of the Elements) are only used when they add damage.
 - **Only what your build knows is used.**
   - Every spell is used at the highest rank available at your level.
   - Abilities that come from a talent are only used if you took that talent.
@@ -116,6 +119,7 @@ Compares **all 28 WoW Forever specs at level 60**. Each spec uses a 51-point bui
   - **Single-target DPS:** against a level-63 raid boss, in a 2-minute fight.
   - **Burst AoE DPS:** total damage to four level-60 elites in a 30-second pull, starting with full mana.
   - **Sustained AoE DPS:** the same pull, pull after pull, with one mana bar lasting 2 minutes of pulls.
+  - AoE uses the same rotation style as the spec's single target, except Survival Hunters, who switch to ranged AoE because it beats their melee AoE.
 - **TPS tab:** single-target and AoE threat for the four specs that can tank.
 - **HPS tab:** healing per second and time until out of mana for the five healing specs.
 
@@ -130,11 +134,11 @@ They use the same models. The charts fight a **level-63 raid boss** for single t
 ## Ground rules all three tools share
 
 - **WoW Forever's numbers come first.** Spells, talents and items come from Wowhead's live WoW Forever data. Where Forever publishes no number, Classic's formulas, coefficients and hit tables are used.
-- **Self-buffs only.** No raid buffs or debuffs, and no consumables. The numbers describe playing on your own or in a normal group, not a raid ranking.
+- **Self-buffs and the spec's own debuffs only.** No raid buffs or other players' debuffs, and no consumables. The numbers describe playing on your own or in a normal group, not a raid ranking.
 - **Everything is limited:** mana, Rage, Energy, health and cooldowns.
 - **Talent damage bonuses are added together**, not multiplied, unless a talent says otherwise.
 - **Pets:** Hunters use a Cat. Warlocks use the Succubus, or the Imp before level 20.
-- **Survival Hunters** are played as melee.
+- **Survival Hunters** are played as melee in single target.
 
 ---
 

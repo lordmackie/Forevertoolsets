@@ -123,7 +123,9 @@ def rotation_name(cls, key, level, detail):
     elif cls == 'Shaman':
         prefix = 'Melee' if key == 'enhancement-shaman' else 'Caster'
     elif cls == 'Hunter':
-        prefix = 'Melee' if key == 'survival-hunter' else 'Ranged'
+        # a Hunter with no ranged weapon (or Survival) fights in melee: name it after what was actually used
+        shots = any(isinstance(v, (int, float)) and v > 0 and ('Shot' in k or 'Sting' in k or 'Volley' in k) for k, v in (detail or {}).items())
+        prefix = 'Ranged' if key != 'survival-hunter' and shots else 'Melee'
     elif cls == 'Paladin' and key == 'protection-paladin' and K('Righteous Fury'):
         prefix = 'Righteous Fury'
     agg = {}
@@ -153,22 +155,51 @@ def calculate(payload):
     best = None
     chart = M.MODE == 'chart'                       # tests: the DPS Charts rank tank specs by their damage rotation
     cands = ([x for x in SPECS[cls] if x[0] == TANK[cls]] if chart else []) if tank else [x for x in SPECS[cls] if x[2] == 'dps']
+    def aoe_runs(key):
+        ae, b2 = fn(key, 'aoe')
+        aes, b4 = fn(key, 'aoe_sus')                                      # sustained: one mana bar per 2 minutes of pulls
+        if cls != 'Paladin':
+            e1, b3 = fn(key, 'elite1')
+            if e1 > ae: ae, b2 = e1, b3
+            e1s, b5 = fn(key, 'elite1_sus')
+            if e1s > aes: aes, b4 = e1s, b5
+        return ae, b2, aes, b4
+    runs = []
     for key, label, _ in cands:
         M.B[key] = (cls.lower(), talents); M.G[key] = prof
         try:
             st, b1 = fn(key, 'boss')
-            ae, b2 = fn(key, 'aoe')
-            aes, b4 = fn(key, 'aoe_sus')                                  # sustained: one mana bar per 2 minutes of pulls
-            if cls != 'Paladin':
-                e1, b3 = fn(key, 'elite1')
-                if e1 > ae: ae, b2 = e1, b3
-                e1s, b5 = fn(key, 'elite1_sus')
-                if e1s > aes: aes, b4 = e1s, b5
+            ae, b2, aes, b4 = aoe_runs(key)
         except Exception as e:                                                # a rotation the build can't do
             continue
-        if best is None or st > best['st']:
-            best = dict(st=float(st), aoe=float(ae), aoe_sus=float(aes), rotation=rotation_name(cls, key, level, b1), rotation_aoe=rotation_name(cls, key, level, b2),
-                        rotation_aoe_sus=rotation_name(cls, key, level, b4), st_detail=clean(b1), aoe_detail=clean(b2), aoe_sus_detail=clean(b4))
+        runs.append(dict(key=key, st=st, b1=b1, ae=ae, b2=b2, aes=aes, b4=b4))
+    if runs:
+        top = max(runs, key=lambda r: r['st'])
+        if chart:
+            # the DPS Charts rank each spec by its own rotation: AoE comes from the rotation that wins single target
+            # (a Survival Hunter may switch to its ranged AoE when that is better)
+            pool = runs if (cls == 'Hunter' and top['key'] == 'survival-hunter') else [top]
+        else:
+            # the calculator: single target, burst AoE and sustained AoE each take the class's best rotation for that fight
+            # (a Cat may shift out to Hurricane a pack, a Survival Hunter may Volley it)
+            pool = runs
+        notes = {}
+        if cls == 'Druid' and top['key'] == 'feral-dps-druid' and M.R('Cat Form', 'avail', cls='druid'):
+            # a Cat that shifts out to cast has to shift back: one Cat Form (55% of base mana) per pull
+            for r in pool:
+                if r['key'] != 'balance-druid': continue
+                M.RESHIFT[0] = True
+                try:
+                    r['ae'], r['b2'], r['aes'], r['b4'] = aoe_runs(r['key'])
+                finally:
+                    M.RESHIFT[0] = False
+                r['note'] = 'Shifts out of Cat Form to cast, then back: one Cat Form shift per pull is charged.'
+        ba = max(pool, key=lambda r: r['ae']); bs = max(pool, key=lambda r: r['aes'])
+        best = dict(st=float(top['st']), rotation=rotation_name(cls, top['key'], level, top['b1']), st_detail=clean(top['b1']),
+                    aoe=float(ba['ae']), rotation_aoe=rotation_name(cls, ba['key'], level, ba['b2']), aoe_detail=clean(ba['b2']),
+                    aoe_sus=float(bs['aes']), rotation_aoe_sus=rotation_name(cls, bs['key'], level, bs['b4']), aoe_sus_detail=clean(bs['b4']))
+        if ba.get('note'): best['note_aoe'] = ba['note']
+        if bs.get('note'): best['note_aoe_sus'] = bs['note']
     # ---- Tanks: the rotation is played for threat; its damage is the tank's DPS ----
     if tank:
         key = TANK[cls]

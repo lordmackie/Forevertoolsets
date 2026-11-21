@@ -162,9 +162,10 @@ details li{color:#cfcabb;font-size:14px;margin:4px 0}
     <summary>How the calculation works</summary>
     <ul>
       <li>It runs the same models as the DPS Charts: Rage, Energy, mana and cooldowns are limited, self-buffs only. The enemies are elites of your level: one for single target (a 2-minute fight), four for AoE (a 30-second pull; DoTs only tick while it lasts and long cooldowns average out over a run of pulls). Burst AoE starts the pull with full mana, as if you drank before it. Sustained AoE is the same pull fought again and again without drinking: one mana bar, plus regeneration, lasts 2 minutes of pulls (Warlocks' Life Tap health too), so mana-hungry casters drop the most. (The DPS Charts use a raid boss 3 levels above for single target, so level-60 single-target numbers here are higher than the charts'.)</li>
-      <li>Your rotation is chosen for you. Every rotation your class has is tried, and the one with the most single-target damage wins. The panel names the stance or form and the abilities it actually used.</li>
+      <li>Your rotations are chosen for you. Every rotation your class has is tried, and single target, burst AoE and sustained AoE each get the one that does the most damage in that fight, so they can differ (a Cat Druid may shift out to cast Hurricane on a pack, a Survival Hunter may Volley it). Select a result box to see its rotation, with the stance or form and the abilities it actually used.</li>
       <li>Only what your build knows is used: each spell at the highest rank you can have at your level, abilities a talent teaches only if you took that talent, and stances, forms, pets, poisons, totems and mana tools from the level they are learned (for example Defensive Stance at 10, Berserker Stance at 30, Bear Form at 10, Cat Form at 20, the Succubus at 20). Base stats, mana and the enemies' armor scale with level.</li>
       <li>Casters may mix in a lower rank of their filler spell (Lightning Bolt, Shadow Bolt, Smite, Wrath, Starfire, Frostbolt) when mana is short. Under Forever's downranking rule a rank keeps its full spell power bonus for 17 levels after you learn it, then loses 5% per level.</li>
+      <li>Specs also use their own debuffs and cooldowns when they add damage: Sunder Armor (Warriors), Expose Armor (Rogues), Faerie Fire (Cat Druids), Curse of the Elements (Warlocks) and Ice Barrier (Frost Mages). Each shows in the breakdown as the damage it adds.</li>
       <li>Mages can freeze the elite with Frost Nova and follow with a shattered Ice Lance (four times the damage) or Frostbolt, once per Frost Nova cooldown. It's only used when it adds damage within your mana, mostly at lower levels and with Shatter. Raid bosses can't be frozen, so the DPS Charts don't use it.</li>
       <li>Tanks play their role: the rotation is chosen for the most threat (a Paladin uses Seal of Fury once learned), and the DPS shown is that rotation's damage. Threat comes from the same models as the TPS chart. Healers: healing per second casting non-stop on one target (the tank), and the time until out of mana from full.</li>
       <li>Item stats, talents and spell data come from Wowhead's WoW Forever data. Item icons and talent icons are Wowhead's.</li>
@@ -387,8 +388,8 @@ function render(r){
   const d=r.dps;
   if(d){h+=tiles('dps',[
       {label:'Single-target DPS',val:d.st,name:'Single-target rotation',rot:d.rotation,det:d.st_detail,note:d.note},
-      {label:'Burst AoE DPS',val:d.aoe,name:'Burst AoE rotation',rot:d.rotation_aoe,det:d.aoe_detail,note:d.note},
-      {label:'Sustained AoE DPS',val:d.aoe_sus,name:'Sustained AoE rotation',rot:d.rotation_aoe_sus,det:d.aoe_sus_detail,note:d.note}]);}
+      {label:'Burst AoE DPS',val:d.aoe,name:'Burst AoE rotation',rot:d.rotation_aoe,det:d.aoe_detail,note:d.note_aoe||d.note},
+      {label:'Sustained AoE DPS',val:d.aoe_sus,name:'Sustained AoE rotation',rot:d.rotation_aoe_sus,det:d.aoe_sus_detail,note:d.note_aoe_sus||d.note}]);}
   else h+='<p class="note">No damage rotation is possible with these selections.</p>';
   if(r.tps){h+=`</div><div class="blk"><h2>Threat</h2>`+tiles('tps',[
       {label:'Single-target TPS',val:r.tps.st,name:'Single-target threat',rot:r.tps.rotation,det:r.tps.st_detail,note:r.tps.note},

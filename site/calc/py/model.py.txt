@@ -21,6 +21,7 @@ import json, math, os
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 FIGHT = 120.0
+RESHIFT = [False]   # a Cat Form build that shifts out to cast: one Cat Form shift back per pull is charged
 ST_FIGHT, AOE_FIGHT = 120.0, 30.0     # single target: a 2-minute fight; AoE: a 30-second pull of four elites
 SUSTAIN, SUSTAIN_WINDOW = False, 120.0  # sustained AoE: one mana (and Life Tap health) bar lasts 2 minutes of pulls
 
@@ -123,7 +124,7 @@ def lp_alloc(items, budget, gcd_budget=1.0):
     c = [-it['val'] for it in items]
     A = [[it['cost'] for it in items], [it['gcd'] for it in items]]
     b = [max(0.0, budget), gcd_budget]
-    res = linprog(c, A_ub=A, b_ub=b, bounds=[(0, it['cap']) for it in items], method='highs')
+    res = linprog(c, A_ub=A, b_ub=b, bounds=[(it.get('lo', 0.0), it['cap']) for it in items], method='highs')
     return {it['name']: (res.x[k] if res.success else 0.0) for k, it in enumerate(items)}
 
 
@@ -234,7 +235,7 @@ def caster_rotation(entries, haste, gcd=1.5):
 # =====================================================================
 
 
-def warrior(key, tname, tps=False):
+def warrior(key, tname, tps=False, sunder=False):
     t = TGT[tname]; n = t['n']
     s = char(key)
     s['attack_power'] += 241 * R('Battle Shout', cls='warrior')                    # Battle Shout (self)
@@ -252,7 +253,10 @@ def warrior(key, tname, tps=False):
     ign = 0.15 if T('Weaponmaster') and w['type'] in ('Mace', 'Staff') else 0
     M = Melee(t, s['hit'], s['expertise'], crit, dual=bool(oh), front=prot)
     MO = Melee(t, s['hit'] + (10 / 3) * T('Furious Precision', 0), s['expertise'], crit, dual=True) if oh else None
-    arm = armor_mult(t, ign)
+    sunder_casts = (5 + max(0.0, FIGHT - 7.5) / 30) if sunder else 0.0       # 5 stacks at the pull, refreshed every 30 s
+    # Sunder Armor kept at 5 stacks (our own debuff): armor removed, averaged over the fight (about 6 s to stack up)
+    sunder_red = 5 * 450 * R('Sunder Armor') * max(0.0, 1 - 6 / FIGHT) if sunder else 0.0
+    arm = armor_mult(dict(t, armor=max(0.0, t['armor'] - sunder_red)), ign)
     dmg_mult = 1 + (0.02 * T('Two-Handed Weapon Specialization', 0) if two else 0) + (0.10 if defensive and T('Bastion') else 0) \
         - (0.10 if defensive else 0)                                       # Defensive Stance -10% damage dealt (Classic)
     if T('Death Wish'): dmg_mult += 0.20 * up(30, 180)
@@ -329,7 +333,7 @@ def warrior(key, tname, tps=False):
     if T('Spearing Strike'): abil.append(('Spearing Strike', 0.75 * wn * arm * ym, 0, 15, 1 / 20))
     if stance == 'battle' and R('Rend', 'avail'):
         abil.append(('Rend', 147 * R('Rend') * (1 + 0.35 * T('Improved Rend', 0) / 3) * M.land_y * (1 + M.crit), 0, 10, 1 / 21))
-    if n > 1 and stance != 'berserker' and R('Thunder Clap', 'avail'):
+    if stance != 'berserker' and R('Thunder Clap', 'avail') and (n > 1 or not tps):
         abil.append(('Thunder Clap', 103 * R('Thunder Clap') * min(n, 4) * M.land_y * (1 + M.crit), 0, 20 - 2 * T('Improved Thunder Clap', 0), 1 / 6))
     if n > 1 and stance == 'battle' and T('Sweeping Strikes'):
         abil.append(('Sweeping Strikes', 5 * swing * arm * wm, 0, 10, 1 / 30))
@@ -378,17 +382,17 @@ def warrior(key, tname, tps=False):
         unscaled = 5 * (20 / 60 * K('Bloodrage') + 5 * 0.25 * (1 if tname == 'boss' else 4) * (T('Shield Specialization', 0) / 5) / 2.0)
         th['Rage gained (Bloodrage, Shield Specialization)'] = unscaled
         return sum(th.values()), th
-    gcd_left = 1.0
-    for name, dmg, _, cost, rate in abil:
-        cost = max(0, cost - focused)
-        r = min(rate, max(0.0, rage) / max(cost, 1e-9), gcd_left / 1.5)
-        rage -= r * cost; gcd_left -= r * 1.5
-        br[name] = r * dmg * dmg_mult
-    # Heroic Strike / Cleave dump the rest of the rage, replacing white swings
+    # Rage and global cooldowns go to the abilities that give the most damage (linear program); Heroic Strike /
+    # Cleave replace a main-hand white swing, so each also costs that swing's Rage
     hs_cost = 15 - T('Improved Heroic Strike', 0)
-    # each one replaces a main-hand white swing, and that swing's Rage is lost too
     cleave = n > 1 and R('Cleave', 'avail')
+    q_name = 'Cleave' if cleave else 'Heroic Strike'
     q_cost = (20 + rage_mh) if cleave else (hs_cost + rage_mh)
+    q_dmg = ((swing + 50 * R('Cleave')) * arm * ym * 2 - swing * wm * arm) if cleave else ((swing + 157 * R('Heroic Strike')) * arm * ym - swing * wm * arm)
+    q_ok = R(q_name, 'avail') > 0
+    rage -= sunder_casts * max(0, 15 - T('Improved Sunder Armor', 0) - focused) / FIGHT
+    gcd_budget = 1.0 - sunder_casts * 1.5 / FIGHT
+    rend_first = T('Bloodthrill') and any(a_[0] == 'Rend' for a_ in abil)      # Bloodthrill's Overpowers need Rend up
     # the share of main-hand swings with Heroic Strike / Cleave queued; while queued the off-hand drops the dual-wield
     # miss penalty, which also raises its Rage (solved together, a few rounds)
     q, extra_white, extra_rage = 0.0, 0.0, 0.0
@@ -398,20 +402,32 @@ def warrior(key, tname, tps=False):
             extra_rage = oswings * 1.73 * oh['speed'] * (land_q - (MO.land_w + ocs)) * (1 + 0.1 * T('Dual Wield Specialization', 0)) \
                 + oswings * q * (MOq.land_w - MO.land_w) * 0.6 * T('Unbridled Wrath', 0) / 5
             extra_white = oswings * osw * arm * q * (owm_q - owm)
-        uses = min(swings, max(0.0, rage + extra_rage) / q_cost)
-        q = uses / swings if swings else 0.0
-    if cleave:
-        br['Cleave'] = uses * ((swing + 50 * R('Cleave')) * arm * ym * 2 - swing * wm * arm) * dmg_mult
-    else:
-        br['Heroic Strike'] = uses * ((swing + 157 * R('Heroic Strike')) * arm * ym - swing * wm * arm) * dmg_mult
+        items = [dict(name=nm, val=dmg * dmg_mult, cost=max(0, cost - focused), cap=rate, gcd=1.5,
+                      lo=(rate if rend_first and nm == 'Rend' else 0.0)) for nm, dmg, _, cost, rate in abil]
+        if q_ok: items.append(dict(name=q_name, val=q_dmg * dmg_mult, cost=q_cost, cap=swings, gcd=0.0))
+        alloc = lp_alloc(items, rage + extra_rage, max(0.0, gcd_budget))
+        q = alloc.get(q_name, 0.0) / swings if swings else 0.0
+    for it in items:
+        if alloc[it['name']] > 1e-9: br[it['name']] = alloc[it['name']] * it['val']
+    if T('Deep Wounds'):                                 # crits from what the rotation actually uses
+        crit_rate = swings * cshare + sum(alloc[it['name']] for it in items if it['gcd'] > 0) * M.crit \
+            + alloc.get(q_name, 0.0) * M.crit + (oswings * ocs if oh else 0)
+        br['Deep Wounds'] = 0.6 * T('Deep Wounds') / 3 * (w['dps'] * spd + ap / 14 * spd) / 12 * (1 - math.exp(-crit_rate * 12)) * min(n, 1 + (n - 1) * 0.5) * (1 + M.crit)
+    if sunder: br['Sunder Armor (5 stacks kept up)'] = 0.0
     br['Melee swings'] = (white + extra_white) * dmg_mult
-    return sum(br.values()), br
+    total = sum(br.values())
+    if not sunder and n == 1 and WAR_SUNDER_OPTION and R('Sunder Armor', 'avail'):
+        v2, br2 = warrior(key, tname, sunder=True)           # the same, with Sunder Armor kept at 5 stacks: keep the better
+        if v2 > total:
+            br2.pop('Sunder Armor (5 stacks kept up)', None)
+            return v2, show_gain(br2, v2, v2 - total, 'Sunder Armor (armor removed)')
+    return total, br
 
 
 # =====================================================================
 # ROGUE
 # =====================================================================
-def rogue(key, tname, _snd=True):
+def rogue(key, tname, _snd=True, expose=False):
     t = TGT[tname]; n = t['n']
     s = char(key); tal = s['tal']; g = s['g']; T = tal.get
     mh, oh = g['mh'], g.get('oh')
@@ -423,7 +439,9 @@ def rogue(key, tname, _snd=True):
     hit = s['hit'] + T('Precision', 0)
     M = Melee(t, hit, s['expertise'] + T('Weapon Expertise', 0), crit, dual=bool(g.get('oh')))
     hs5 = T('Hack and Slash') == 5
-    arm = armor_mult(t, 0.03 * T('Serrated Blades', 0) + (0.15 if hs5 and mh['type'] == 'Mace' else 0))   # Hack and Slash (Mace)
+    # Expose Armor kept up (our own debuff, 5 points, 30 s): its armor, averaged over the fight (about 5 s to apply)
+    ea_red = 2250 * R('Expose Armor') * (1 + 0.25 * T('Improved Expose Armor', 0)) * max(0.0, 1 - 5 / FIGHT) if expose else 0.0
+    arm = armor_mult(dict(t, armor=max(0.0, t['armor'] - ea_red)), 0.03 * T('Serrated Blades', 0) + (0.15 if hs5 and mh['type'] == 'Mace' else 0))   # Hack and Slash (Mace)
     hs_extra = 0.05 if hs5 and mh['type'] in ('Axe', 'Sword') else 0.0     # Hack and Slash (Axe/Sword): 5% extra attacks
     snd_on = R('Slice and Dice', 'avail') > 0 and _snd
     haste = (1 + s['haste'] / 100) * (1.30 if snd_on else 1.0)                   # Slice and Dice kept up
@@ -501,8 +519,9 @@ def rogue(key, tname, _snd=True):
         # energy: b*bcost + gs*40 + ev*(evis-refund) + dm*dm_cost + SnD = energy
         # points: b*bcp_eff + gs + Shank + Premeditation = (ev + dm)*cp_per_fin + SnD
         bcp_eff = bcp + sf * bcrit
-        e_left = energy - snd_energy - gs_rate * 40 - gar_rate * 50 - rup * (25 - refund)
-        cp_free = cp_shank + gs_rate + cp_prem - snd_cp + gar_rate * gar_cp * M.land_y - rup * cp_per_fin
+        ea = (1 / 30) if expose else 0.0                                     # Expose Armor refreshed every 30 s
+        e_left = energy - snd_energy - gs_rate * 40 - gar_rate * 50 - rup * (25 - refund) - ea * (25 - refund)
+        cp_free = cp_shank + gs_rate + cp_prem - snd_cp + gar_rate * gar_cp * M.land_y - rup * cp_per_fin - ea * cp_per_fin
         fc = evis_cost - refund
         out = {}
         for dm in ([i / 200 for i in range(21)] if T('Death Mark') else (0.0,)):   # Death Marks per second, up to its 10 s cooldown
@@ -535,6 +554,7 @@ def rogue(key, tname, _snd=True):
         parts = solve(*bl)
         if parts and (best is None or sum(parts.values()) > sum(best.values())): best = parts
     if best is None:                                                          # Slice and Dice unaffordable: try without it
+        if expose: return -1.0, {}
         return rogue(key, tname, False) if _snd else (sum(br.values()), br)
     br.update(best)
     tot = sum(br.values())
@@ -542,9 +562,13 @@ def rogue(key, tname, _snd=True):
         direct = tot - br.get('Rupture', 0) - br.get('Garrote', 0)       # bleeds are not copied
         if bf: br['Blade Flurry (second target)'] = bf * direct
         tot += bf * direct       # Blade Flurry: every attack also hits a second target while it lasts
-    if _snd and snd_on:
+    if _snd and snd_on and not expose:
         alt = rogue(key, tname, False)
-        if alt[0] > tot: return alt
+        if alt[0] > tot: tot, br = alt
+    if not expose and n == 1 and ROGUE_EA_OPTION and R('Expose Armor', 'avail'):
+        alt = rogue(key, tname, _snd, expose=True)                           # the same with Expose Armor kept up: keep the better
+        if alt[0] > tot:
+            return alt[0], show_gain(alt[1], alt[0], alt[0] - tot, 'Expose Armor (armor removed)')
     return tot, br
 
 
@@ -552,7 +576,7 @@ def rogue(key, tname, _snd=True):
 # HUNTER
 # =====================================================================
 HUNTER_COST = {'Arcane Shot': 0.11 * 1342, 'Summon Hawk': 0.11 * 1342, 'Serpent Sting': 250, 'Aimed Shot': 310, 'Sniper Shot': 365,
-               'Multi-Shot': 0.139 * 1342, 'Volley': 490, 'Explosive Trap': 520}
+               'Multi-Shot': 0.139 * 1342, 'Volley': 490, 'Explosive Trap': 520, 'Immolation Trap': 245}
 
 
 def hcost(name):
@@ -655,6 +679,9 @@ def hunter(key, tname):
                mk('Mongoose Bite', 'rate', mbite, 1.5, fixed_ct=True, rate=mongoose_rate, cost=65 * rmana),
                mk('Lacerate', 'dot', lac, 1.5, fixed_ct=True, dur=21, cost=80 * rmana)]
         if T('Strider Kick'): ent.append(mk('Strider Kick', 'cd', strider, 1.5, fixed_ct=True, cd=8, cost_lv=0.0581 * 1342 * lin() * rmana))
+        if n == 1 and R('Immolation Trap', 'avail'):                        # dropped under the target: 690 Fire over 15 s, 30 s cd
+            ent.append(mk('Immolation Trap', 'cd', 690 * R('Immolation Trap') * (1 + 0.15 * T('Clever Traps', 0)) * spell_mult(t, hit, crit)[0], 1.5,
+                          fixed_ct=True, cd=30, cost=245 * rmana))
         if n > 1: ent.append(mk('Explosive Trap', 'cd', (236 + 330) * R('Explosive Trap') * 4 * (1 + 0.15 * T('Clever Traps', 0)) * spell_mult(t, hit, crit)[0], 1.5,
                                 fixed_ct=True, cd=30, cost=520 * rmana))
         ent.append(mk('Wing Clip', 'fill', wing, 1.5, fixed_ct=True, cost=80 * rmana))
@@ -802,11 +829,11 @@ def rot_mana(key, s, entries, haste, cmult=1.0, extra_mps=0.0, gcd=1.5):
     from lp import linprog
     budget, acts, wand, hp_budget = mana_budget(key, s, haste)
     budget -= extra_mps
-    names, d, tm, mn, ub, hl = [], [], [], [], [], []
+    names, d, tm, mn, ub, hl, lo_ = [], [], [], [], [], [], []
     extra_ = []
     for e in entries:
         if e.get('dr'):
-            e.setdefault('cost_lv', e.get('cost', COST.get(e['name'], 0)) * cost_r(e['name']))
+            e.setdefault('cost_lv', e.get('cost', COST.get(e['name'], COST.get(spell_base(e['name']), 0))) * cost_r(e['name']))
             extra_ += downranks(e, *e['dr'])
     for e in entries + extra_:
         t = max(max(e['ct'], gcd) / haste, 1.0) if not e.get('fixed_ct') else e['ct']
@@ -816,17 +843,22 @@ def rot_mana(key, s, entries, haste, cmult=1.0, extra_mps=0.0, gcd=1.5):
         names.append(e['name']); d.append(e['dmg'] * (1 if R(spell_base(e['name']), 'avail') or e.get('always') else 0)); tm.append(t)
         # 'cost' is the level-60 mana cost, scaled here to the rank known at this level; 'cost_lv' is already scaled
         # (entries that mix several spells, % of base mana costs, downranks)
-        lv_cost = e['cost_lv'] if 'cost_lv' in e else e.get('cost', COST.get(e['name'], 0)) * cost_r(e['name'])
-        mn.append(lv_cost * cmult); ub.append(cap)
+        lv_cost = e['cost_lv'] if 'cost_lv' in e else e.get('cost', COST.get(e['name'], COST.get(spell_base(e['name']), 0))) * cost_r(e['name'])   # a variant ('X (...)') costs what X costs
+        mn.append(lv_cost * cmult); ub.append(cap); lo_.append(min(e.get('lo', 0.0), cap) if cap is not None else e.get('lo', 0.0))
         hl.append(-e.get('heal', 0.0))
     for nm, gain, secs, cap, hcost in acts:
-        names.append(nm); d.append(0.0); tm.append(secs); mn.append(-gain); ub.append(cap); hl.append(hcost)
+        names.append(nm); d.append(0.0); tm.append(secs); mn.append(-gain); ub.append(cap); hl.append(hcost); lo_.append(0.0)
     if wand:
-        names.append('Wand' if s['cls'] in ('Mage', 'Priest', 'Warlock') else 'Melee (out of mana)'); d.append(wand); tm.append(1.0); mn.append(0.0); ub.append(None); hl.append(0.0)
+        names.append('Wand' if s['cls'] in ('Mage', 'Priest', 'Warlock') else 'Melee (out of mana)'); d.append(wand); tm.append(1.0); mn.append(0.0); ub.append(None); hl.append(0.0); lo_.append(0.0)
     A, bnd = [tm, mn], [1.0, max(budget, 0.0)]
+    # entries with a minimum rate (an upkeep the rotation commits to) must fit in the time and mana; if not, the
+    # rotation is not possible (the caller then keeps its other option)
+    if any(lo_) and (sum(l * t for l, t in zip(lo_, tm)) > 1.0 + 1e-9 or sum(l * m for l, m in zip(lo_, mn)) > max(budget, 0.0) + 1e-9
+                     or (hp_budget is not None and sum(l * h for l, h in zip(lo_, hl)) > hp_budget + 1e-9)):
+        return -1.0, {}
     if hp_budget is not None:
         A.append(hl); bnd.append(hp_budget)
-    res = linprog([-x for x in d], A_ub=A, b_ub=bnd, bounds=[(0, u) for u in ub], method='highs')
+    res = linprog([-x for x in d], A_ub=A, b_ub=bnd, bounds=[(l, u) for l, u in zip(lo_, ub)], method='highs')
     x = res.x
     share = {nm: x[i] * d[i] for i, nm in enumerate(names) if x[i] > 1e-9 and d[i] > 0}      # damage per second of each entry
     return float(-res.fun), share
@@ -851,7 +883,8 @@ def downranks(e, cls, spell, base, coef_sp, mult, level):
         ct = max(1.0, e['ct'] - (top[3] - r[3]))                       # talents cut the same time off every rank
         pen = min(1.0, max(0.0, 1 - max(0, level - 17 - r[0]) * 0.05))
         dmg = (base * r[1] / full[1] + coef_sp * min(1.0, r[3] / top[3]) * pen) * mult
-        out.append(mk(f"{spell} (rank {i + 1})", e['mode'], dmg, ct, cost_lv=e['cost_lv'] * r[2] / top[2], always=e.get('always', False)))
+        out.append(mk(f"{spell} (rank {i + 1})", e['mode'], dmg, ct, cost_lv=e['cost_lv'] * r[2] / top[2], always=e.get('always', False),
+                      **{k_: e[k_] for k_ in ('cd', 'dur', 'rate') if k_ in e}))
     return out
 
 
@@ -862,7 +895,22 @@ def spell_base(name):
     return name
 
 
+DRUID_FF = True            # Cat Form: Faerie Fire kept up on a single target
+WL_COE = True              # Warlocks: Curse of the Elements on a single target
+ROGUE_EA_OPTION = True     # Rogues: also try keeping Expose Armor up on a single target
+WAR_SUNDER_OPTION = True   # Warriors (damage): also try keeping 5 Sunder Armor stacks on a single target
+FIRE_MB_PROCS = True    # Fire: Missile Barrage procs from Fireball / Frostfire Bolt (and Arcane Blast)
+FIRE_AB_OPTION = True   # Fire: also try keeping one Arcane Blast stack up (Wowhead's Deep Fire rotation)
 NOVA_SHATTER = True     # calculator elites only: Frost Nova, then a shattered Ice Lance or Frostbolt
+
+
+def show_gain(br, total, gain, label):
+    """Breakdown for a rotation that keeps an armor debuff up: the debuff's own line is the damage it adds, and the
+    other lines are scaled so that the lines still add up to the total."""
+    k = (total - gain) / total if total > 0 else 1.0
+    out = {nm: v * k for nm, v in br.items() if isinstance(v, (int, float))}
+    out[label] = gain
+    return out
 
 
 def lv_cost(*parts):
@@ -879,12 +927,13 @@ def mk(name, mode, dmg, ct, **kw):
     d = dict(name=name, mode=mode, dmg=dmg, ct=ct); d.update(kw); return d
 
 
-def mage(key, tname):
+def mage(key, tname, ab_stack=False, ice_barrier=False):
     t = TGT[tname]; n = t['n']
     s = char(key)
     s['intellect'] += 31 * R('Arcane Intellect', cls='mage')                         # Arcane Intellect (self)
     tal = s['tal']; T = tal.get
     if T('Arcane Mind'): s['intellect'] *= 1 + 0.02 * T('Arcane Mind')
+    if ab_stack: s['spell_damage'] += 0.12 * s['intellect']                          # one Arcane Blast stack kept up: 12% of Intellect as spell damage
     hit = s['hit'] + 2 * T('Precision', 0)
     haste = 1 + s['haste'] / 100
     c0 = spell_crit(s, T('Arcane Instability', 0))
@@ -945,26 +994,39 @@ def mage(key, tname):
             br = {'Fire Blast': blast / blast_cd, 'Pyroblast': pyro_rate * pyro, fname: fill_rate * fill, 'Scorch': sc_rate * scorch}
             if T('Combustion'): br['Combustion'] = 3 * 0.5 * fill / FIGHT; dps += br['Combustion']
             hu = 1 / 3 if T('Heating Up') else 0          # Pyroblasts per Heating Up stack (3 stacks, 1.5 s cast)
-            pfrac = {}                                    # share of each entry's damage that is its Heating Up Pyroblasts
-            def pk(nm, dmg, ct, cost, stacks, **kw):
-                tot_ = dmg + stacks * hu * pyro
+            # Missile Barrage: Fireball / Frostfire Bolt 10% (Arcane Blast 20%) per point to make the next Arcane Missiles
+            # free and twice as fast (2.5 s)
+            mb = 0.1 * T('Missile Barrage', 0) * bool(K('Arcane Missiles')) * FIRE_MB_PROCS
+            am_fast = (1065 * R('Arcane Missiles') + 1.0 * sp_a) * gen * spell_mult(t, hit, c0)[0]
+            pfrac, mfrac = {}, {}                         # share of each entry's damage that is its Heating Up Pyroblasts / Missile Barrage
+            def pk(nm, dmg, ct, cost, stacks, mbp=0.0, **kw):
+                tot_ = dmg + stacks * hu * pyro + mbp * am_fast
                 pfrac[nm] = stacks * hu * pyro / tot_ if tot_ > 0 else 0.0
-                return mk(nm, kw.pop('mode', 'fill'), tot_, ct + stacks * hu * 1.5, cost_lv=lv_cost((nm, cost, 1), ('Pyroblast', 440, stacks * hu)), fixed_ct=False, **kw)
+                mfrac[nm] = mbp * am_fast / tot_ if tot_ > 0 else 0.0
+                return mk(nm, kw.pop('mode', 'fill'), tot_, ct + stacks * hu * 1.5 + mbp * 2.5, cost_lv=lv_cost((nm, cost, 1), ('Pyroblast', 440, stacks * hu)), fixed_ct=False, **kw)
             ent = [pk('Fire Blast', blast, 1.5, 340, 1 + blast_c, mode='cd', cd=blast_cd),
                    pk('Scorch (Improved Scorch upkeep)', scorch, 1.5, 150, fire_c, mode='rate', rate=sc_rate),
-                   pk(fname, fill, fill_ct, COST[fname], fill_c), pk('Scorch', scorch, 1.5, 150, fire_c)]
+                   pk(fname, fill, fill_ct, COST[fname], fill_c, mbp=mb), pk('Scorch', scorch, 1.5, 150, fire_c)]
+            if ab_stack:                                  # reapply one Arcane Blast stack every 18 s
+                ab1 = (249 * R('Arcane Blast') + 0.428 * sp_a) * gen * spell_mult(t, hit, c0 + 0.02 * T('Incineration', 0))[0]
+                e_ = pk('Arcane Blast (1 stack upkeep)', ab1, 1.5, 0, 0, mbp=2 * mb, mode='rate', rate=1 / 18)
+                e_.update(cost_lv=COST['Arcane Blast'] * lin(), lo=1 / 18); ent.append(e_)
             v, share = rot_mana(key, s, ent, haste, cost_mult(key, T, fire_c))
             bd = {}
-            for nm_, v_ in share.items():                 # show the Pyroblasts on their own line
-                f_ = pfrac.get(nm_, 0.0)
-                bd[nm_] = bd.get(nm_, 0) + v_ * (1 - f_)
+            for nm_, v_ in share.items():                 # show the Pyroblasts and Missile Barrage Arcane Missiles on their own lines
+                f_, m_ = pfrac.get(nm_, 0.0), mfrac.get(nm_, 0.0)
+                bd[nm_] = bd.get(nm_, 0) + v_ * (1 - f_ - m_)
                 if f_ > 0: bd['Pyroblast (Heating Up)'] = bd.get('Pyroblast (Heating Up)', 0) + v_ * f_
+                if m_ > 0: bd['Arcane Missiles (Missile Barrage)'] = bd.get('Arcane Missiles (Missile Barrage)', 0) + v_ * m_
             if T('Combustion'):
                 v += 3 * 0.5 * fill / FIGHT; bd['Combustion'] = 3 * 0.5 * fill / FIGHT
+            if FIRE_AB_OPTION and not ab_stack and K('Arcane Blast'):
+                v2, bd2 = mage(key, tname, ab_stack=True)  # the same rotation with one Arcane Blast stack kept up; keep the better
+                if v2 > v: return v2, bd2
             return v, bd
         bw = fire_hit(504.5 * 4 * R('Blast Wave', talent=True), 0.136 * 4, fire_c, mult=gen) * bool(T('Blast Wave') or R('Blast Wave', 'avail'))        # no Scorch stacks on the adds
         fs = fire_hit(426 * R('Flamestrike') * 4, 0.176 * 4, fire_c + 0.05 * T('Improved Flamestrike', 0), mult=gen) + fire_hit(332 * R('Flamestrike') * 4, 0.11 * 4, fire_c + 0.05 * T('Improved Flamestrike', 0), mult=gen)
-        ae = fire_hit(248.5 * R('Arcane Explosion') * 4, 0.143 * 4, c0, sp=sp_a, mult=gen)
+        ae = (248.5 * R('Arcane Explosion') * 4 + 0.143 * 4 * sp_a) * gen * spell_mult(t, hit, c0)[0]     # arcane: no Ignite
         ent = [mk('Blast Wave', 'cd', bw, 1.5, cd=45), mk('Flamestrike', 'dot', fs, 3.0, dur=8), mk('Arcane Explosion', 'fill', ae, 1.5)]
     elif key == 'frost-mage':
         fc = c0
@@ -976,45 +1038,87 @@ def mage(key, tname):
         il_frozen = (152 * R('Ice Lance') + 0.143 * sp_fr) * 4 * gen * m_frozen * (R('Ice Lance') > 0)
         fb_frozen = (488 * R('Frostbolt') + 0.814 * sp_fr) * gen * m_frozen
         am = (1065 * R('Arcane Missiles') + 1.0 * sp_a) * gen * spell_mult(t, hit, c0)[0]
+        # Ice Barrier kept up (talent): +15% Frost damage for 1 min, +5% more while the shield holds (about half the time)
+        ib = 1 + 0.15 + 0.05 * 0.5 if ice_barrier else 1.0
+        fb, il_frozen, fb_frozen = fb * ib, il_frozen * ib, fb_frozen * ib
+        ib_ent = [mk('Ice Barrier (kept up)', 'rate', 0.0, 1.5, rate=1 / 60, lo=1 / 60, cost=480, always=True)] if ice_barrier else []
         if n == 1:
-            # per Frostbolt: FoF charges -> Ice Lance (up to its 8 s cd) and a shattered Frostbolt; Missile Barrage -> fast Arcane Missiles
+            # per Frostbolt: frozen charges from Fingers of Frost and Frostbite (Frostbolt's chill may freeze the target
+            # for 5 s: about two frozen casts) -> Ice Lance (up to its 8 s cd) and shattered Frostbolts;
+            # Missile Barrage -> fast Arcane Missiles
+            charges = fof + 2 * 0.05 * T('Frostbite', 0)
             cyc_t = fb_ct / haste; cyc_d = fb
-            il_use = min(fof / 2, (cyc_t) / 8)
-            cyc_t += il_use * 1.5 / haste; cyc_d += il_use * (il_frozen) + (fof - il_use) * (fb_frozen - fb)
+            il_use = min(charges / 2, (cyc_t) / 8) * (R('Ice Lance') > 0)
+            cyc_t += il_use * 1.5 / haste; cyc_d += il_use * (il_frozen) + (charges - il_use) * (fb_frozen - fb)
             mb = 0.1 * T('Missile Barrage', 0)
             cyc_t += mb * 2.5 / haste; cyc_d += mb * am
             cyc = mk('Frostbolt cycle', 'fill', cyc_d, cyc_t * haste, cost_lv=lv_cost(('Frostbolt', 290, 1), ('Ice Lance', 160, il_use)))
-            return rot_mana(key, s, [cyc, mk('Fireball', 'fill', fire_hit(495 * R('Fireball'), 1.0, c0, sp=sp_f, mult=gen), 3.5)]
-                            + nova_shatter(cyc_d / cyc_t, fb_ct, True), haste, cost_mult(key, T))
-        coc = (347.5 * R('Cone of Cold') * 4 + 0.135 * 4 * sp_fr) * (gen + 0.0035 * 100 * T('Improved Cone of Cold', 0) / 3 * 0.35 * 0 + 0.117 * T('Improved Cone of Cold', 0)) * spell_mult(t, hit, fc, ice_cm)[0]
-        bliz = (148 * R('Blizzard') * 8 * 4 + 0.333 * 4 * sp_fr) * gen * spell_mult(t, hit, fc, ice_cm)[0]
+            ent = [cyc, mk('Fireball', 'fill', fire_hit(495 * R('Fireball'), 1.0, c0, sp=sp_f, mult=gen), 3.5)] + ib_ent
+            if R('Cone of Cold', 'avail') and T("Winter's Chill"):
+                # Winter's Chill: Frostbolts (and Fingers of Frost Ice Lances) stack it; the next Cone of Cold takes +20% and
+                # 7% more spell power per stack (up to 5). Cone of Cold on its 10 s cooldown spends the stacks.
+                wc = min(5.0, (1 + il_use) * 0.2 * T("Winter's Chill") / (cyc_t) * 10)
+                coc1 = (347.5 * R('Cone of Cold') + (0.135 + 0.07 * wc) * sp_fr) * (1 + 0.2 * wc) * (gen + 0.117 * T('Improved Cone of Cold', 0)) \
+                    * spell_mult(t, hit, fc, ice_cm)[0] * ib
+                ent.append(mk("Cone of Cold (Winter's Chill)", 'cd', coc1, 1.5, cd=10))
+            v, share = rot_mana(key, s, ent + nova_shatter(cyc_d / cyc_t, fb_ct, True), haste, cost_mult(key, T))
+            if T('Ice Barrier') and not ice_barrier and R('Ice Barrier', 'avail', talent=True):
+                v2, sh2 = mage(key, tname, ab_stack, ice_barrier=True)   # the same with Ice Barrier kept up: keep the better
+                if v2 > v: return v2, show_gain(sh2, v2, v2 - v, 'Ice Barrier (kept up, +15% Frost damage)')
+            return v, share
+        coc_base = (347.5 * R('Cone of Cold') * 4 + 0.135 * 4 * sp_fr) * (gen + 0.0035 * 100 * T('Improved Cone of Cold', 0) / 3 * 0.35 * 0 + 0.117 * T('Improved Cone of Cold', 0)) * ib
+        coc = coc_base * spell_mult(t, hit, fc, ice_cm)[0]
+        bliz = (148 * R('Blizzard') * 8 * 4 + 0.333 * 4 * sp_fr) * gen * spell_mult(t, hit, fc, ice_cm)[0] * ib
         ae = (248.5 * R('Arcane Explosion') * 4 + 0.143 * 4 * sp_a) * gen * spell_mult(t, hit, c0)[0]
-        ent = [mk('Cone of Cold', 'cd', coc, 1.5, cd=10), mk('Blizzard', 'fill', bliz, 8.0)]
-        if ae / 1.5 > bliz / 8: ent[-1] = mk('Arcane Explosion', 'fill', ae, 1.5)
+        ent = [mk('Cone of Cold', 'cd', coc, 1.5, cd=10), mk('Blizzard', 'fill', bliz, 8.0)] + ib_ent
+        if ae / 1.5 > bliz / 8: ent[1] = mk('Arcane Explosion', 'fill', ae, 1.5)
+        if NOVA_SHATTER and MODE == 'elite' and R('Frost Nova', 'avail') and R('Cone of Cold', 'avail'):
+            # Frost Nova freezes the pack; the next Cone of Cold is shattered on all of them (a share of the Cones of Cold)
+            nova_cd = 25 - 2 * T('Improved Frost Nova', 0)
+            f_ = min(1.0, 10 / nova_cd)
+            coc_sh = coc_base * spell_mult(t, hit, fc + 0.5 * T('Shatter', 0) / 3, ice_cm)[0]
+            ent[0] = mk('Cone of Cold', 'cd', coc * (1 - f_) + coc_sh * f_, 1.5, cd=10)
+            nova4 = (75.6 * R('Frost Nova') + 0.043 * sp_fr) * 4 * gen * spell_mult(t, hit, c0, ice_cm)[0] * ib
+            ent.append(mk('Frost Nova (before a shattered Cone of Cold)', 'cd', nova4, 1.5, cd=nova_cd, cost=145))
+        if R('Flamestrike', 'avail'):
+            ent.append(mk('Flamestrike', 'dot', fire_hit(426 * R('Flamestrike') * 4, 0.176 * 4, fire_c, mult=gen) + fire_hit(332 * R('Flamestrike') * 4, 0.11 * 4, fire_c, mult=gen), 3.0, dur=8))
+        if T('Ice Barrier') and not ice_barrier and R('Ice Barrier', 'avail', talent=True):
+            v1, s1 = rot_mana(key, s, ent, haste, cost_mult(key, T, fire_c))
+            v2, s2 = mage(key, tname, ab_stack, ice_barrier=True)
+            return (v2, show_gain(s2, v2, v2 - v1, 'Ice Barrier (kept up, +15% Frost damage)')) if v2 > v1 else (v1, s1)
     else:   # arcane
         ac = c0 + 0.02 * T('Arcane Impact', 0)
         cm_a = 1.5 + 0.5 * 0.2 * T('Arcane Mind', 0)
-        sp_ab = sp_a + 0.12 * 4 * s['intellect'] * (12 / 18) + 0.12 * 2.5 * s['intellect'] * (6 / 18)
         mana = 1200 * lin() + 15 * s['intellect']
         if n == 1:
-            # 18 s cycle: 4 Arcane Blasts (stacks), then Arcane Wrath on cooldown and Arcane Missiles with the buff
-            ab = (249 * R('Arcane Blast') + 0.428 * sp_ab) * gen * spell_mult(t, hit, ac + 0.02 * T('Incineration', 0), cm_a)[0]
+            # 18 s cycles: k Arcane Blasts (k = 1 to 4 stacks; each Blast gets the stacks cast before it), then Arcane Wrath
+            # on cooldown and Arcane Missiles with the buff; Missile Barrage procs give free fast Arcane Missiles.
+            # The planner mixes cycles (Wowhead's leveling guide stops at 1-2 stacks to save mana).
             aw_ct = 3.5 - 0.1 * T('Accelerant', 0)
-            sp_buff = sp_a + 0.48 * s['intellect']
-            aw = (484 * R('Arcane Wrath') + 1.0 * (sp_buff + 0.05 * mana)) * gen * spell_mult(t, hit, ac, cm_a)[0]
-            am = (1065 * R('Arcane Missiles') + 1.0 * sp_buff) * gen * spell_mult(t, hit, ac, cm_a)[0]
             mb_ab, mb_aw = 0.2 * T('Missile Barrage', 0), 0.1 * T('Missile Barrage', 0)
             cyc = 18.0
-            t_ab = 4 * 1.5 / haste
-            n_aw = min(2.0, (cyc - t_ab) / 6) if K('Arcane Wrath') else 0.0     # Arcane Wrath is a talent
-            t_aw = n_aw * aw_ct / haste
-            n_fast = 4 * mb_ab + n_aw * mb_aw
-            t_fast = n_fast * 2.5 / haste
-            rest = cyc - t_ab - t_aw - t_fast
-            n_am = max(0, rest) / (5 / haste) if K('Arcane Missiles') else 0.0
-            d = 4 * ab + n_aw * aw + n_fast * am + n_am * am
-            pom = (aw if T('Presence of Mind') and K('Arcane Wrath') else 0) / FIGHT
-            # options: the full 18 s Arcane Blast cycle, or plain Arcane Missiles / Frostbolt when mana runs short
+            pom = 0.0
+            ent, comps = [], {}
+            for k in (1, 2, 3, 4):
+                sp_k = sp_a + 0.12 * k * s['intellect']
+                ab_k = sum((249 * R('Arcane Blast') + 0.428 * (sp_a + 0.12 * i * s['intellect'])) for i in range(k)) \
+                    * gen * spell_mult(t, hit, ac + 0.02 * T('Incineration', 0), cm_a)[0]
+                aw = (484 * R('Arcane Wrath') + 1.0 * (sp_k + 0.05 * mana)) * gen * spell_mult(t, hit, ac, cm_a)[0]
+                am = (1065 * R('Arcane Missiles') + 1.0 * sp_k) * gen * spell_mult(t, hit, ac, cm_a)[0]
+                t_ab = k * 1.5 / haste
+                n_aw = min(2.0, (cyc - t_ab) / 6) if K('Arcane Wrath') else 0.0     # Arcane Wrath is a talent
+                t_aw = n_aw * aw_ct / haste
+                n_fast = k * mb_ab + n_aw * mb_aw
+                t_fast = n_fast * 2.5 / haste
+                rest = cyc - t_ab - t_aw - t_fast
+                n_am = max(0, rest) / (5 / haste) if K('Arcane Missiles') else 0.0
+                d = ab_k + n_aw * aw + n_fast * am + n_am * am
+                nm = f'Arcane Blast cycle ({k} stack{"s" if k > 1 else ""})'
+                comps[nm] = (d, (('Arcane Blast', ab_k), ('Arcane Wrath', n_aw * aw), ('Arcane Missiles (Missile Barrage)', n_fast * am), ('Arcane Missiles', n_am * am)))
+                ent.append(mk(nm, 'fill', d * (R('Arcane Blast') > 0), cyc, fixed_ct=True,
+                              cost_lv=COST['Arcane Blast'] * lin() * k * (k + 1) / 2 + lv_cost(('Arcane Wrath', 395, n_aw), ('Arcane Missiles', 655, n_am))))   # Arcane Blast: 15% of base mana, +100% per stack
+                if k == 4: pom = (aw if T('Presence of Mind') and K('Arcane Wrath') else 0) / FIGHT
+            # other options: plain Arcane Missiles / Frostbolt when mana runs short, and Fire Blast on its cooldown
             plain_am = (1065 * R('Arcane Missiles') + 1.0 * sp_a) * gen * spell_mult(t, hit, ac, cm_a)[0]
             # Frostbolt as the mana-light option, with the build's Frost talents (cast time, crit bonus, cost)
             m_fb = spell_mult(t, hit, c0, ice_cm)[0]
@@ -1022,19 +1126,22 @@ def mage(key, tname):
             fb_dr = ('mage', 'Frostbolt', 488, 0.814 * sp_fr, gen * m_fb, LV)
             fb_ct = 3.0 - 0.1 * T('Improved Frostbolt', 0)
             fb_cost = COST['Frostbolt'] * cost_r('Frostbolt') * (1 - 0.05 * T('Frost Channeling', 0))
-            ent = [mk('Arcane Blast cycle', 'fill', d * (R('Arcane Blast') > 0), cyc, fixed_ct=True,
-                      cost_lv=COST['Arcane Blast'] * lin() * (1 + 2 + 3 + 4) + lv_cost(('Arcane Wrath', 395, n_aw), ('Arcane Missiles', 655, n_am))),   # Arcane Blast: 15% of base mana
-                   mk('Arcane Missiles', 'fill', plain_am, 5.0), mk('Frostbolt', 'fill', frostbolt, fb_ct, dr=fb_dr, cost_lv=fb_cost)] \
+            blast = fire_hit(453 * R('Fire Blast'), 0.428, fire_c + 0.02 * T('Incineration', 0)) * (R('Fire Blast') > 0)
+            ent += [mk('Arcane Missiles', 'fill', plain_am, 5.0), mk('Frostbolt', 'fill', frostbolt, fb_ct, dr=fb_dr, cost_lv=fb_cost),
+                    mk('Fire Blast', 'cd', blast, 1.5, cd=8 - T('Improved Fire Blast', 0))] \
                 + nova_shatter(max(plain_am / 5.0, frostbolt / fb_ct), fb_ct, False)
             v, share = rot_mana(key, s, ent, haste, cost_mult(key, T))
-            if share.get('Arcane Blast cycle') and d > 0:            # show the cycle's spells on their own lines
-                k_ = share.pop('Arcane Blast cycle') / d
-                for nm_, dd_ in (('Arcane Blast', 4 * ab), ('Arcane Wrath', n_aw * aw), ('Arcane Missiles (Missile Barrage)', n_fast * am), ('Arcane Missiles', n_am * am)):
-                    if dd_ > 0: share[nm_] = share.get(nm_, 0) + k_ * dd_
+            for nm, (d, parts) in comps.items():                     # show the cycles' spells on their own lines
+                if share.get(nm) and d > 0:
+                    k_ = share.pop(nm) / d
+                    for nm_, dd_ in parts:
+                        if dd_ > 0: share[nm_] = share.get(nm_, 0) + k_ * dd_
             if pom: share['Arcane Wrath (Presence of Mind)'] = pom
             return v + pom, share
         ae = (248.5 * R('Arcane Explosion') * 4 + 0.143 * 4 * sp_a) * gen * spell_mult(t, hit, ac, cm_a)[0]
         ent = [mk('Arcane Explosion', 'fill', ae, 1.5)]
+        if R('Flamestrike', 'avail'):                                  # pre-cast Flamestrike, then Arcane Explosion (leveling guide)
+            ent.append(mk('Flamestrike', 'dot', fire_hit(426 * R('Flamestrike') * 4, 0.176 * 4, fire_c, mult=gen) + fire_hit(332 * R('Flamestrike') * 4, 0.11 * 4, fire_c, mult=gen), 3.0, dur=8))
     return rot_mana(key, s, ent, haste, cost_mult(key, T, fire_c))
 
 
@@ -1102,6 +1209,13 @@ def warlock(key, tname):
     sacrifice = bool(T('Demonic Sacrifice'))                                # Imp sacrificed: +15% Shadow (Demonic Pact keeps the Succubus out)
     sh = 1 + 0.02 * T('Shadow Mastery', 0) + (0.15 if sacrifice else 0) + 0.02 * T('Master Demonologist', 0) + soul_link
     fi = 1 + soul_link + (0.20 if destro and T('Shadow and Flame') else 0)
+    # Curse of the Elements on a single target (cast once, 5 min): +4/6/8/10% Magic damage taken at levels 20/30/40/50.
+    # In Forever Banes and Curses are separate, so it stacks with Bane of Agony / Doom (leveling guides cast it first).
+    coe = max([p_ for lv_, p_ in ((20, 0.04), (30, 0.06), (40, 0.08), (50, 0.10)) if LV >= lv_] or [0.0]) \
+        if (n == 1 and WL_COE and K('Curse of the Elements')) else 0.0
+    sh, fi = sh * (1 + coe), fi * (1 + coe)
+    coe_ent = [mk('Curse of the Elements', 'rate', 0.0, 1.5, rate=1 / FIGHT, lo=1 / FIGHT, cost=200, always=True)] if coe else []
+    coe_line = lambda share_, v_: show_gain(share_, v_, v_ * coe / (1 + coe), f'Curse of the Elements (+{coe:.0%} Magic damage taken)') if coe and v_ > 0 else share_
     destr = 0.033 * T('Agonizing Flames', 0)
     ruin = 1.5 + 0.5 * 0.2 * T('Ruin', 0)
     sh_c = c + 0.01 * T('Malevolence', 0)
@@ -1124,11 +1238,15 @@ def warlock(key, tname):
     pet = (70 if succ else 25) * lin(1.5) * (not sacrifice or bool(T('Demonic Pact'))) * (1 + 0.02 * T('Unholy Power', 0) + (0.03 * T('Improved Sayaad', 0) if succ else 0) + soul_link) + (dk * 0.1 if dk else 0)
     drain = (51 * 5 * R('Drain Life') + 0.5 * sp_s) * (R('Drain Life') > 0) * (sh + 0.067 * T('Improved Drains', 0) + 0.12 * T('Soul Siphon', 0)) * spell_mult(t, hit, 0)[1]
     coil = (472 * R('Death Coil') + 0.214 * sp_s) * (R('Death Coil') > 0) * sh * spell_mult(t, hit, sh_c, pand if T('Pandemic') else 1.5)[0]
-    heals = [mk('Drain Life', 'fill', drain, 5.0, cost=300, heal=drain), mk('Death Coil', 'cd', coil, 1.5, cd=120, cost=600, heal=coil)]
+    heals = [mk('Drain Life', 'fill', drain, 5.0, cost=300, heal=drain), mk('Death Coil', 'cd', coil, 1.5, cd=120, cost=600, heal=coil)] + coe_ent
+    im_ct = 2.0 - 0.1 * T('Bane', 0)
+    imm = ((169.5 * R('Immolate') * (1 + 0.1 * T('Aftermath', 0)) + 0.2 * sp_f) * (fi + destr) * spell_mult(t, hit, c, ruin)[0]
+           + (275 * R('Immolate') + 0.65 * sp_f) * (fi + destr) * spell_mult(t, hit, c, ruin)[0])
     if n == 1:
         if key == 'affliction-warlock':
             sl = (410 * R('Siphon Life', talent=True) + 0.5 * sp_s) * bool(T('Siphon Life') or R('Siphon Life', 'avail')) * sh * spell_mult(t, hit, sh_c, pand)[0]
-            dots = [mk('Corruption', 'dot', corr, corr_ct, dur=18), bane, mk('Siphon Life', 'dot', sl, 1.5, dur=30, heal=410)] + heals
+            dots = [mk('Corruption', 'dot', corr, corr_ct, dur=18), bane, mk('Siphon Life', 'dot', sl, 1.5, dur=30, heal=410),
+                    mk('Immolate', 'dot', imm, im_ct, dur=15)] + heals
             # Wrack: 6 s channel, 60/s; while channeling the DoTs tick twice as fast (+Soul Siphon 36%)
             wrack = (360 * lin() + 0.6 * sp_s) * bool(T('Wrack')) * (sh + 0.12 * T('Soul Siphon', 0)) * spell_mult(t, hit, sh_c, pand)[0]
             dot_dps = corr / 18 + (bod / 60 if bane['name'] == 'Bane of Doom' else boa / 24) * (0 if bane['name'] == 'Bane of Doom' else 1) + sl / 30
@@ -1139,18 +1257,16 @@ def warlock(key, tname):
             nf = 0.04 * T('Nightfall', 0) / 2 * (6 / 3)            # Shadow Trance procs per Corruption tick -> free Shadow Bolts
             v, share = (v1, sh1) if v1 >= v2 else (v2, sh2)
             v += nf * (1 / 3) * sb / 1.0 * 0.5
+            share = coe_line(share, v)
             return v + pet, dict(share, **{'Demon pet (' + pet_name + ')': pet})
         if demo:
             sp_pain = (121 * R('Searing Pain') + 0.428 * sp_f) * (fi + destr + 0.15) * spell_mult(t, hit, c + 0.02 * T('Agonizing Flames', 0) * 0, ruin)[0]
             brand = 6 * ((LV - 26) * 1.5 + 15.5 + 0.078 * sp_s) * 1.1 if T('Demonic Brand') else 0
             ent = [mk('Corruption', 'dot', corr, corr_ct, dur=18), bane, mk('Searing Pain (Demonic Brand)', 'cd', sp_pain + brand, 1.5, cd=10),
-                   mk('Shadow Bolt', 'fill', sb, sb_ct, dr=sb_dr)] + heals
+                   mk('Immolate', 'dot', imm, im_ct, dur=15), mk('Shadow Bolt', 'fill', sb, sb_ct, dr=sb_dr)] + heals
             v, share = rot_mana(key, s, ent, haste, cost_mult(key, T))
-            return v + pet, dict(share, **{'Demon pet (' + pet_name + ')': pet})
+            return v + pet, dict(coe_line(share, v), **{'Demon pet (' + pet_name + ')': pet})
         # destruction
-        im_ct = 2.0 - 0.1 * T('Bane', 0)
-        imm = ((169.5 * R('Immolate') * (1 + 0.1 * T('Aftermath', 0)) + 0.2 * sp_f) * (fi + destr) * spell_mult(t, hit, c, ruin)[0]
-               + (275 * R('Immolate') + 0.65 * sp_f) * (fi + destr) * spell_mult(t, hit, c, ruin)[0])
         conf = (290 * R('Conflagrate', talent=True) + 0.428 * sp_f) * bool(T('Conflagrate') or R('Conflagrate', 'avail')) * (fi + destr) * spell_mult(t, hit, c + 0.0833 * T('Fire and Brimstone', 0), ruin)[0]
         sburn = (276.5 * R('Shadowburn', talent=True) + 0.428 * sp_s) * bool(T('Shadowburn') or R('Shadowburn', 'avail')) * (sh + destr + 0.20) * spell_mult(t, hit, c, ruin)[0]
         inc = (229.5 * R('Incinerate') * 1.25 + 0.714 * sp_f) * (R('Incinerate') > 0) * (fi + destr) * spell_mult(t, hit, c, ruin)[0]
@@ -1159,10 +1275,10 @@ def warlock(key, tname):
         best = None
         for fname, fdmg, fct in (('Incinerate', inc, 2.5), ('Shadow Bolt', sb_sf, sb_ct)):
             ent = [mk('Immolate', 'dot', imm, im_ct, dur=15), bane, mk('Conflagrate', 'cd', conf, 1.5, cd=10),
-                   mk('Shadowburn', 'cd', sburn, 1.5, cd=15), mk(fname, 'fill', fdmg, fct)] + heals
+                   mk('Shadowburn', 'cd', sburn, 1.5, cd=15), mk('Corruption', 'dot', corr, corr_ct, dur=18), mk(fname, 'fill', fdmg, fct)] + heals
             v, share = rot_mana(key, s, ent, haste, cost_mult(key, T))
             if best is None or v > best[0]: best = (v, share)
-        return best[0] + pet, dict(best[1], **{'Demon pet (' + pet_name + ')': pet})
+        return best[0] + pet, dict(coe_line(best[1], best[0]), **{'Demon pet (' + pet_name + ')': pet})
     # AoE: Hellfire channel (to all 4) vs Rain of Fire; destruction adds Bane of Havoc
     fi_a = fi - (0.20 if destro and T('Shadow and Flame') else 0)
     hell = (213 * R('Hellfire') * 15 + 0.0714 * 15 * sp_f) * 4 * (fi_a + destr) * spell_mult(t, hit, c, ruin)[0]
@@ -1204,10 +1320,21 @@ def shaman(key, tname, tps=False):
     mag_dur = 20 + 10 * T('Trial by Fire', 0)                                   # Trial by Fire: +20 s at 2/2
     magma = (73 * R('Magma Totem', 'cost') + 0.033 * sp_f) * mag_dur / 2 * 4 * (1 + cof) * spell_mult(t, hit, c, cm)[0]   # a pulse every 2 s, 4 targets
     nova1, magma1 = nova / 4 * K('Fire Nova'), magma / 4 * K('Magma Totem')          # on a single target
+    # Lightning Mastery (talent): 15 s of Lightning Bolt 0.5 s faster and Chain Lightning off cooldown; its cooldown is
+    # not on Wowhead, so assumed 3 min like Classic's Elemental Mastery. The better of the two fills the window.
+    lm_u = up(15, 180) if T('Lightning Mastery') else 0.0
+    lm_ent = []
+    if lm_u:
+        lb_lm_ct, cl_lm_ct = max(lb_ct - 0.5, 1.5), max(lb_ct, 1.5)
+        def lm_entry(cl_dmg):
+            if cl_dmg / cl_lm_ct > lb / lb_lm_ct:
+                return mk('Chain Lightning (Lightning Mastery)', 'rate', cl_dmg, cl_lm_ct, rate=lm_u * haste / cl_lm_ct)
+            return mk('Lightning Bolt (Lightning Mastery)', 'rate', lb, lb_lm_ct, rate=lm_u * haste / lb_lm_ct)
     if key != 'enhancement-shaman':
         if n == 1:
+            if lm_u: lm_ent = [lm_entry(cl1)]
             ent = [mk('Flame Shock', 'dot', fs, 1.5, dur=max(fs_dur, shock_cd)), mk('Earth Shock', 'cd', es, 1.5, cd=shock_cd * 2),
-                   mk('Fire Nova', 'cd', nova1, 1.5, cd=nova_cd), mk('Chain Lightning', 'cd', cl1, lb_ct, cd=6), mk('Lightning Bolt', 'fill', lb, lb_ct, dr=lb_dr)]
+                   mk('Fire Nova', 'cd', nova1, 1.5, cd=nova_cd), mk('Chain Lightning', 'cd', cl1, lb_ct, cd=6), mk('Lightning Bolt', 'fill', lb, lb_ct, dr=lb_dr)] + lm_ent
             # fire totem: Searing Totem, or Magma Totem on the one target - whichever does more
             v, share = rot_mana(key, s, ent, haste, cost_mult(key, T), extra_mps=170 / 55)
             v, share = v + searing, dict(share, **{"Searing Totem": searing})
@@ -1215,7 +1342,7 @@ def shaman(key, tname, tps=False):
             return (v, share) if v >= v2 else (v2, share2)
         cl = cl1 * (1 + 0.7 + 0.49)
         ent = [mk('Magma Totem', 'dot', magma, 1.5, dur=mag_dur), mk('Fire Nova', 'cd', nova, 1.5, cd=nova_cd), mk('Chain Lightning', 'cd', cl, lb_ct, cd=6),
-               mk('Lightning Bolt', 'fill', lb, lb_ct, dr=lb_dr)]
+               mk('Lightning Bolt', 'fill', lb, lb_ct, dr=lb_dr)] + ([lm_entry(cl)] if lm_u else [])
         v, share = rot_mana(key, s, ent, haste, cost_mult(key, T))
         return v, share
     # ---- Enhancement ----
@@ -1331,8 +1458,13 @@ def druid(key, tname, tps=False):
             + (240 * R('Moonfire') * mf_dur / 12 + 0.13 * mf_dur / 12 * sp_a) * (mult + genesis + 0.05 * T('Improved Moonfire', 0)) * spell_mult(t, hit, c + 0.05 * T('Improved Moonfire', 0), cm)[0]
         is_dur = 12 + 2 * T("Nature's Splendor", 0)
         ins = (186 * R('Insect Swarm', talent=True) * is_dur / 12 + 0.76 * sp_n) * (mult + genesis) * spell_mult(t, hit, c, cm)[0]
+        cmul = cost_mult(key, T)
+        shift = []
+        if RESHIFT[0] and R('Cat Form', 'avail'):      # shifting out is free; going back to Cat Form costs 55% of base mana
+            sc = 0.55 * BASE_MANA['Druid'] * lin() * (1 - 0.1 * T('Natural Shapeshifter', 0))
+            shift = [mk('Cat Form (shift back)', 'rate', 0.0, 1.5, rate=1 / FIGHT, lo=1 / FIGHT, cost_lv=sc / cmul, always=True, fixed_ct=True)]
         if n == 1:
-            ent = [mk('Moonfire', 'dot', moon, 1.5, dur=mf_dur)]
+            ent = shift + [mk('Moonfire', 'dot', moon, 1.5, dur=mf_dur)]
             if T('Insect Swarm'): ent.append(mk('Insect Swarm', 'dot', ins, 1.5, dur=is_dur))
             if T('Eclipse') == 3 and R('Starfire', 'avail'):
                 cyc = (wr + 2 * sf, w_ct + 2 * (sf_ct - 0.5))
@@ -1340,11 +1472,11 @@ def druid(key, tname, tps=False):
             else:
                 best = mk('Starfire', 'fill', sf, sf_ct, dr=sf_dr) if sf / sf_ct > wr / w_ct else mk('Wrath', 'fill', wr, w_ct, dr=wr_dr)
                 ent.append(best)
-            v, share = rot_mana(key, s, ent, haste * ng, cost_mult(key, T))
+            v, share = rot_mana(key, s, ent, haste * ng, cmul)
             return v, share
         hur = (134 * R('Hurricane') * 10 + 0.0329 * 10 * sp_n) * 4 * mult * spell_mult(t, hit, c, cm)[0]
-        ent = [mk('Moonfire x4', 'dot', 4 * moon, 6.0, dur=mf_dur), mk('Hurricane', 'fill', hur, 10.0), mk('Wrath', 'fill', wr, w_ct, dr=wr_dr)]
-        if T('Insect Swarm'): ent.insert(1, mk('Insect Swarm x4', 'dot', 4 * ins, 6.0, dur=is_dur))    # spread on all four
+        ent = shift + [mk('Moonfire x4', 'dot', 4 * moon, 6.0, dur=mf_dur), mk('Hurricane', 'fill', hur, 10.0), mk('Wrath', 'fill', wr, w_ct, dr=wr_dr)]
+        if T('Insect Swarm'): ent.insert(len(shift) + 1, mk('Insect Swarm x4', 'dot', 4 * ins, 6.0, dur=is_dur))    # spread on all four
         v, share = rot_mana(key, s, ent, haste, cost_mult(key, T))
         return v, share
     # ---- feral ----
@@ -1356,7 +1488,11 @@ def druid(key, tname, tps=False):
     sfury = 0.05 * T('Savage Fury', 0)
     bear = key == 'feral-tank-druid'
     M = Melee(t, s['hit'], s['expertise'], crit, front=bear)
-    arm = armor_mult(t)
+    # Cat Form on a single target keeps Faerie Fire up (our own debuff, usable in forms, no Energy; 40 s): its armor,
+    # averaged over the fight. The 1 s global cooldown every 40 s is not charged.
+    ff_red = 505 * R('Faerie Fire') * max(0.0, 1 - 2 / FIGHT) if (not bear and n == 1 and DRUID_FF and R('Faerie Fire', 'avail')) else 0.0
+    arm = armor_mult(dict(t, armor=max(0.0, t['armor'] - ff_red)))
+    arm0 = armor_mult(t)
     wm, csh = M.white()
     ym = M.yellow(cm_ab)
     if not bear:
@@ -1407,7 +1543,7 @@ def druid(key, tname, tps=False):
             else:                                                          # no Ferocious Bite yet: builders only
                 d += e / att(bcost) * bdmg
             parts[bname] = d - sum(parts.values())
-            return d, parts, bname, bcost
+            return d, parts, bname, bcost, shred, bdmg
         # Omen of Clarity (wowsims Forever data: 2 procs/min at the paw's 1.0 s speed, 10 s cooldown); it rolls on
         # auto attacks and on druid abilities, and each proc makes the next builder free
         best = None
@@ -1422,9 +1558,19 @@ def druid(key, tname, tps=False):
                     e = energy + occ * r0[3]
                 r0 = variant(use_rip, use_rake, e)
                 if r0 and (best is None or r0[0] > best[0][0]): best = (r0, use_rip, use_rake, occ)
-        (d, parts, bname, _), use_rip, use_rake, occ = best
+        (d, parts, bname, _, shred_v, bdmg_v), use_rip, use_rake, occ = best
         for k_, v_ in parts.items(): br[k_] = v_
-        return sum(br.values()), br
+        if bname != 'Shred' and shred_v > bdmg_v and occ > 0:
+            # a Clearcasting proc makes the next attack free, so it goes to Shred (the hardest hit) rather than the
+            # Energy-efficient builder (leveling guide: "Shred if Clearcasting is active")
+            br[bname] = br.get(bname, 0.0) - occ * bdmg_v
+            br['Shred (Clearcasting)'] = occ * shred_v
+        tot = sum(br.values())
+        if ff_red:                                     # show Faerie Fire's share: the armor-bound damage it adds
+            bleed = br.get('Rip', 0.0) + br.get('Rake', 0.0) * 0.6   # bleeds (and Rake's ticks) ignore armor
+            gain = (tot - bleed) * (1 - arm0 / arm)
+            br = show_gain(br, tot, gain, 'Faerie Fire (armor removed)')
+        return tot, br
     ap = 2 * s['strength'] - 20 + 210 * lin() + s['feral_attack_power'] + s['attack_power'] + ps
     nd = w['dps'] * 2.5 + ap / 14 * 2.5                  # Forever: bear swing = weapon DPS at 2.5 s
     swings = haste / 2.5
