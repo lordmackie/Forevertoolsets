@@ -851,6 +851,13 @@ def rot_mana(key, s, entries, haste, cmult=1.0, extra_mps=0.0, gcd=1.5):
     if wand:
         names.append('Wand' if s['cls'] in ('Mage', 'Priest', 'Warlock') else 'Melee (out of mana)'); d.append(wand); tm.append(1.0); mn.append(0.0); ub.append(None); hl.append(0.0); lo_.append(0.0)
     A, bnd = [tm, mn], [1.0, max(budget, 0.0)]
+    # shared cooldowns: entries that use the same cooldown (e.g. Fire Blast cast inside a cycle and on its own)
+    # together stay within it: sum(uses x rate) <= 1 / cooldown
+    caps = {}
+    for e in entries + extra_: caps.update(e.get('grp_cap', {}))
+    for tag, cap_ in caps.items():
+        row = [e.get('grp', {}).get(tag, 0.0) for e in entries + extra_] + [0.0] * (len(names) - len(entries) - len(extra_))
+        A.append(row); bnd.append(cap_)
     # entries with a minimum rate (an upkeep the rotation commits to) must fit in the time and mana; if not, the
     # rotation is not possible (the caller then keeps its other option)
     if any(lo_) and (sum(l * t for l, t in zip(lo_, tm)) > 1.0 + 1e-9 or sum(l * m for l, m in zip(lo_, mn)) > max(budget, 0.0) + 1e-9
@@ -1099,6 +1106,7 @@ def mage(key, tname, ab_stack=False, ice_barrier=False):
             cyc = 18.0
             pom = 0.0
             ent, comps = [], {}
+            fb_cd = 8 - T('Improved Fire Blast', 0)
             for k in (1, 2, 3, 4):
                 sp_k = sp_a + 0.12 * k * s['intellect']
                 ab_k = sum((249 * R('Arcane Blast') + 0.428 * (sp_a + 0.12 * i * s['intellect'])) for i in range(k)) \
@@ -1118,6 +1126,21 @@ def mage(key, tname, ab_stack=False, ice_barrier=False):
                 ent.append(mk(nm, 'fill', d * (R('Arcane Blast') > 0), cyc, fixed_ct=True,
                               cost_lv=COST['Arcane Blast'] * lin() * k * (k + 1) / 2 + lv_cost(('Arcane Wrath', 395, n_aw), ('Arcane Missiles', 655, n_am))))   # Arcane Blast: 15% of base mana, +100% per stack
                 if k == 4: pom = (aw if T('Presence of Mind') and K('Arcane Wrath') else 0) / FIGHT
+                if R('Fire Blast') > 0:
+                    # the same cycle with Fire Blast on cooldown: cast after the Blasts, it gets the stacks' spell damage too
+                    # (it takes Arcane Missiles time, so only fits when the cycle has some; Fire Blast's cooldown is shared
+                    # with Fire Blast cast outside the cycles)
+                    n_fb = min(cyc / fb_cd, max(0.0, rest) / (1.5 / haste))   # only casts that fit in the 18 s the stacks last
+                    if n_fb <= 0: continue
+                    fb_k = fire_hit(453 * R('Fire Blast'), 0.428, fire_c + 0.02 * T('Incineration', 0), sp=sp_f + 0.12 * k * s['intellect'])
+                    n_am2 = max(0, rest - n_fb * 1.5 / haste) / (5 / haste) if K('Arcane Missiles') else 0.0
+                    d2 = ab_k + n_aw * aw + n_fast * am + n_am2 * am + n_fb * fb_k
+                    nm2 = f'Arcane Blast cycle ({k} stack{"s" if k > 1 else ""}, Fire Blast)'
+                    comps[nm2] = (d2, (('Arcane Blast', ab_k), ('Arcane Wrath', n_aw * aw), ('Arcane Missiles (Missile Barrage)', n_fast * am),
+                                       ('Arcane Missiles', n_am2 * am), ('Fire Blast', n_fb * fb_k)))
+                    e2 = mk(nm2, 'fill', d2 * (R('Arcane Blast') > 0), cyc, fixed_ct=True,
+                            cost_lv=COST['Arcane Blast'] * lin() * k * (k + 1) / 2 + lv_cost(('Arcane Wrath', 395, n_aw), ('Arcane Missiles', 655, n_am2), ('Fire Blast', 340, n_fb)))
+                    e2.update(grp={'Fire Blast': n_fb}); ent.append(e2)
             # other options: plain Arcane Missiles / Frostbolt when mana runs short, and Fire Blast on its cooldown
             plain_am = (1065 * R('Arcane Missiles') + 1.0 * sp_a) * gen * spell_mult(t, hit, ac, cm_a)[0]
             # Frostbolt as the mana-light option, with the build's Frost talents (cast time, crit bonus, cost)
@@ -1128,7 +1151,7 @@ def mage(key, tname, ab_stack=False, ice_barrier=False):
             fb_cost = COST['Frostbolt'] * cost_r('Frostbolt') * (1 - 0.05 * T('Frost Channeling', 0))
             blast = fire_hit(453 * R('Fire Blast'), 0.428, fire_c + 0.02 * T('Incineration', 0)) * (R('Fire Blast') > 0)
             ent += [mk('Arcane Missiles', 'fill', plain_am, 5.0), mk('Frostbolt', 'fill', frostbolt, fb_ct, dr=fb_dr, cost_lv=fb_cost),
-                    mk('Fire Blast', 'cd', blast, 1.5, cd=8 - T('Improved Fire Blast', 0))] \
+                    mk('Fire Blast', 'cd', blast, 1.5, cd=fb_cd, grp={'Fire Blast': 1.0}, grp_cap={'Fire Blast': 1 / fb_cd})] \
                 + nova_shatter(max(plain_am / 5.0, frostbolt / fb_ct), fb_ct, False)
             v, share = rot_mana(key, s, ent, haste, cost_mult(key, T))
             for nm, (d, parts) in comps.items():                     # show the cycles' spells on their own lines
