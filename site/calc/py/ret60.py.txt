@@ -29,6 +29,7 @@ EXORCISM = dict(dmg=518,   # trainable rank 6 (spell 10314): 491-545, Undead/Dem
 CONSEC = dict(dmg=96 + 216, coef=0.333, cd=8, mana=565)                       # Classic total coefficient (same as tank60.py)
 HOW = dict(dmg=513.5, coef=0.43, cd=6, mana=425)
 JUDGE_MANA = 0.06 * BASE_MANA
+JOTC_MANA = 160                                                             # Seal of the Crusader before Judgement of the Crusader (rank at 52)
 BLESSING_OF_MIGHT_AP = 133
 BOSS_ARMOR = 3731                                                           # level-63 raid boss
 ARMOR_MULT = 1 - BOSS_ARMOR / (BOSS_ARMOR + 400 + 85 * 60)                   # physical damage taken by the boss (~0.596)
@@ -151,7 +152,7 @@ def _dps(gear_stats, speed, tal, rot, fight=180.0, blessing='might', detail=Fals
     if twist:
         seal_casts = fight / (3 * swing_t)            # switch seals every 3 swings
     mana_spent += seal_casts * seal_cost
-    if rot.get('jotc'): mana_spent += 160 * tal['mana_instant']
+    if rot.get('jotc'): mana_spent += JOTC_MANA * tal['mana_instant']
     mana_spent += j_n * JUDGE_MANA * tal['mana_instant'] - j_n * tal['sanct'] * 0.6 * seal_cost
     mana_spent += hs_n * HOLY_STRIKE['mana'] * tal['mana_instant']
     extra = []
@@ -268,7 +269,7 @@ MODE = 'elite'     # set by model.py: 'elite' makes the single target an elite o
 
 def apply_level(level, R, lin):
     """Rescale the level-60 constants to `level` (R: rank share of a paladin spell, lin: level scale)."""
-    global HS_ON, J_ON, _ORIG, LEVEL, BASE_HP, BASE_MANA, AGI_PER_CRIT, INT_PER_SCRIT, JOTC_BONUS, JUDGE_MANA, BLESSING_OF_MIGHT_AP, ARMOR_MULT, TGT
+    global HS_ON, J_ON, _ORIG, LEVEL, BASE_HP, BASE_MANA, AGI_PER_CRIT, INT_PER_SCRIT, JOTC_BONUS, JOTC_MANA, JUDGE_MANA, BLESSING_OF_MIGHT_AP, ARMOR_MULT, TGT
     if _ORIG is None:
         _ORIG = copy.deepcopy(dict(BASE=BASE, HOLY_STRIKE=HOLY_STRIKE, JOC=JOC, SOC=SOC, SOR=SOR, JOR=JOR, EXORCISM=EXORCISM,
                                    CONSEC=CONSEC, HOW=HOW, BASE_HP=BASE_HP, BASE_MANA=BASE_MANA, AGI=AGI_PER_CRIT,
@@ -291,6 +292,7 @@ def apply_level(level, R, lin):
     AGI_PER_CRIT, INT_PER_SCRIT = O['AGI'] * max(0.2, level / 60), O['INT'] * max(0.2, level / 60)
     JOTC_BONUS = O['JOTC'] * p('Seal of the Crusader') * (p('Seal of the Crusader', 'avail') > 0)
     JUDGE_MANA = 0.06 * BASE_MANA
+    JOTC_MANA = 160 * p('Seal of the Crusader', 'cost')
     BLESSING_OF_MIGHT_AP = O['BOM'] * p('Blessing of Might')
     boss = 3731 * (level + 3) / 63; elite = 3400 * level / 60
     ARMOR_MULT = 1 - boss / (boss + 400 + 85 * level)

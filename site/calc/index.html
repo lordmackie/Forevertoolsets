@@ -65,7 +65,12 @@ h2{font-family:Cinzel,serif;font-weight:600;color:var(--gold);font-size:19px;mar
 #out>.blk{min-width:0}
 .big{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0 12px}
 .big.b3{grid-template-columns:repeat(3,1fr)}
-.big div{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.big>div,.big .tile{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.big .tile{display:flex;flex-direction:column;justify-content:space-between;appearance:none;font:inherit;color:inherit;text-align:left;cursor:pointer;min-height:44px;transition:border-color .15s,background .15s}
+.big .tile:hover{border-color:var(--gold)}
+.big .tile[aria-pressed=true]{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 12%,var(--panel2))}
+.big .tile:focus-visible{outline:2px solid var(--gold2);outline-offset:2px}
+.tap{color:var(--muted);font-size:13px;margin:-4px 0 8px}
 .big small{display:block;color:var(--muted);font-size:13px}
 .big strong{font:700 clamp(24px,3vw,32px)/1.15 Cinzel,serif;color:var(--gold2);font-variant-numeric:tabular-nums}
 .rot{color:var(--muted);font-size:13px;margin:-4px 0 10px}
@@ -160,6 +165,7 @@ details li{color:#cfcabb;font-size:14px;margin:4px 0}
       <li>Your rotation is chosen for you. Every rotation your class has is tried, and the one with the most single-target damage wins. The panel names the stance or form and the abilities it actually used.</li>
       <li>Only what your build knows is used: each spell at the highest rank you can have at your level, abilities a talent teaches only if you took that talent, and stances, forms, pets, poisons, totems and mana tools from the level they are learned (for example Defensive Stance at 10, Berserker Stance at 30, Bear Form at 10, Cat Form at 20, the Succubus at 20). Base stats, mana and the enemies' armor scale with level.</li>
       <li>Casters may mix in a lower rank of their filler spell (Lightning Bolt, Shadow Bolt, Smite, Wrath, Starfire, Frostbolt) when mana is short. Under Forever's downranking rule a rank keeps its full spell power bonus for 17 levels after you learn it, then loses 5% per level.</li>
+      <li>Mages can freeze the elite with Frost Nova and follow with a shattered Ice Lance (four times the damage) or Frostbolt, once per Frost Nova cooldown. It's only used when it adds damage within your mana, mostly at lower levels and with Shatter. Raid bosses can't be frozen, so the DPS Charts don't use it.</li>
       <li>Tanks play their role: the rotation is chosen for the most threat (a Paladin uses Seal of Fury once learned), and the DPS shown is that rotation's damage. Threat comes from the same models as the TPS chart. Healers: healing per second casting non-stop on one target (the tank), and the time until out of mana from full.</li>
       <li>Item stats, talents and spell data come from Wowhead's WoW Forever data. Item icons and talent icons are Wowhead's.</li>
     </ul>
@@ -361,12 +367,32 @@ function bars(det){
   const m=rows[0][1];
   return `<div class="brk">${rows.map(([k,v])=>`<div class="brow"><span class="t"><i style="width:${(v/m*100).toFixed(1)}%"></i>${esc(k)}</span><span class="v">${n0(v)}</span></div>`).join('')}</div>`;
 }
+// Each result box is a button: it shows the rotation and per-ability bars behind that number.
+const VIEWS={};
+const view=it=>`<p class="rot"><b>${esc(it.name)}:</b> ${esc(it.rot||'')}${it.note?'<br>'+esc(it.note):''}</p>${bars(it.det)}`;
+function tiles(id,items){
+  VIEWS[id]=items;
+  return `<div class="big b${items.length}" role="group" aria-label="Choose which rotation to show">${items.map((it,i)=>
+    `<button type="button" class="tile" data-g="${id}" data-i="${i}" aria-pressed="${i===0}" aria-controls="view-${id}"><small>${esc(it.label)}</small><strong>${n0(it.val)}</strong></button>`).join('')}</div>`+
+    `<p class="tap">Select a number to see its rotation.</p><div id="view-${id}" aria-live="polite">${view(items[0])}</div>`;
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('.tile[data-g]'); if(!b) return;
+  const g=b.dataset.g, items=VIEWS[g]; if(!items) return;
+  for(const t of document.querySelectorAll(`.tile[data-g="${g}"]`)) t.setAttribute('aria-pressed',t===b);
+  const v=document.getElementById('view-'+g); if(v) v.innerHTML=view(items[+b.dataset.i]);
+});
 function render(r){
   let h='<div class="blk">';
   const d=r.dps;
-  if(d){h+=`<div class="big b3"><div><small>Single-target DPS</small><strong>${n0(d.st)}</strong></div><div><small>Burst AoE DPS</small><strong>${n0(d.aoe)}</strong></div><div><small>Sustained AoE DPS</small><strong>${n0(d.aoe_sus)}</strong></div></div><p class="rot">Rotation: ${esc(d.rotation)}${d.note?'<br>'+esc(d.note):''}</p>${bars(d.st_detail)}`;}
+  if(d){h+=tiles('dps',[
+      {label:'Single-target DPS',val:d.st,name:'Single-target rotation',rot:d.rotation,det:d.st_detail,note:d.note},
+      {label:'Burst AoE DPS',val:d.aoe,name:'Burst AoE rotation',rot:d.rotation_aoe,det:d.aoe_detail,note:d.note},
+      {label:'Sustained AoE DPS',val:d.aoe_sus,name:'Sustained AoE rotation',rot:d.rotation_aoe_sus,det:d.aoe_sus_detail,note:d.note}]);}
   else h+='<p class="note">No damage rotation is possible with these selections.</p>';
-  if(r.tps){h+=`</div><div class="blk"><h2>Threat</h2><div class="big"><div><small>Single-target TPS</small><strong>${n0(r.tps.st)}</strong></div><div><small>AoE TPS</small><strong>${n0(r.tps.aoe)}</strong></div></div>${r.tps.note?'<p class="rot">'+esc(r.tps.note)+'</p>':''}${bars(r.tps.st_detail)}`;}
+  if(r.tps){h+=`</div><div class="blk"><h2>Threat</h2>`+tiles('tps',[
+      {label:'Single-target TPS',val:r.tps.st,name:'Single-target threat',rot:r.tps.rotation,det:r.tps.st_detail,note:r.tps.note},
+      {label:'AoE TPS',val:r.tps.aoe,name:'AoE threat',rot:r.tps.rotation_aoe,det:r.tps.aoe_detail,note:r.tps.note}]);}
   if(r.hps){h+='</div><div class="blk">';const o=r.hps.oom_s==null?'30+ min':(r.hps.oom_s>=90?(r.hps.oom_s/60).toFixed(1)+' min':Math.round(r.hps.oom_s)+' s');
     h+=`<h2>Healing</h2><div class="big"><div><small>Single-target HPS</small><strong>${n0(r.hps.hps)}</strong></div><div><small>Time until out of mana</small><strong>${o}</strong></div></div><p class="rot">${n0(r.hps.mana)} mana, spending ${n0(r.hps.spend)} a second at full output</p>${bars(r.hps.detail)}`;}
   h+=`</div><div class="blk"><h2>Stats</h2><dl class="sheet">${r.sheet.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${typeof v==='number'?(Number.isInteger(v)?v:v.toFixed(1)):esc(v)}</dd>`).join('')}</dl></div>`;

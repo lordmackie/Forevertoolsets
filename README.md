@@ -85,7 +85,7 @@ Builds a character the way you would in game and works out what it does: **DPS f
 - **Single-target DPS:** one elite of your level, in a 2-minute fight.
 - **Burst AoE DPS:** total damage to four elites of your level in a 30-second pull, starting with full mana, as if you drank before it.
 - **Sustained AoE DPS:** the same pull repeated without drinking. One mana bar plus regeneration has to last 2 minutes of pulls (and a Warlock's Life Tap health likewise). Mana-hungry casters drop the most here.
-- **The rotation it used,** with a bar for each ability's share of the damage.
+- **The rotation behind each number.** Select any of the result boxes (single-target, burst AoE, sustained AoE, and the threat boxes for tanks) to see the rotation used for that number, with a bar for each ability's damage or threat.
 - **Tanks:** single-target and AoE threat per second. The rotation is played for threat, and the DPS shown is that rotation's damage. Paladin tanks use Seal of Fury once they learn it.
 - **Healers:** healing per second, casting non-stop on one target, and how long until they run out of mana.
 - **Your character sheet:** stats, attack and spell power, crit, hit, haste, MP5, armor and weapon.
@@ -98,6 +98,7 @@ Builds a character the way you would in game and works out what it does: **DPS f
   - Abilities that come from a talent are only used if you took that talent.
   - Stances, forms, pets, poisons, totems and mana tools appear at the level you learn them: for example Bear Form at 10, Cat Form at 20, Berserker Stance at 30, and the Succubus at 20.
 - **Downranking.** When mana runs short, casters may mix in a lower rank of their main spell. Under WoW Forever's rule, a rank keeps its full spell power bonus for 17 levels after you learn it, then loses 5% per level.
+- **Frost Nova into Shatter.** Mages can freeze the elite with Frost Nova and follow with a shattered Ice Lance or Frostbolt. The calculator only does this when it adds damage within your mana. Raid bosses can't be frozen, so the DPS Charts never use it.
 
 ### Build code (debugging)
 

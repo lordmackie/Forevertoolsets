@@ -167,7 +167,8 @@ def calculate(payload):
         except Exception as e:                                                # a rotation the build can't do
             continue
         if best is None or st > best['st']:
-            best = dict(st=float(st), aoe=float(ae), aoe_sus=float(aes), rotation=rotation_name(cls, key, level, b1), st_detail=clean(b1), aoe_detail=clean(b2), aoe_sus_detail=clean(b4))
+            best = dict(st=float(st), aoe=float(ae), aoe_sus=float(aes), rotation=rotation_name(cls, key, level, b1), rotation_aoe=rotation_name(cls, key, level, b2),
+                        rotation_aoe_sus=rotation_name(cls, key, level, b4), st_detail=clean(b1), aoe_detail=clean(b2), aoe_sus_detail=clean(b4))
     # ---- Tanks: the rotation is played for threat; its damage is the tank's DPS ----
     if tank:
         key = TANK[cls]
@@ -185,11 +186,13 @@ def calculate(payload):
         aoe_t = 'elite1' if run['elite1'][0][0] > run['aoe'][0][0] else 'aoe'
         (ae, b2), (dae, d2) = run[aoe_t]
         (_, _), (daes, d4) = run[aoe_t + '_sus']
-        res['tps'] = dict(st=float(st), aoe=float(ae), st_detail=clean(b1), aoe_detail=clean(b2))
+        res['tps'] = dict(st=float(st), aoe=float(ae), st_detail=clean(b1), aoe_detail=clean(b2),
+                          rotation=rotation_name(cls, key, level, b1), rotation_aoe=rotation_name(cls, key, level, b2))
         if cls == 'Druid' and level < 10:
             res['tps']['note'] = 'No Bear Form until level 10, so this is the threat from casting.'
         if not chart:
-            best = dict(st=float(dst), aoe=float(dae), aoe_sus=float(daes), rotation=rotation_name(cls, key, level, b1), st_detail=clean(d1), aoe_detail=clean(d2), aoe_sus_detail=clean(d4),
+            best = dict(st=float(dst), aoe=float(dae), aoe_sus=float(daes), rotation=rotation_name(cls, key, level, b1), rotation_aoe=rotation_name(cls, key, level, b2),
+                        rotation_aoe_sus=rotation_name(cls, key, level, d4), st_detail=clean(d1), aoe_detail=clean(d2), aoe_sus_detail=clean(d4),
                         note='Tank rotation: abilities chosen for threat, not damage.')
     res['dps'] = best
     # ---- HPS ----

@@ -224,7 +224,7 @@ def caster_rotation(entries, haste, gcd=1.5):
             k = min(rate, left / t)
         left = max(0.0, left - k * t)
         total += k * e['dmg']
-        LAST['mps'] += k * e.get('cost', COST.get(e['name'], 0))
+        LAST['mps'] += k * (e['cost_lv'] if 'cost_lv' in e else e.get('cost', COST.get(e['name'], 0)) * cost_r(e['name']))
         share[e['name']] = k * e['dmg']
     return total, share
 
@@ -602,7 +602,7 @@ def hunter(key, tname):
             ent.append(('Arcane Shot', (280 * R('Arcane Shot') + 0.43 * spell_power(s)) * spell_mult(t, hit, crit, cm_r)[0], 1.5, 1 / (6 - 0.3 * T('Improved Arcane Shot', 0))))
         ent.append(('Serpent Sting', 675 * R('Serpent Sting') * (1 + 0.067 * T('Improved Stings', 0)) * spell_mult(t, hit, crit)[0], 1.5, 1 / 15))
         auto_dps = br['Auto Shot'] * gen
-        lp = [mk(name, 'rate', max(0.0, dmg * gen - (auto_dps * ct if ct > 1.5 else 0)), max(ct, 1.5), fixed_ct=True, rate=rate, cost=HUNTER_COST[name] * hcost(name))
+        lp = [mk(name, 'rate', max(0.0, dmg * gen - (auto_dps * ct if ct > 1.5 else 0)), max(ct, 1.5), fixed_ct=True, rate=rate, cost_lv=HUNTER_COST[name] * hcost(name))
               for name, dmg, ct, rate in ent if dmg > 0]
         v, share = rot_mana(key, s, lp, 1.0, cmult=1 - 0.03 * T('Efficiency', 0))
         br = dict({'Auto Shot': auto_dps}, **share)          # each shot net of the Auto Shots it delays
@@ -613,9 +613,9 @@ def hunter(key, tname):
         br['Explosive Trap'] = trap / 30 * gen
         vol = 112 * R('Volley') * 6 * 4 * spell_mult(t, hit, crit, cm_r)[0] * (1 + 0.05 * T('Barrage', 0))
         auto = shots * shot * arm * ym * rws * gen                      # Auto Shot on one target, paused while channeling Volley
-        lp = [mk('Multi-Shot', 'cd', ms * gen, 1.5, fixed_ct=True, cd=6, cost=HUNTER_COST['Multi-Shot'] * lin()),
-              mk('Explosive Trap', 'cd', trap * gen, 1.5, fixed_ct=True, cd=30, cost=HUNTER_COST['Explosive Trap'] * hcost('Explosive Trap')),
-              mk('Volley', 'fill', max(0.0, vol * gen - auto * 6 / haste), 6 / haste, fixed_ct=True, cost=HUNTER_COST['Volley'] * hcost('Volley'))]
+        lp = [mk('Multi-Shot', 'cd', ms * gen, 1.5, fixed_ct=True, cd=6, cost_lv=HUNTER_COST['Multi-Shot'] * lin()),
+              mk('Explosive Trap', 'cd', trap * gen, 1.5, fixed_ct=True, cd=30, cost_lv=HUNTER_COST['Explosive Trap'] * hcost('Explosive Trap')),
+              mk('Volley', 'fill', max(0.0, vol * gen - auto * 6 / haste), 6 / haste, fixed_ct=True, cost_lv=HUNTER_COST['Volley'] * hcost('Volley'))]
         lp = [e for e in lp if e['dmg'] > 0]
         v, share = rot_mana(key, s, lp, 1.0, cmult=1 - 0.03 * T('Efficiency', 0))
         br = dict({'Auto Shot': auto}, **share)
@@ -654,7 +654,7 @@ def hunter(key, tname):
         ent = [mk('Raptor Strike', 'cd', raptor, 0.001, fixed_ct=True, cd=6, cost=100 * rmana),
                mk('Mongoose Bite', 'rate', mbite, 1.5, fixed_ct=True, rate=mongoose_rate, cost=65 * rmana),
                mk('Lacerate', 'dot', lac, 1.5, fixed_ct=True, dur=21, cost=80 * rmana)]
-        if T('Strider Kick'): ent.append(mk('Strider Kick', 'cd', strider, 1.5, fixed_ct=True, cd=8, cost=0.0581 * 1342 * rmana))
+        if T('Strider Kick'): ent.append(mk('Strider Kick', 'cd', strider, 1.5, fixed_ct=True, cd=8, cost_lv=0.0581 * 1342 * lin() * rmana))
         if n > 1: ent.append(mk('Explosive Trap', 'cd', (236 + 330) * R('Explosive Trap') * 4 * (1 + 0.15 * T('Clever Traps', 0)) * spell_mult(t, hit, crit)[0], 1.5,
                                 fixed_ct=True, cd=30, cost=520 * rmana))
         ent.append(mk('Wing Clip', 'fill', wing, 1.5, fixed_ct=True, cost=80 * rmana))
@@ -806,7 +806,7 @@ def rot_mana(key, s, entries, haste, cmult=1.0, extra_mps=0.0, gcd=1.5):
     extra_ = []
     for e in entries:
         if e.get('dr'):
-            e.setdefault('cost', COST.get(e['name'], 0) * cost_r(e['name']))
+            e.setdefault('cost_lv', e.get('cost', COST.get(e['name'], 0)) * cost_r(e['name']))
             extra_ += downranks(e, *e['dr'])
     for e in entries + extra_:
         t = max(max(e['ct'], gcd) / haste, 1.0) if not e.get('fixed_ct') else e['ct']
@@ -814,7 +814,10 @@ def rot_mana(key, s, entries, haste, cmult=1.0, extra_mps=0.0, gcd=1.5):
         if e['mode'] == 'dot' and FIGHT < ST_FIGHT:                     # short pull: the last cast only ticks until it ends
             k_ = FIGHT / e['dur']; e = dict(e, dmg=e['dmg'] * k_ / math.ceil(k_ - 1e-9))
         names.append(e['name']); d.append(e['dmg'] * (1 if R(spell_base(e['name']), 'avail') or e.get('always') else 0)); tm.append(t)
-        mn.append(e.get('cost', COST.get(e['name'], 0)) * cmult * cost_r(e['name'])); ub.append(cap)
+        # 'cost' is the level-60 mana cost, scaled here to the rank known at this level; 'cost_lv' is already scaled
+        # (entries that mix several spells, % of base mana costs, downranks)
+        lv_cost = e['cost_lv'] if 'cost_lv' in e else e.get('cost', COST.get(e['name'], 0)) * cost_r(e['name'])
+        mn.append(lv_cost * cmult); ub.append(cap)
         hl.append(-e.get('heal', 0.0))
     for nm, gain, secs, cap, hcost in acts:
         names.append(nm); d.append(0.0); tm.append(secs); mn.append(-gain); ub.append(cap); hl.append(hcost)
@@ -848,7 +851,7 @@ def downranks(e, cls, spell, base, coef_sp, mult, level):
         ct = max(1.0, e['ct'] - (top[3] - r[3]))                       # talents cut the same time off every rank
         pen = min(1.0, max(0.0, 1 - max(0, level - 17 - r[0]) * 0.05))
         dmg = (base * r[1] / full[1] + coef_sp * min(1.0, r[3] / top[3]) * pen) * mult
-        out.append(mk(f"{spell} (rank {i + 1})", e['mode'], dmg, ct, cost=e['cost'] * r[2] / top[2], always=e.get('always', False)))
+        out.append(mk(f"{spell} (rank {i + 1})", e['mode'], dmg, ct, cost_lv=e['cost_lv'] * r[2] / top[2], always=e.get('always', False)))
     return out
 
 
@@ -857,6 +860,14 @@ def spell_base(name):
     for sep in (' (', ' x', ' cycle', ' +'):
         if sep in name: name = name.split(sep)[0]
     return name
+
+
+NOVA_SHATTER = True     # calculator elites only: Frost Nova, then a shattered Ice Lance or Frostbolt
+
+
+def lv_cost(*parts):
+    """Mana cost at this level of a rotation entry made of several spells: (spell, level-60 cost, casts) parts."""
+    return sum(c * n * cost_r(nm) for nm, c, n in parts)
 
 
 def cost_r(name):
@@ -889,6 +900,25 @@ def mage(key, tname):
         dmg = (base + coef * sp) * (mult or fire_mult)
         return dmg * m + dmg * p * min(crit, 1) * cm * ign          # Ignite: 40% of the crit's damage
 
+    def nova_shatter(filler_dps, fb_ct, fc_in_cmult):
+        """Frost Nova on an elite of your level (raid bosses can't be frozen), then one shattered spell before
+        the damage breaks the freeze: a frozen Ice Lance (4x damage) or Frostbolt. The better of the two, or nothing."""
+        if not NOVA_SHATTER or MODE != 'elite' or not R('Frost Nova', 'avail'): return []
+        cd = 25 - 2 * T('Improved Frost Nova', 0)
+        frz_c = c0 + 0.5 * T('Shatter', 0) / 3
+        disc = 1.0 if fc_in_cmult else 1 - 0.05 * T('Frost Channeling', 0)
+        nova = (75.6 * R('Frost Nova') + 0.043 * sp_fr) * gen * spell_mult(t, hit, c0, ice_cm)[0]
+        opts = []
+        if K('Ice Lance'):
+            il = (152 * R('Ice Lance') + 0.143 * sp_fr) * 4 * gen * spell_mult(t, hit, frz_c + 0.02 * T('Incineration', 0), ice_cm)[0]
+            opts.append(('Frost Nova + Ice Lance (Shatter)', nova + il, 3.0, lv_cost(('Frost Nova', 145, 1), ('Ice Lance', 160, 1)) * disc))
+        if K('Frostbolt'):
+            fbf = (488 * R('Frostbolt') + 0.814 * sp_fr) * gen * spell_mult(t, hit, frz_c, ice_cm)[0]
+            opts.append(('Frost Nova + Frostbolt (Shatter)', nova + fbf, 1.5 + fb_ct, lv_cost(('Frost Nova', 145, 1), ('Frostbolt', 290, 1)) * disc))
+        if not opts: return []
+        nm, dmg, ct, cost = max(opts, key=lambda o: o[1] - filler_dps * o[2])        # most damage over the filler it replaces
+        return [mk(nm, 'cd', dmg, ct, fixed_ct=True, cd=cd, cost_lv=cost)]
+
     ent = []
     if key == 'fire-mage':
         if n == 1:
@@ -919,7 +949,7 @@ def mage(key, tname):
             def pk(nm, dmg, ct, cost, stacks, **kw):
                 tot_ = dmg + stacks * hu * pyro
                 pfrac[nm] = stacks * hu * pyro / tot_ if tot_ > 0 else 0.0
-                return mk(nm, kw.pop('mode', 'fill'), tot_, ct + stacks * hu * 1.5, cost=cost + stacks * hu * 440, fixed_ct=False, **kw)
+                return mk(nm, kw.pop('mode', 'fill'), tot_, ct + stacks * hu * 1.5, cost_lv=lv_cost((nm, cost, 1), ('Pyroblast', 440, stacks * hu)), fixed_ct=False, **kw)
             ent = [pk('Fire Blast', blast, 1.5, 340, 1 + blast_c, mode='cd', cd=blast_cd),
                    pk('Scorch (Improved Scorch upkeep)', scorch, 1.5, 150, fire_c, mode='rate', rate=sc_rate),
                    pk(fname, fill, fill_ct, COST[fname], fill_c), pk('Scorch', scorch, 1.5, 150, fire_c)]
@@ -953,8 +983,9 @@ def mage(key, tname):
             cyc_t += il_use * 1.5 / haste; cyc_d += il_use * (il_frozen) + (fof - il_use) * (fb_frozen - fb)
             mb = 0.1 * T('Missile Barrage', 0)
             cyc_t += mb * 2.5 / haste; cyc_d += mb * am
-            cyc = mk('Frostbolt cycle', 'fill', cyc_d, cyc_t * haste, cost=290 + il_use * 160)
-            return rot_mana(key, s, [cyc, mk('Fireball', 'fill', fire_hit(495 * R('Fireball'), 1.0, c0, sp=sp_f, mult=gen), 3.5)], haste, cost_mult(key, T))
+            cyc = mk('Frostbolt cycle', 'fill', cyc_d, cyc_t * haste, cost_lv=lv_cost(('Frostbolt', 290, 1), ('Ice Lance', 160, il_use)))
+            return rot_mana(key, s, [cyc, mk('Fireball', 'fill', fire_hit(495 * R('Fireball'), 1.0, c0, sp=sp_f, mult=gen), 3.5)]
+                            + nova_shatter(cyc_d / cyc_t, fb_ct, True), haste, cost_mult(key, T))
         coc = (347.5 * R('Cone of Cold') * 4 + 0.135 * 4 * sp_fr) * (gen + 0.0035 * 100 * T('Improved Cone of Cold', 0) / 3 * 0.35 * 0 + 0.117 * T('Improved Cone of Cold', 0)) * spell_mult(t, hit, fc, ice_cm)[0]
         bliz = (148 * R('Blizzard') * 8 * 4 + 0.333 * 4 * sp_fr) * gen * spell_mult(t, hit, fc, ice_cm)[0]
         ae = (248.5 * R('Arcane Explosion') * 4 + 0.143 * 4 * sp_a) * gen * spell_mult(t, hit, c0)[0]
@@ -985,11 +1016,22 @@ def mage(key, tname):
             pom = (aw if T('Presence of Mind') and K('Arcane Wrath') else 0) / FIGHT
             # options: the full 18 s Arcane Blast cycle, or plain Arcane Missiles / Frostbolt when mana runs short
             plain_am = (1065 * R('Arcane Missiles') + 1.0 * sp_a) * gen * spell_mult(t, hit, ac, cm_a)[0]
-            frostbolt = (488 * R('Frostbolt') + 0.814 * spell_power(s, 'frost')) * gen * spell_mult(t, hit, c0)[0]
-            fb_dr = ('mage', 'Frostbolt', 488, 0.814 * spell_power(s, 'frost'), gen * spell_mult(t, hit, c0)[0], LV)
-            ent = [mk('Arcane Blast cycle', 'fill', d * (R('Arcane Blast') > 0), cyc, fixed_ct=True, cost=COST['Arcane Blast'] * (1 + 2 + 3 + 4) + n_aw * 395 + n_am * 655),
-                   mk('Arcane Missiles', 'fill', plain_am, 5.0), mk('Frostbolt', 'fill', frostbolt, 3.0, dr=fb_dr)]
+            # Frostbolt as the mana-light option, with the build's Frost talents (cast time, crit bonus, cost)
+            m_fb = spell_mult(t, hit, c0, ice_cm)[0]
+            frostbolt = (488 * R('Frostbolt') + 0.814 * sp_fr) * gen * m_fb
+            fb_dr = ('mage', 'Frostbolt', 488, 0.814 * sp_fr, gen * m_fb, LV)
+            fb_ct = 3.0 - 0.1 * T('Improved Frostbolt', 0)
+            fb_cost = COST['Frostbolt'] * cost_r('Frostbolt') * (1 - 0.05 * T('Frost Channeling', 0))
+            ent = [mk('Arcane Blast cycle', 'fill', d * (R('Arcane Blast') > 0), cyc, fixed_ct=True,
+                      cost_lv=COST['Arcane Blast'] * lin() * (1 + 2 + 3 + 4) + lv_cost(('Arcane Wrath', 395, n_aw), ('Arcane Missiles', 655, n_am))),   # Arcane Blast: 15% of base mana
+                   mk('Arcane Missiles', 'fill', plain_am, 5.0), mk('Frostbolt', 'fill', frostbolt, fb_ct, dr=fb_dr, cost_lv=fb_cost)] \
+                + nova_shatter(max(plain_am / 5.0, frostbolt / fb_ct), fb_ct, False)
             v, share = rot_mana(key, s, ent, haste, cost_mult(key, T))
+            if share.get('Arcane Blast cycle') and d > 0:            # show the cycle's spells on their own lines
+                k_ = share.pop('Arcane Blast cycle') / d
+                for nm_, dd_ in (('Arcane Blast', 4 * ab), ('Arcane Wrath', n_aw * aw), ('Arcane Missiles (Missile Barrage)', n_fast * am), ('Arcane Missiles', n_am * am)):
+                    if dd_ > 0: share[nm_] = share.get(nm_, 0) + k_ * dd_
+            if pom: share['Arcane Wrath (Presence of Mind)'] = pom
             return v + pom, share
         ae = (248.5 * R('Arcane Explosion') * 4 + 0.143 * 4 * sp_a) * gen * spell_mult(t, hit, ac, cm_a)[0]
         ent = [mk('Arcane Explosion', 'fill', ae, 1.5)]

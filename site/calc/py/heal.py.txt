@@ -84,14 +84,14 @@ def paladin(s):
     lv = (720 * Ra("Light's Vigil", True) + 0.143 * H) * bool(T("Light's Vigil")) * hs_on                                                   # Light's Vigil party heal (tooltip 700-740)
     bl = 0.15 * T('Boundless Light', 0)                                       # Holy Shock crit on allies without the Oath
     sp = [
-        spell('Holy Light', (1609 * Ra('Holy Light') + 0.714 * H) * hl_m, 2.5, 660 * Rc('Holy Light'), crit=c, cm=cm, mana_back=illum * 660),
-        spell('Flash of Light', (316 * Ra('Flash of Light') + 0.429 * H) * hl_m * (Ra('Flash of Light') > 0), 1.5, 140 * Rc('Flash of Light'), crit=c, cm=cm, mana_back=illum * 140),
-        spell('Holy Shock', hs_heal, 0, hs_cost, cap=1 / 10, crit=c + bl, cm=cm, mana_back=illum * 325),
+        spell('Holy Light', (1609 * Ra('Holy Light') + 0.714 * H) * hl_m, 2.5, 660 * Rc('Holy Light'), crit=c, cm=cm, mana_back=illum * 660 * Rc('Holy Light')),
+        spell('Flash of Light', (316 * Ra('Flash of Light') + 0.429 * H) * hl_m * (Ra('Flash of Light') > 0), 1.5, 140 * Rc('Flash of Light'), crit=c, cm=cm, mana_back=illum * 140 * Rc('Flash of Light')),
+        spell('Holy Shock', hs_heal, 0, hs_cost, cap=1 / 10, crit=c + bl, cm=cm, mana_back=illum * 325 * Rc('Holy Shock')),
         # Light's Vigil (1.5 s cast, 6 s cooldown) then a Holy Shock with no cooldown that also heals the whole party
         spell("Light's Vigil + Holy Shock", 0, 1.5 + 1.5, 1340 * Rc("Light's Vigil") + hs_cost, cap=1 / 6, crit=c + bl, cm=cm,
-              mana_back=illum * (1340 + 325), extra=dict()),
+              mana_back=illum * (1340 * Rc("Light's Vigil") + 325 * Rc('Holy Shock')), extra=dict()),
         spell('Divine Favor (crit Holy Light)', (1609 * Ra('Holy Light') + 0.714 * H) * hl_m * bool(T('Divine Favor')), 2.5, 660 * Rc('Holy Light') + 0.04 * 1512 * A.lin(), cap=cap_cd(120), crit=1.0, cm=cm,
-              mana_back=illum * 660),
+              mana_back=illum * 660 * Rc('Holy Light')),
     ]
     vig = sp[3]; vig['heal'] = (hs_heal + PARTY * lv) * bool(T("Light's Vigil"))   # needs the Light's Vigil talent; crit applies to both parts
     # Infusion of Light: Holy Shock / Flash of Light crits cut the next Holy Light's cast by 1 s (2/2)
@@ -154,7 +154,7 @@ def shaman(s):
         sp.append(spell('Riptide', (953 * Ra('Riptide', True) + 0.5 * H) * pur, 0, 230 * Rc('Riptide') * tf, cap=1 / 12, crit=c, hot=True))
     # Healing Stream Totem (water) heals the whole party all fight: 11 + 2.2% healing every 2 s, +30% Restorative Totems
     stream = (Ra('Healing Stream Totem') > 0) * PARTY * (11 * Rc('Healing Stream Totem') + 0.022 * H) / 2 * (1 + 0.1 * T('Restorative Totems', 0)) * pur * (1 + c * 0.5)
-    return finish(s, sp), dict(passive_hps=('Healing Stream Totem', stream), passive_mps=80 * (1 - 0.05 * T('Totemic Focus', 0)) / 300)
+    return finish(s, sp), dict(passive_hps=('Healing Stream Totem', stream), passive_mps=80 * Rc('Healing Stream Totem') * (Ra('Healing Stream Totem') > 0) * (1 - 0.05 * T('Totemic Focus', 0)) / 300)
 
 
 def druid(s):
