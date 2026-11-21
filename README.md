@@ -1,0 +1,171 @@
+# WoW Forever Toolset
+
+Three tools for planning a character in **WoW Forever**, in one website: **[forevertoolsets.vercel.app](https://forevertoolsets.vercel.app)**
+
+| Tool | What it answers |
+|---|---|
+| **Gear Finder** | What is the best gear for my class, spec and level, and where do I get it? |
+| **Build Calculator** | How much damage, threat or healing does *my* build do, with *my* talents and gear? |
+| **DPS Charts** | How do all 28 specs compare at level 60? |
+
+Everything runs in your browser. There is nothing to install and no account to make.
+
+---
+
+## Using the site
+
+- Switch tools with the tabs at the top. Each tool loads the first time you open its tab, then stays open, so your choices are still there when you come back.
+- The Build Calculator loads a small Python engine the first time you open it. This takes a few seconds. "Calculator ready" appears when it's done.
+- You can link straight to a tool by adding its name to the address:
+  - [forevertoolsets.vercel.app/#gear-finder](https://forevertoolsets.vercel.app/#gear-finder)
+  - [forevertoolsets.vercel.app/#build-calculator](https://forevertoolsets.vercel.app/#build-calculator)
+  - [forevertoolsets.vercel.app/#dps-charts](https://forevertoolsets.vercel.app/#dps-charts)
+- If you open the site without one of these, it shows the tool you used last, or the Gear Finder on your first visit.
+- The site works on phones. On narrow screens the site name is hidden so all three tabs fit.
+
+---
+
+## Gear Finder
+
+Shows the **top 3 items for every slot at your exact level**, and how to get each one. It ranks every piece of gear in Wowhead's WoW Forever database.
+
+### How to use it
+
+1. Pick your **Class** and **Specialization**.
+2. Set your **Level**, with the slider or by typing it in.
+3. Pick your **Faction** to hide the other faction's items, or leave it on *Both*.
+4. Read down the table. Each slot shows picks #1 to #3 with their stats and a source box: the quest, the dropping mob and dungeon, the vendor, the crafting profession and skill, or "World drop".
+5. Optionally, tick **Include items with no known source** to also see the roughly 1,400 items Wowhead has no source for. Some of these may never have been obtainable.
+
+### How it ranks items
+
+- **Only gear you can use.** It drops items whose required level is above yours, armor or weapons your class can't use, other classes' items, and the other faction's items when you pick one. Protection Warriors and Paladins skip two-handers because they need a shield.
+- **Your best armor type.**
+  - Warriors and Paladins wear plate from 40 and mail before that.
+  - Hunters and Shamans wear mail from 40 and leather before that.
+  - Rogues and Druids wear leather.
+  - Mages, Priests and Warlocks wear cloth.
+  - A slot only drops to the next armor type when nothing better is usable yet.
+- **A score for each item.** Each stat on the item is multiplied by your spec's weight for that stat, and the results are added up.
+  - **Damage specs:** the weights measure how much each stat raises damage per second.
+  - **Healers:** the weights measure healing in one hard pull plus the healing your mana pays for.
+  - **Tanks:** the weights measure how long you survive plus threat.
+  - The weights come from a simulation of every spec at levels 10 to 60.
+- **Weapons picked by simulation** for specs that swing a weapon: Warriors, Rogues, Retribution and Protection Paladins, Enhancement Shamans, Feral Druids and Survival Hunters.
+  - Speed and weapon type matter too much for a stat score to judge them.
+  - So the #1 weapon is the one that does the most damage (or threat, for tanks) in the Build Calculator's model.
+  - When you dual-wield, the #1 and #2 weapons are the pair it picked.
+- **Weapon setups:**
+  - Fury Warriors and Rogues dual-wield, so you wear the #1 and #2 one-handers together.
+  - Arms Warriors, Retribution Paladins, Enhancement Shamans and Feral Druids use a two-hander.
+  - Every other spec gets whichever scores higher: a two-hander, or a one-hander plus an off-hand.
+
+### Things it can't judge
+
+- Equip and use effects (common on trinkets), set bonuses and resistances aren't scored. Treat the trinket picks as a shortlist.
+- Close scores are effectively ties.
+
+---
+
+## Build Calculator
+
+Builds a character the way you would in game and works out what it does: **DPS for every build, plus threat (TPS) for tanks and healing (HPS) for healers.**
+
+### How to use it
+
+1. Pick a **class**, then a **role**: DPS, Tank or Healer. Tank and Healer are only offered to classes that can fill them.
+2. **Spend talents.** Left-click a talent to add a rank and right-click to remove one. Your level is 9 plus the points you spend, up to 51 points (level 60). *Reset talents* clears them.
+3. **Fill your gear.** Click a slot to choose an item.
+   - The item list can be filtered to *only my level and below* and *only items with a known source*.
+   - Empty slots count as empty.
+4. Press **Calculate**.
+
+### What you get
+
+- **Single-target DPS:** one elite of your level, in a 2-minute fight.
+- **Burst AoE DPS:** total damage to four elites of your level in a 30-second pull, starting with full mana, as if you drank before it.
+- **Sustained AoE DPS:** the same pull repeated without drinking. One mana bar plus regeneration has to last 2 minutes of pulls (and a Warlock's Life Tap health likewise). Mana-hungry casters drop the most here.
+- **The rotation it used,** with a bar for each ability's share of the damage.
+- **Tanks:** single-target and AoE threat per second. The rotation is played for threat, and the DPS shown is that rotation's damage. Paladin tanks use Seal of Fury once they learn it.
+- **Healers:** healing per second, casting non-stop on one target, and how long until they run out of mana.
+- **Your character sheet:** stats, attack and spell power, crit, hit, haste, MP5, armor and weapon.
+
+### How it decides
+
+- **The rotation is chosen for you.** It tries every rotation your class has and keeps the one with the most single-target damage, or the most threat for tanks.
+- **Only what your build knows is used.**
+  - Every spell is used at the highest rank available at your level.
+  - Abilities that come from a talent are only used if you took that talent.
+  - Stances, forms, pets, poisons, totems and mana tools appear at the level you learn them: for example Bear Form at 10, Cat Form at 20, Berserker Stance at 30, and the Succubus at 20.
+- **Downranking.** When mana runs short, casters may mix in a lower rank of their main spell. Under WoW Forever's rule, a rank keeps its full spell power bonus for 17 levels after you learn it, then loses 5% per level.
+
+### Build code (debugging)
+
+The **Build code** panel at the bottom turns your whole build into a code you can copy: class, role, talents and gear. Paste a code back in to load that exact build. It's there so a build can be shared when tracking down a bug.
+
+---
+
+## DPS Charts
+
+Compares **all 28 WoW Forever specs at level 60**. Each spec uses a 51-point build for its role and the Gear Finder's best-in-slot gear.
+
+### The charts
+
+- **DPS tab**
+  - **Single-target DPS:** against a level-63 raid boss, in a 2-minute fight.
+  - **Burst AoE DPS:** total damage to four level-60 elites in a 30-second pull, starting with full mana.
+  - **Sustained AoE DPS:** the same pull, pull after pull, with one mana bar lasting 2 minutes of pulls.
+- **TPS tab:** single-target and AoE threat for the four specs that can tank.
+- **HPS tab:** healing per second and time until out of mana for the five healing specs.
+
+The **"How these numbers were made"** section at the bottom of the page lists every assumption: enemy armor and hit tables, how crits, mana, Rage, pets and totems work, and each class's special cases.
+
+### Why the Build Calculator and the DPS Charts differ at level 60
+
+They use the same models. The charts fight a **level-63 raid boss** for single target, while the calculator fights an **elite of your own level**. That makes the calculator's level-60 single-target numbers higher than the charts'.
+
+---
+
+## Ground rules all three tools share
+
+- **WoW Forever's numbers come first.** Spells, talents and items come from Wowhead's live WoW Forever data. Where Forever publishes no number, Classic's formulas, coefficients and hit tables are used.
+- **Self-buffs only.** No raid buffs or debuffs, and no consumables. The numbers describe playing on your own or in a normal group, not a raid ranking.
+- **Everything is limited:** mana, Rage, Energy, health and cooldowns.
+- **Talent damage bonuses are added together**, not multiplied, unless a talent says otherwise.
+- **Pets:** Hunters use a Cat. Warlocks use the Succubus, or the Imp before level 20.
+- **Survival Hunters** are played as melee.
+
+---
+
+## Data and credits
+
+- Item, spell and talent data, and the item and talent icons: [Wowhead – WoW Forever](https://www.wowhead.com/forever/items).
+- Rage and Feral scaling values: the [wowsims WoW Forever simulator](https://github.com/wowsims/forever).
+- Profession skill levels, where Wowhead lacks them: wowtbc.gg's profession guides.
+- The Gear Finder's stat-weight simulation code is linked from its "How the ranking works" section.
+
+This is a fan-made project. It is not affiliated with Blizzard Entertainment.
+
+---
+
+## Repository layout
+
+The website is the `site` folder. This README is kept at the top of the repository and is not part of the site.
+
+```
+site/
+  index.html     the Toolset page: tab strip and one frame per tool
+  gear/          Gear Finder: page, item data, simulation code
+  calc/          Build Calculator: page, item and talent data, icons,
+    py/          the calculation model (Python, served as .txt)
+    pyo/         the Python runtime (Pyodide) that runs it in the browser
+  charts/        DPS Charts
+```
+
+The site is static, with no build step. Vercel serves the `site` folder as it is.
+
+## How updates are made
+
+1. A change is made in the tool's own private copy first, then checked and fixed.
+2. The change is merged into the private Toolset copy, which mirrors this website.
+3. When it's approved, the Toolset and this README are pushed here, and Vercel publishes the site.
