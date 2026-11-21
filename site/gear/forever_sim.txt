@@ -190,6 +190,9 @@ def melee_dps(spec, cls, L, s):
         up = 1 - (1 - c) ** 4                       # Flurry uptime: 4 hits after a crit
         haste *= 1 + spec['flurry'] * up
     dps = 0.0
+    shots = 0.0; shot_mana = 0.0
+    a = 57 * mob                                     # mob armor (about 3,400 for a level-60 elite)
+    arm = 1 - a / (a + 400 + 85 * L)                 # physical damage after armor (Classic formula); bleeds and spells ignore it
     wd = s['weapon_dps']
     speed = spec.get('speed', 2.6)
     if spec.get('form_speed'):                       # Forever druid forms: weapon DPS at fixed speed
@@ -209,34 +212,48 @@ def melee_dps(spec, cls, L, s):
                 mult = 1.0 if h == 0 else src.get('offhand', 0.5)
                 land = melee_hit(s, mob, L, dual=hands > 1)
                 per = (wd + ap / 14) * mult * haste
-                dps += per * land * (1 - c + cm * c) * spec.get('dmg_mult', 1)
+                dps += per * land * (1 - c + cm * c) * spec.get('dmg_mult', 1) * arm
         elif kind == 'ranged_white':
             land = melee_hit(s, mob, L, special=True)
             per = (s['ranged_dps'] + rap / 14) * haste
-            dps += per * land * (1 - c + cm * c) * spec.get('dmg_mult', 1)
+            dps += per * land * (1 - c + cm * c) * spec.get('dmg_mult', 1) * arm
         elif kind == 'weapon':                        # weapon strike: % weapon damage + flat
             norm = src.get('norm', speed)
             dmg = src.get('pct', 1.0) * (wd * speed + ap / 14 * norm) + src.get('flat', 0) * f
             land = melee_hit(s, mob, L, special=True)
-            dps += rate * dmg * land * (1 - c + src.get('cm', cm) * c) * spec.get('dmg_mult', 1)
+            dps += rate * dmg * land * (1 - c + src.get('cm', cm) * c) * spec.get('dmg_mult', 1) * (arm if not src.get('holy') else 1)
         elif kind == 'ranged_weapon':
             dmg = src.get('pct', 1.0) * (s['ranged_dps'] * 2.8 + rap / 14 * 2.8) + src.get('flat', 0) * f
             land = melee_hit(s, mob, L, special=True)
-            dps += rate * dmg * land * (1 - c + src.get('cm', cm) * c) * spec.get('dmg_mult', 1)
+            d_ = rate * dmg * land * (1 - c + src.get('cm', cm) * c) * spec.get('dmg_mult', 1) * arm
+            dps += d_
+            if cls == 'Hunter': shots += d_; shot_mana += rate * src.get('mana', 300) * f
         elif kind == 'ap':                            # attack-power ability or bleed
             base_ap = rap if src.get('ranged') else ap
             dmg = src.get('flat', 0) * f + src['coef'] * base_ap
             land = melee_hit(s, mob, L, special=True) if not src.get('dot') else 1.0
             crit = 0 if src.get('dot') and not src.get('dot_crit') else c
-            dps += rate * dmg * land * (1 - crit + cm * crit) * spec.get('dmg_mult', 1)
+            d_ = rate * dmg * land * (1 - crit + cm * crit) * spec.get('dmg_mult', 1) * (1 if src.get('dot') else arm)
+            dps += d_
+            if cls == 'Hunter' and src.get('ranged'): shots += d_; shot_mana += rate * src.get('mana', 148) * f
         elif kind == 'spell':                         # spell-power part of a hybrid (shocks, poisons)
             dmg = src.get('flat', 0) * f + src['coef'] * sp + src.get('apcoef', 0) * ap
             land = spell_hit(s, mob, L)
             dps += rate * dmg * land * (1 - sc + 1.5 * sc)
-        elif kind == 'pet':                           # Hunter pet: scales from the Hunter's gear (Forever)
-            pet_ap = src['ap_share'] * rap + 4 * L
-            pdps = (0.9 * L + pet_ap / 14) * (1 - c + 2 * c) * melee_hit(s, mob, L)
+        elif kind == 'pet':
+            # Hunter pet (Forever): inherits 100% of the Hunter's crit and hit and 10% of its higher attack power.
+            # Base swing ~1.8 x level per 2.0 s (beta tests); Bite + Claw from 10 Focus/s (~22 DPS at 60);
+            # Cat family +10% and a Happy pet's 125% damage.
+            pet_ap = 0.10 * max(ap, rap)
+            pdps = (0.9 * L + pet_ap / 14 + 22 * f) * (1 - c + 2 * c) * melee_hit(s, mob, L) * arm * 1.35
             dps += pdps * src.get('mult', 1)
+    if cls == 'Hunter' and shots > 0:
+        # Forever/Classic Hunters pay mana for shots: base mana + 15 per Intellect + MP5 over a 2-minute fight.
+        # Out of mana they keep Auto Shot (and the pet) going, so only the shot damage is scaled down.
+        T = 120.0
+        avail = interp(BASE_MANA, L) * 0.89 + 15 * s['intellect'] + s['mp5'] / 5 * T
+        need = shot_mana * T * (1 - 0.03 * spec.get('efficiency', 0))
+        dps -= shots * (1 - min(1.0, avail / max(need, 1e-9)))
     return dps
 
 
@@ -354,16 +371,17 @@ def specs():
                  dict(kind='ap', coef=0.24, flat=200, rate=1 / 12, dot=True), dict(kind='ap', coef=0.12, flat=60, rate=1 / 9, dot=True)])
     # Hunters
     S['beast-mastery-hunter'] = dict(cls='Hunter', role='ranged', kind='agi', anchor='agility', crit_mult=2.3,
-        sources=[dict(kind='ranged_white'), dict(kind='ranged_weapon', pct=1.0, flat=600, rate=1 / 10),
-                 dict(kind='ap', coef=0.15, flat=180, rate=1 / 6, ranged=True), dict(kind='pet', ap_share=0.4, mult=1.4)])
+        efficiency=5,
+        sources=[dict(kind='ranged_white'), dict(kind='ranged_weapon', pct=1.0, flat=600, rate=1 / 10, mana=310),
+                 dict(kind='ap', coef=0.15, flat=180, rate=1 / 6, ranged=True, mana=148), dict(kind='pet', mult=1.4)])
     S['marksmanship-hunter'] = dict(cls='Hunter', role='ranged', kind='agi', anchor='agility', crit_mult=2.3, int_ap=1.0,
-        dmg_mult=1.2,
-        sources=[dict(kind='ranged_white'), dict(kind='ranged_weapon', pct=1.0, flat=600, rate=1 / 8),
-                 dict(kind='ranged_weapon', pct=1.2, flat=700, rate=1 / 15), dict(kind='ap', coef=0.15, flat=180, rate=1 / 6, ranged=True)])
+        dmg_mult=1.2, efficiency=5,
+        sources=[dict(kind='ranged_white'), dict(kind='ranged_weapon', pct=1.0, flat=600, rate=1 / 8, mana=310),
+                 dict(kind='ranged_weapon', pct=1.2, flat=700, rate=1 / 15, mana=365), dict(kind='ap', coef=0.15, flat=180, rate=1 / 6, ranged=True, mana=148)])
     S['survival-hunter'] = dict(cls='Hunter', role='ranged', kind='agi', anchor='agility', crit_mult=2.2,
         sources=[dict(kind='ranged_white'), dict(kind='ranged_weapon', pct=1.0, flat=600, rate=1 / 10),
                  dict(kind='white'), dict(kind='weapon', pct=1.0, flat=100, norm=2.6, rate=1 / 6),
-                 dict(kind='pet', ap_share=0.3, mult=1.0)])
+                 dict(kind='pet', mult=1.0)])
     # Casters: spells (share of cast time, cast time, base dmg at 60, coefficient, mana cost at 60)
     S['fire-mage'] = dict(cls='Mage', role='caster', anchor='spell_power', schools=['fire_damage'], crit_mult=2.8,
         regen_base=13, regen_div=4, fsr=0.3,

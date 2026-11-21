@@ -10,16 +10,26 @@ Rule for numbers: WoW Forever values where they are published (Blizzard's
 Paladin Class Deep Dive, Oct 15 2026, and Warcraft Tavern's change list);
 Classic formulas everywhere else, until shown otherwise.
 
-Forever values used:
+Updated Nov 20 2026 to the live Wowhead WoW Forever values and the lessons from the
+level-60 Ret and tank builds (claude/ret60.py, claude/tank60.py):
+  - Holy Strike (live): 50% weapon damage + 97-121 Holy at max rank, 10 s cooldown
+    (6 s with Shieldsworn); only the Holy part is Holy damage
+  - Mob armor reduces physical damage (melee, Holy Strike's weapon part); Holy damage ignores it
+  - Righteous Fury (live tooltip): +33% all threat and another +90% Holy threat; threat
+    multipliers add (Holy Shield +20%, Iron Creed +30% on Holy Strike)
+  - Holy Shield (level 30+): +30% block, 4 charges, 221 Holy per block at max rank;
+    Shieldsworn (40+) makes each Holy Strike trigger it too
+  - Shield Specialization: +30% block value; Reckoning: extra attacks from blocks
+  - Seal of Fury: 35 Holy per hit; Judgement of Fury 168-182; Consecration's coefficient
+    is the Classic total 0.33 and it is up half the time while leveling (mana)
+  - Ret: Seal of Command from 20, seal twisting with Seal of Righteousness from 40 (Unsealed
+    Wrath), Judgement of the Crusader kept up (scaled by each ability's coefficient, as in
+    Classic), Champion of the Light (12% of Intellect as spell damage per rank, 35-39),
+    Sacred Arbiter, Two-Handed Weapon Specialization, Vengeance, Improved Seals
+  - Talents are assumed in the order of the level-60 builds
+Older values kept:
   - Reverence: 30% of Spirit mana regen continues while casting
   - Illumination: heal crits refund 50% of the spell's base cost
-  - Holy Strike: 40% weapon damage + 108 Holy at max rank, 12 s cooldown,
-    42.9% spell power coefficient
-  - Seal of Fury: 35 Holy per hit + 10% spell power (max rank),
-    Judgement 153 Holy + 45% spell power
-  - Consecration: 312 damage over 8 s to the first 4 targets,
-    9.5% spell power per tick (8 ticks)
-  - Righteous Fury: +90% Holy threat
   - Flash of Light / Holy Light: "slightly reduced" base healing -> 0.95x
 Classic values used (no Forever change found):
   - Armor reduction: armor / (armor + 400 + 85 * attacker level)
@@ -105,7 +115,18 @@ def spell_crit(L, s):
     return min(1, (3.5 + s['intellect'] / int_per_scrit(L) + s['spell_crit']) / 100)
 
 
-def survival_time(L, s, mob_lvl, shield=True):
+def mob_armor_mult(L, mob_lvl):
+    """Share of physical damage a mob of mob_lvl takes from a level-L attacker (Classic formula)."""
+    a = 57 * mob_lvl                                   # about 3,400 armor for a level-60 elite
+    return 1 - a / (a + 400 + 85 * L)
+
+
+def block_chance(L, s, mob_lvl, holy_shield=False):
+    d = (5 * L + s['defense']) - 5 * mob_lvl
+    return max(0.0, 5 + s['block_rating'] + 0.04 * d + (30 if holy_shield else 0)) / 100
+
+
+def survival_time(L, s, mob_lvl, shield=True, prot=False):
     """Seconds a character lasts against one mob's melee (expected value)."""
     hp = interp(BASE_HP, L) + 10 * s['stamina']
     atk = 5 * mob_lvl
@@ -113,14 +134,18 @@ def survival_time(L, s, mob_lvl, shield=True):
     miss = 5 + 0.04 * d
     dodge = 0.7 + s['agility'] / agi_per_crit(L) + s['dodge'] + 0.04 * d
     parry = 5 + s['parry'] + 0.04 * d
-    block = (5 + s['block_rating'] + 0.04 * d) if shield else 0
+    block = block_chance(L, s, mob_lvl, holy_shield=prot and L >= 30) * 100 if shield else 0
     crit = max(0, 5 - 0.04 * d)
     p = [max(0, x) / 100 for x in (miss, dodge, parry, block, crit)]
-    p_hit = max(0, 1 - sum(p[:4]) - p[4])
+    left = 1.0
+    for i in range(4):
+        p[i] = min(p[i], left); left -= p[i]
+    p[4] = min(p[4], left); left -= p[4]
+    p_hit = max(0, left)
     raw = 0.33 * mob_lvl ** 2 + 30                     # elite melee swing before armor
     dr = min(0.75, s['armor'] / (s['armor'] + 400 + 85 * mob_lvl))
     swing = raw * (1 - dr)
-    bv = s['block'] + s['strength'] / 20
+    bv = (s['block'] + s['strength'] / 20) * (1.3 if prot and L >= 22 else 1)   # Shield Specialization
     dmg = p_hit * swing + p[4] * 2 * swing + p[3] * max(0, swing - bv)
     dtps = dmg / 2.0 - s['hp5'] / 5
     return hp / max(dtps, 1e-6)
@@ -155,43 +180,68 @@ def holy_metric(L, s):
 
 # ---------- Protection ----------
 def prot_threat(L, s, mob_lvl, targets=3):
+    """Threat per second while leveling (a pull of `targets` mobs; threat on all of them)."""
     f = F(L)
     spd = 2.6
     sp = s['spell_power'] + s['spell_damage'] + s['holy_damage']
     ap = 3 * L - 20 + 2 * s['strength'] + s['attack_power']
     miss, dodge, parry, crit, normal = melee_table(L, s, mob_lvl)
     land = crit + normal
-    wdps = s['weapon_dps'] + ap / 14
-    melee = wdps * (normal + 2 * crit)
+    arm = mob_armor_mult(L, mob_lvl)
+    wdmg = (s['weapon_dps'] + ap / 14) * spd
     sc = spell_crit(L, s)
     hs = 1 + 0.5 * sc
-    sof = land * (35 * f + 0.10 * sp) / spd * hs            # Seal of Fury per landed swing
-    holy_strike = land * (0.40 * wdps * spd + 108 * f + 0.429 * sp) / 12 * hs
-    judgement = (153 * f + 0.45 * sp) / 10 * hs
-    consec = targets * (312 * f + 8 * 0.095 * sp) / 8 * hs if L >= 20 else 0
-    holy = sof + holy_strike + judgement + consec             # Holy Strike is Holy damage
-    return melee + 1.9 * holy                                 # Righteous Fury +90% Holy threat
+    T_phys, T_holy = 1.33, 2.23                      # Righteous Fury (live): +33% all, +90% more Holy
+    ic = 0.30 if L >= 38 else 0.0                    # Iron Creed
+    hs_cd = 6 if L >= 40 else 10                     # Shieldsworn
+    holy_shield = L >= 30
+    blocks = min(targets * 0.5 * block_chance(L, s, mob_lvl, holy_shield), 0.4 if holy_shield else 9)
+    extra = 0.0
+    if L >= 31:                                      # Reckoning (5/5 by 35): extra attacks from blocks
+        r = blocks * 0.08 * min(5, L - 30)
+        extra = r / (1 + 1.5 * r)
+    swings = 1 / spd + extra
+    melee = swings * wdmg * arm * (normal + 2 * crit) * T_phys
+    seal = (swings * land + land / hs_cd) * (35 * f + 0.05 * sp) * T_holy          # Seal of Fury
+    pct = 0.22 + 0.28 * f
+    holy_strike = land / hs_cd * (pct * wdmg * arm * (T_phys + ic) + (109 * f + 0.429 * sp) * hs * (T_holy + ic))
+    judgement = (175 * f + 0.429 * sp) / 10 * hs * T_holy
+    consec = 0.5 * min(targets, 4) * (312 * f + 0.333 * sp) / 8 * T_holy if L >= 20 else 0
+    hsd = (221 * f + 0.05 * sp) * hs * (T_holy + 0.20)
+    shield = (blocks + (land / hs_cd if L >= 40 else 0)) * hsd if holy_shield else 0
+    return melee + seal + holy_strike + judgement + consec + shield
 
 
 # ---------- Retribution ----------
 def ret_dps(L, s, mob_lvl):
     f = F(L)
     spd = 3.5
-    sp = s['spell_power'] + s['spell_damage'] + s['holy_damage'] + (0.3 * s['intellect'] if L >= 40 else 0)
+    cotl = 0.12 * max(0, min(5, L - 34))                         # Champion of the Light, 35-39
+    sp = s['spell_power'] + s['spell_damage'] + s['holy_damage'] + cotl * s['intellect']
+    jotc = 161 * 1.15 * f                                        # Judgement of the Crusader, kept up
     ap = 3 * L - 20 + 2 * s['strength'] + s['attack_power']
     miss, dodge, parry, crit, normal = melee_table(L, s, mob_lvl, front=False)
-    crit = min(crit + 0.05, crit + normal)                     # Conviction 5%
+    conv = 0.02 * max(0, min(3, L - 14))                         # Conviction, 15-17
+    crit = min(crit + conv, crit + normal)
     normal = 1 - miss - dodge - crit
     land = crit + normal
+    arm = mob_armor_mult(L, mob_lvl)
     swing = (s['weapon_dps'] + ap / 14) * spd
-    melee = swing * (normal + 2 * crit) / spd
-    sc = spell_crit(L, s)
+    sc = spell_crit(L, s) + conv
     hs = 1 + 0.5 * sc
-    soc = 7 * spd / 60 * land * (0.70 * swing + 0.20 * sp) * hs / spd  # Seal of Command, 7 PPM
-    hs_mult = 1.2 if L >= 25 else 1                           # Sacred Arbiter
-    holy_strike = hs_mult * land * (0.40 * swing + 108 * f + 0.429 * sp) / 12 * (normal + 2 * crit) / max(land, 1e-9)
-    judgement = (240 * f + 0.429 * sp) / 10 * hs
-    return melee + soc + holy_strike + judgement
+    seals = 1.0 + 0.03 * max(0, min(5, L - 40))                  # Improved Seals, 41-45
+    dmg = (1 + 0.02 * max(0, min(3, L - 25))) * (1 + (0.14 if L >= 32 else 0.05 * max(0, L - 29)))  # 2H Spec, Vengeance
+    melee = swing * arm * (normal + 2 * crit) / spd
+    soc = 7 * spd / 60 * land * (0.70 * swing + 0.20 * (sp + jotc)) * hs / spd if L >= 20 else 0
+    sor_swing = (2068 * f / 87 + 2068 * f / 25) / 2 * spd / 3 + 0.098 * (sp + jotc)
+    sor = land / spd * sor_swing if (L < 20 or L >= 40) else 0  # before Seal of Command, and twisted from 40
+    hs_mult = 1.2 if L >= 25 else 1                              # Sacred Arbiter
+    pct = 0.22 + 0.28 * f
+    holy_strike = hs_mult * (pct * swing * arm + 109 * f + 0.429 * (sp + jotc)) / 10 * (normal + 2 * crit)
+    jcd = 8 if L >= 19 else 10                                   # Improved Judgement, 18-19
+    jd = (202.5 * f + 0.429 * (sp + jotc)) if L >= 20 else (195 * f + 0.5 * (sp + jotc))
+    judgement = jd / jcd * hs
+    return dmg * (melee + holy_strike + seals * (soc + sor + judgement))
 
 
 # ---------- weights ----------
@@ -224,7 +274,7 @@ def weights(spec, L):
         mix = {k: 0.60 * burst[k] + 0.30 * sustain[k] + 0.10 * surv[k] for k in STATS}
         anchor = mix['spell_healing']
     elif spec == 'prot':
-        surv = rel_gains(lambda x: survival_time(L, x, mob, shield=True), s)
+        surv = rel_gains(lambda x: survival_time(L, x, mob, shield=True, prot=True), s)
         thr = rel_gains(lambda x: prot_threat(L, x, mob), s)
         mix = {k: 0.6 * surv[k] + 0.4 * thr[k] for k in STATS}
         anchor = mix['stamina']

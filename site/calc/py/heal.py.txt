@@ -1,0 +1,275 @@
+"""Healer HPS and time-to-OOM for the five WoW Forever healing specs (level 60, gear-finder BiS, self-buffs only).
+
+Scenario: best case, only the tank takes damage, so only single-target healing counts: party-wide heals count their
+heal on the tank, Chain Heal does not jump and Prayer of Mending heals once. Rotation: the most healing per second the cast time and cooldowns allow (mana ignored), over the
+same 2-minute window as the DPS charts (cooldowns of 2 minutes or more are used once). Time to OOM: casting that
+rotation non-stop from full mana, with the spec's regeneration and mana tools.
+
+Spell values: top-rank tooltips from Wowhead's WoW Forever data; healing coefficients from the wowsims WoW Forever
+spell data. Heals crit for 150% (Holy Power raises the bonus); heal-over-time ticks can crit as damage over time does.
+Absorbs (Power Word: Shield, Divine Aegis) count as healing.
+"""
+import sys, math
+import model as A
+from lp import linprog
+
+FIGHT = 120.0
+PARTY = 1                     # best case: only the tank needs healing, so party-wide heals count once
+BASE_MANA = {'Paladin': 1512, 'Priest': 1436, 'Shaman': 1240, 'Druid': 1244}
+REGEN = {'Paladin': (15, 5), 'Priest': (13, 4), 'Shaman': (15, 5), 'Druid': (15, 5)}      # spirit regen: (base + spirit/div) per 2 s
+SPELL_CRIT = {'Paladin': (3.3, 54), 'Priest': (0.8, 59.2), 'Shaman': (2.3, 59.2), 'Druid': (1.8, 60)}
+
+
+def Ra(name, talent=False):
+    return A.R(name, talent=talent)
+
+
+def Rc(name):
+    c = A.R(name, 'cost')
+    return c if c > 0 else 1.0
+
+
+def cap_cd(cd):
+    """Uses per second of a cooldown in a 2-minute window, used at the start."""
+    return 1 / cd if cd < FIGHT else 1 / FIGHT
+
+
+def stats(key):
+    A.BASE.setdefault('Paladin', (105, 65, 100, 70, 82))                    # Paladin base stats (ret60)
+    s = A.char(key)
+    T = s['tal'].get
+    cls = s['cls']
+    imult = 1 + 0.02 * (T('Divine Intellect', 0) + T('Mental Strength', 0) + T('Ancestral Knowledge', 0) + T('Heart of the Wild', 0))
+    s['intellect'] *= imult
+    s['spirit'] *= 1 + 0.05 * T('Living Spirit', 0)
+    A.CLS[0] = cls.lower()
+    if cls == 'Paladin': s['mp5'] += 40 * A.R('Blessing of Wisdom', cls='paladin')        # Blessing of Wisdom on himself
+    b, per = SPELL_CRIT[cls]
+    s['scrit'] = (b + s['intellect'] / (per * max(0.2, A.LV / 60)) + s['crit'] + (6 if T('Conviction') == 3 else 2 * T('Conviction', 0))
+                  + 5 * (T('Thundering Strikes', 0) / 5) + 2 * T("Nature's Majesty", 0)) / 100
+    s['H'] = s['spell_healing'] + s['spell_power'] + 0.05 * T('Spiritual Guidance', 0) * s['spirit']
+    s['mana'] = BASE_MANA[cls] * A.lin() + 15 * s['intellect']
+    rb, div = REGEN[cls]
+    s['spirit_regen'] = (rb + s['spirit'] / div) / 2                         # per second, outside the 5-second rule
+    s['cast_regen'] = {'Paladin': 0.15 * T('Reverence', 0), 'Priest': T('Meditation', 0) / 6,
+                       'Shaman': T('Mindfulness', 0) / 6, 'Druid': T('Reflection', 0) / 6}[cls]
+    s['haste_m'] = 1 + s['haste'] / 100
+    return s
+
+
+def spell(name, heal, ct, cost, cap=None, targets=1, crit=None, cm=1.5, hot=False, mana_back=0.0, gcd=1.5, extra=None, lo=0.0):
+    return dict(name=name, heal=heal, ct=ct, cost=cost, cap=cap, targets=targets, crit=crit, cm=cm, hot=hot,
+                mana_back=mana_back, gcd=gcd, extra=extra or {}, lo=lo)
+
+
+def finish(s, sp):
+    """Expected healing and mana per cast, after crits and mana returns."""
+    for x in sp:
+        c = min(1.0, x['crit'])
+        x['per'] = x['heal'] * x['targets'] * (1 + c * (x['cm'] - 1)) + x['extra'].get('absorb_on_crit', 0) * c
+        x['mana'] = x['cost'] - x['mana_back'] * c - x['extra'].get('flat_back', 0)
+        x['time'] = x['ct'] / s['haste_m'] if x['ct'] > 0 else 0.0
+        x['time'] = max(x['time'], max(1.0, x['gcd'] / s['haste_m']))
+    return sp
+
+
+def paladin(s):
+    T = s['tal'].get; H = s['H']; c = s['scrit']
+    hl_m = 1 + 0.04 * T('Healing Light', 0)
+    cm = 1 + 0.5 * (1 + 0.1 * T('Holy Power', 0))                           # Holy Power: crit healing bonus +50%
+    illum = 0.1 * T('Illumination', 0)                                        # mana back on crit, share of base cost
+    hs_on = bool(T('Holy Shock'))
+    hs_heal = (320 * Ra('Holy Shock', True) + 0.429 * H) * hl_m * hs_on
+    hs_cost = 325 * Rc('Holy Shock') * (1 - 0.02 * T('Benediction', 0))
+    lv = (720 * Ra("Light's Vigil", True) + 0.143 * H) * bool(T("Light's Vigil")) * hs_on                                                   # Light's Vigil party heal (tooltip 700-740)
+    bl = 0.15 * T('Boundless Light', 0)                                       # Holy Shock crit on allies without the Oath
+    sp = [
+        spell('Holy Light', (1609 * Ra('Holy Light') + 0.714 * H) * hl_m, 2.5, 660 * Rc('Holy Light'), crit=c, cm=cm, mana_back=illum * 660),
+        spell('Flash of Light', (316 * Ra('Flash of Light') + 0.429 * H) * hl_m * (Ra('Flash of Light') > 0), 1.5, 140 * Rc('Flash of Light'), crit=c, cm=cm, mana_back=illum * 140),
+        spell('Holy Shock', hs_heal, 0, hs_cost, cap=1 / 10, crit=c + bl, cm=cm, mana_back=illum * 325),
+        # Light's Vigil (1.5 s cast, 6 s cooldown) then a Holy Shock with no cooldown that also heals the whole party
+        spell("Light's Vigil + Holy Shock", 0, 1.5 + 1.5, 1340 * Rc("Light's Vigil") + hs_cost, cap=1 / 6, crit=c + bl, cm=cm,
+              mana_back=illum * (1340 + 325), extra=dict()),
+        spell('Divine Favor (crit Holy Light)', (1609 * Ra('Holy Light') + 0.714 * H) * hl_m * bool(T('Divine Favor')), 2.5, 660 * Rc('Holy Light') + 0.04 * 1512 * A.lin(), cap=cap_cd(120), crit=1.0, cm=cm,
+              mana_back=illum * 660),
+    ]
+    vig = sp[3]; vig['heal'] = (hs_heal + PARTY * lv) * bool(T("Light's Vigil"))   # needs the Light's Vigil talent; crit applies to both parts
+    # Infusion of Light: Holy Shock / Flash of Light crits cut the next Holy Light's cast by 1 s (2/2)
+    return finish(s, sp), dict(infusion=T('Infusion of Light', 0))
+
+
+def priest(s, disc, shield=False):
+    T = s['tal'].get; H = s['H']; c = s['scrit'] + 0.01 * T('Holy Specialization', 0)
+    sh = 1 + 0.02 * T('Spiritual Healing', 0) + 0.2 * A.up(15, 180) * bool(T('Power Infusion'))
+    inst = 0.01 * T('Twin Disciplines', 0)                                    # instant heals +5%
+    imp = 1 - 0.05 * T('Improved Healing', 0)                                 # Heal, Greater Heal, Penance, PoM -15%
+    ma = 1 - (0.1 if T('Mental Agility') == 3 else 0.033 * T('Mental Agility', 0))   # instant spells
+    rh = 0.02 * T('Renewed Hope', 0) if shield else 0.0                       # +10% crit only while Weakened Soul is on the tank
+    da = 0.05 * T('Divine Aegis', 0)                                          # crit heals add a 15% shield
+    litany = 0.05 * T('Litany of Light', 0)                                   # +10% of base cost back when switching spells
+    renew_m = sh + 0.05 * T('Improved Renew', 0) + inst
+    renew_dur = 15
+    gh = (2034 * Ra('Greater Heal') + 0.857 * H) * sh * (Ra('Greater Heal') > 0)
+    heal_ = (674 * Ra('Heal') + 0.857 * H) * sh * (Ra('Heal') > 0)
+    fh = (846 * Ra('Flash Heal') + 0.429 * H) * sh * (Ra('Flash Heal') > 0)
+    lh = (169 * Ra('Lesser Heal') + 0.45 * H) * sh * (Ra('Lesser Heal') > 0)      # Lesser Heal: the only direct heal before Heal (16)
+    sp = [
+        spell('Lesser Heal', lh, 2.5 - 0.1 * T('Divine Fury', 0), 75 * Rc('Lesser Heal') * imp, crit=c + rh, extra=dict(absorb_on_crit=da * lh * 1.5)),
+        spell('Heal', heal_, 3.0 - 0.1 * T('Divine Fury', 0), 305 * Rc('Heal') * imp, crit=c + rh, extra=dict(absorb_on_crit=da * heal_ * 1.5)),
+        spell('Greater Heal', gh, 3.0 - 0.1 * T('Divine Fury', 0), 710 * Rc('Greater Heal') * imp, crit=c + rh, extra=dict(absorb_on_crit=da * gh * 1.5), mana_back=0),
+        spell('Flash Heal', fh, 1.5, 380 * Rc('Flash Heal'), crit=c + rh, extra=dict(absorb_on_crit=da * fh * 1.5)),
+        spell('Renew', (830 * Ra('Renew') + 1.0 * H) * renew_m * (Ra('Renew') > 0), 0, 410 * Rc('Renew') * ma, cap=PARTY / renew_dur, crit=c, hot=True),
+        spell('Prayer of Healing', (664 * Ra('Prayer of Healing') + 0.286 * H) * sh * (Ra('Prayer of Healing') > 0), 3.0, 1070 * Rc('Prayer of Healing'), targets=PARTY, crit=c, extra=dict(absorb_on_crit=da * (664 + 0.286 * H) * sh * PARTY * 1.5)),
+        spell('Power Word: Shield', (950 * Ra('Power Word: Shield') + 0.1 * H) * (Ra('Power Word: Shield') > 0) * (1 + 0.067 * T('Improved Power Word: Shield', 0)) * (sh + inst), 0,
+              500 * Rc('Power Word: Shield') * ma * (0.85 if T('Soul Warding') else 1), cap=PARTY / 15 if T('Soul Warding') else min(1 / 4, PARTY / 15), crit=0.0,
+              lo=(PARTY / 15 if shield else 0.0)),   # Weakened Soul: once per target per 15 s
+        spell('Inner Focus (free crit Greater Heal)', gh * bool(T('Inner Focus')), 3.0 - 0.1 * T('Divine Fury', 0), 0, cap=cap_cd(180), crit=c + rh + 0.25,
+              extra=dict(absorb_on_crit=da * gh * 1.5)),
+    ]
+    sp.append(spell('Inner Focus (free crit Prayer of Healing)', (664 * Ra('Prayer of Healing') + 0.286 * H) * sh * (Ra('Prayer of Healing') > 0) * bool(T('Inner Focus')), 3.0, 0, cap=cap_cd(180), targets=PARTY, crit=c + 0.25,
+                    extra=dict(absorb_on_crit=da * (664 + 0.286 * H) * sh * PARTY * 1.5)))
+    if T('Prayer of Mending'):
+        sp.append(spell('Prayer of Mending', (413 * Ra('Prayer of Mending', True) + 0.429 * H) * (sh + inst), 0, 390 * Rc('Prayer of Mending') * imp * ma, cap=1 / 10, targets=1, crit=c,   # heals the tank once; nobody else is hurt
+                        extra=dict(absorb_on_crit=da * (413 + 0.429 * H) * (sh + inst) * 1.5)))
+    if T('Penance'):
+        pen = (425 * Ra('Penance', True) + 0.19 * H) * sh
+        sp.append(spell('Penance', pen, 2.0, 385 * Rc('Penance') * imp, cap=1 / 12, targets=3, crit=c + rh, extra=dict(absorb_on_crit=da * pen * 3 * 1.5)))
+    return finish(s, sp), dict(litany=litany)
+
+
+def shaman(s):
+    T = s['tal'].get; H = s['H']; c = s['scrit'] + 0.01 * T('Tidal Mastery', 0)
+    pur = 1 + 0.02 * T('Purification', 0)
+    tf = 1 - 0.01 * T('Tidal Focus', 0)
+    hw = (1642 * Ra('Healing Wave') + 0.857 * H) * (pur + 0.25 * (T('Healing Way', 0) / 3))
+    ch1 = (506 * Ra('Chain Heal') + 0.714 * H) * pur * (Ra('Chain Heal') > 0)
+    sp = [
+        spell('Healing Wave', hw, 3.0 - 0.1 * T('Improved Healing Wave', 0), 620 * Rc('Healing Wave') * tf, crit=c),
+        spell('Lesser Healing Wave', (841 * Ra('Lesser Healing Wave') + 0.429 * H) * pur * (Ra('Lesser Healing Wave') > 0), 1.5, 380 * Rc('Lesser Healing Wave') * tf, crit=c),
+        # Chain Heal: 3 targets at 100/50/25%; +25% on the first target when Riptide is on it
+        spell('Chain Heal', ch1 * (1 + (0.25 if T('Riptide') else 0)), 2.5, 405 * Rc('Chain Heal') * tf, crit=c),   # no one else to jump to
+        spell("Nature's Swiftness Healing Wave", hw * bool(T("Nature's Swiftness")), 0, 620 * Rc('Healing Wave') * tf, cap=cap_cd(180), crit=c),
+    ]
+    if T('Riptide'):
+        sp.append(spell('Riptide', (953 * Ra('Riptide', True) + 0.5 * H) * pur, 0, 230 * Rc('Riptide') * tf, cap=1 / 12, crit=c, hot=True))
+    # Healing Stream Totem (water) heals the whole party all fight: 11 + 2.2% healing every 2 s, +30% Restorative Totems
+    stream = (Ra('Healing Stream Totem') > 0) * PARTY * (11 * Rc('Healing Stream Totem') + 0.022 * H) / 2 * (1 + 0.1 * T('Restorative Totems', 0)) * pur * (1 + c * 0.5)
+    return finish(s, sp), dict(passive_hps=('Healing Stream Totem', stream), passive_mps=80 * (1 - 0.05 * T('Totemic Focus', 0)) / 300)
+
+
+def druid(s):
+    T = s['tal'].get; H = s['H']; c = s['scrit']
+    gon = 1 + 0.02 * T('Gift of Nature', 0)
+    gen = 0.02 * T('Genesis', 0)                                              # periodic healing
+    splendor = T("Nature's Splendor", 0)
+    rj_dur = 12 + 3 * splendor
+    rj = (776 * Ra('Rejuvenation') + 0.8 * H) * (Ra('Rejuvenation') > 0) * rj_dur / 12 * (gon + gen + 0.05 * T('Improved Rejuvenation', 0))
+    rg_dur = 21 + 6 * splendor
+    rg_on = Ra('Regrowth') > 0
+    rg_hot = (994 * Ra('Regrowth') + 0.5 * H) * rg_on * rg_dur / 21 * (gon + gen)
+    rg_direct = (1055 * Ra('Regrowth') + 0.286 * H) * gon * rg_on
+    rg_crit = c + 0.1 * T('Improved Regrowth', 0)
+    bloom = s['spirit'] * gon if T('Bloom') else 0
+    ht = (2369 * Ra('Healing Touch') + 1.0 * H) * gon
+    sp = [
+        spell('Healing Touch', ht, 3.5 - 0.1 * T('Naturalist', 0), 840 * Rc('Healing Touch') * (1 - 0.02 * T('Tranquil Spirit', 0)), crit=c),
+        spell('Rejuvenation', (rj + bloom) * (rj > 0), 0, 360 * Rc('Rejuvenation'), cap=PARTY / rj_dur, crit=c, hot=True),
+        spell('Regrowth', (rg_direct + rg_hot + bloom) * rg_on, 2.0, 525 * Rc('Regrowth'), cap=PARTY / rg_dur, crit=rg_crit),
+        spell('Regrowth (refreshing early)', rg_direct, 2.0, 525 * Rc('Regrowth'), crit=rg_crit),
+        spell("Nature's Swiftness Healing Touch", ht * bool(T("Nature's Swiftness")), 0, 840 * Rc('Healing Touch'), cap=cap_cd(180), crit=c),
+        spell('Tranquility', PARTY * 5 * (291 * Ra('Tranquility') + 0.067 * H) * (gon + gen) * (Ra('Tranquility') > 0), 10.0, 925 * Rc('Tranquility'), cap=cap_cd(300), crit=c),
+    ]
+    if T('Wild Growth'):
+        sp.append(spell('Wild Growth', (769 * Ra('Wild Growth', True) + 0.462 * H) * (gon + gen), 3.0 - 0.1 * T('Naturalist', 0), 1050 * Rc('Wild Growth'), cap=1 / 6, targets=PARTY, crit=c, hot=True))
+    if T('Swiftmend'):
+        # Forever's tooltip no longer says it consumes the heal over time: a full Rejuvenation's worth, 15 s cooldown
+        sp.append(spell('Swiftmend', rj, 0, 0.2 * 1244 * A.lin(), cap=1 / 15, crit=c))
+    return finish(s, sp), {}
+
+
+def best_rotation(s, sp, info):
+    """Most healing per second within cast time and cooldowns (linear program)."""
+    names = [x['name'] for x in sp]
+    res = linprog([-x['per'] for x in sp], A_ub=[[x['time'] for x in sp]], b_ub=[1.0],
+                  bounds=[(x['lo'], x['cap']) for x in sp], method='highs')
+    r = dict(zip(names, res.x))
+    hps = -res.fun
+    br = {n: r[n] * x['per'] for n, x in zip(names, sp) if r[n] > 1e-9}
+    mps = sum(r[x['name']] * x['mana'] for x in sp)
+    casts = sum(r[x['name']] for x in sp)
+    if info.get('litany'):
+        cnt = {x['name']: r[x['name']] for x in sp if x['cost'] > 0}
+        tot = sum(cnt.values())
+        if tot > 0:
+            switches = min(tot, 2 * (tot - max(cnt.values())))               # a cast after a different spell
+            avg_cost = sum(cnt[x['name']] * x['cost'] for x in sp if x['cost'] > 0) / tot
+            mps -= info['litany'] * avg_cost * switches
+    if info.get('passive_hps'):
+        nm, v = info['passive_hps']; br[nm] = v; hps += v; mps += info.get('passive_mps', 0)
+    return hps, br, mps, r
+
+
+def oom(s, key, mps, r, sp):
+    """Seconds from full mana until empty while casting the max-HPS rotation (up to 30 minutes)."""
+    T = s['tal'].get; cls = s['cls']
+    regen = s['mp5'] / 5 + s['cast_regen'] * s['spirit_regen']
+    mana = s['mana']
+    casts = sum(r.values())
+    events = []                                                               # (time, mana) bursts on cooldowns
+    if cls == 'Druid':
+        # Innervate on cooldown (6 min): +400% spirit regen and full regen while casting for 20 s; Omen of Clarity
+        inn = (s['spirit_regen'] * (5 - s['cast_regen']) * 20 - 0.05 * 1244 * A.lin()) * (A.R('Innervate', 'avail') > 0)
+        events.append((0.0, 360.0, inn))
+        avg_cost = mps / max(casts, 1e-9)
+        ct = sum(r[x['name']] * x['time'] for x in sp) / max(casts, 1e-9)
+        occ = 1 / (10 + 1 / max(casts * 2 * max(ct, 1.5) / 60, 1e-9))          # 2 procs a minute by cast time, 10 s cooldown
+        regen += occ * avg_cost * A.K('Omen of Clarity', 'druid')              # Omen of Clarity from level 20
+    if key == 'restoration-shaman':
+        if T('Mana Tide Totem'): events.append((0.0, 300.0, 290 * 4 * A.R('Mana Tide Totem', talent=True)))   # Mana Tide Totem: 290 every 3 s for 12 s
+        crit_rate = sum(r[x['name']] * min(1, x['crit']) for x in sp)
+        regen += min(crit_rate, 1 / 6) * 0.02 * s['mana'] * bool(T('Water Shield'))                     # Water Shield: one globe every few seconds
+    t, dt = 0.0, 0.5
+    nxt = [ev[0] for ev in events]
+    while t < 1800:
+        for i, (t0, cd, gain) in enumerate(events):
+            if t >= nxt[i]:
+                mana += gain; nxt[i] += cd
+        mana += (regen - mps) * dt
+        if mana <= 0:
+            return t
+        t += dt
+    return None
+
+
+SPECS = {'holy-paladin': paladin, 'holy-priest': lambda s: priest(s, False),
+         'discipline-priest': [lambda s: priest(s, True), lambda s: priest(s, True, shield=True)],
+         'restoration-shaman': shaman, 'restoration-druid': druid}
+
+
+def run():
+    out = {}
+    for key, f in SPECS.items():
+        s = stats(key)
+        best = None
+        for g in (f if isinstance(f, list) else [f]):
+            sp_, info_ = g(s)
+            res = best_rotation(s, sp_, info_)
+            if best is None or res[0] > best[0][0]: best = (res, sp_)
+        (hps, br, mps, r), sp = best
+        t = oom(s, key, mps, r, sp)
+        out[key] = dict(hps=round(hps, 1), oom_s=(round(t) if t is not None else None), mps=round(mps, 1),
+                        regen=round(s['mp5'] / 5 + s['cast_regen'] * s['spirit_regen'], 1), mana=round(s['mana']),
+                        H=round(s['H']), crit=round(s['scrit'] * 100, 1),
+                        breakdown={k: round(v, 1) for k, v in br.items()},
+                        casts={k: round(v * 60, 2) for k, v in r.items() if v > 1e-9})
+    return out
+
+
+if __name__ == '__main__':
+    import json
+    out = run()
+    json.dump(out, open('/home/claude/heal/heal.json', 'w'), indent=1)
+    for k, v in sorted(out.items(), key=lambda kv: -kv[1]['hps']):
+        oo = f"{v['oom_s'] / 60:.1f} min" if v['oom_s'] is not None else '30+ min'
+        print(f"{k:20s} HPS {v['hps']:7.1f}  OOM {oo:>8s}  mana {v['mana']}  spend {v['mps']}/s  regen {v['regen']}/s  H {v['H']} crit {v['crit']}%")
+        print('    ', v['breakdown']); print('     casts/min', v['casts'])

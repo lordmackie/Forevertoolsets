@@ -1,0 +1,210 @@
+"""DPS Calculator engine: the user's class, talents, gear and role -> level, stats, DPS, TPS, HPS.
+
+Runs the same models as the DPS Charts (model.py, ret60.py, tank60.py, heal.py), with spell ranks, base stats and enemies
+for the character's level. Level = 9 + talent points spent (no talents: level 9), capped at 60 (51 points).
+"""
+import json, math
+import model as M
+import heal as H
+
+SPECS = {   # rotations each class can use: (key, label, kind)
+    'Warrior': [('arms-warrior', 'Battle Stance (Overpower, Mortal Strike, Slam)', 'dps'),
+                ('fury-warrior', 'Berserker Stance (Bloodthirst, Whirlwind)', 'dps'),
+                ('protection-warrior', 'Defensive Stance (Shield Slam, Revenge)', 'tank')],
+    'Paladin': [('retribution-paladin', 'Seals, Judgement, Holy Strike, Consecration', 'dps'),
+                ('holy-paladin', 'Seals, Judgement, Holy Shock', 'dps'),
+                ('protection-paladin', 'Righteous Fury, Holy Shield, Holy Strike', 'tank')],
+    'Hunter': [('beast-mastery-hunter', 'Ranged: Auto Shot, Aimed and Arcane Shot, pet', 'dps'),
+               ('survival-hunter', 'Melee: Raptor Strike, Mongoose Bite, pet', 'dps')],
+    'Rogue': [('combat-rogue', 'Builders, Slice and Dice, Eviscerate', 'dps')],
+    'Priest': [('shadow-priest', 'Shadow: Shadow Word: Pain, Mind Blast, Mind Flay', 'dps'),
+               ('holy-priest', 'Holy: Holy Fire, Smite', 'dps')],
+    'Shaman': [('elemental-shaman', 'Caster: Lightning Bolt, shocks, totems', 'dps'),
+               ('enhancement-shaman', 'Melee: Windfury, Stormstrike, totems', 'dps')],
+    'Mage': [('fire-mage', 'Fire: Fireball, Fire Blast, Pyroblast', 'dps'),
+             ('frost-mage', 'Frost: Frostbolt, Ice Lance', 'dps'),
+             ('arcane-mage', 'Arcane: Arcane Blast, Arcane Missiles', 'dps')],
+    'Warlock': [('affliction-warlock', 'Affliction: DoTs, Wrack or Shadow Bolt', 'dps'),
+                ('demonology-warlock', 'Demonology: DoTs, Searing Pain, Shadow Bolt', 'dps'),
+                ('destruction-warlock', 'Destruction: Immolate, Conflagrate, Incinerate', 'dps')],
+    'Druid': [('balance-druid', 'Caster: Moonfire, Starfire or Wrath', 'dps'),
+              ('feral-dps-druid', 'Cat Form: Shred or Claw, Rake, Rip', 'dps'),
+              ('feral-tank-druid', 'Bear Form: Maul, Lacerate, Swipe', 'tank')],
+}
+FN = {'Warrior': M.warrior, 'Rogue': M.rogue, 'Hunter': M.hunter, 'Mage': M.mage, 'Priest': M.priest, 'Warlock': M.warlock,
+      'Shaman': M.shaman, 'Druid': M.druid, 'Paladin': M.paladin}
+TANK = {'Warrior': 'protection-warrior', 'Paladin': 'protection-paladin', 'Druid': 'feral-tank-druid', 'Shaman': 'enhancement-shaman'}
+HEALER = {'Paladin': ['holy-paladin'], 'Priest': ['holy-priest', 'discipline-priest'], 'Shaman': ['restoration-shaman'],
+          'Druid': ['restoration-druid']}
+ROLES = {c: ['dps'] + (['tank'] if c in TANK else []) + (['heal'] if c in HEALER else []) for c in SPECS}
+
+
+def level_for(points):
+    return min(60, 9 + max(0, points))
+
+
+def gear_profile(items, level):
+    """items: [{slot (calculator slot), equip (item slot), type, stats, speed}] -> stats, mh, oh, ranged, wand, shield."""
+    st = {}
+    g = dict(mh=None, oh=None, ranged=None, wand=None, shield=False)
+    for it in items:
+        for k, v in (it.get('stats') or {}).items():
+            st[k] = st.get(k, 0.0) + float(v)
+        sl, eq, ty = it['slot'], it.get('equip', ''), it.get('type', '')
+        spd = float(it.get('speed') or 0) or 2.0
+        dps = float((it.get('stats') or {}).get('weapon_dps', 0))
+        if sl == 'Main Hand':
+            g['mh'] = dict(dps=dps, speed=spd, twohand=(eq == 'Two-Hand'), type=ty)
+        elif sl == 'Off Hand':
+            if eq == 'Off Hand (Shield)': g['shield'] = True
+            elif eq in ('One-Hand', 'Off Hand (Weapon)', 'Main Hand'): g['oh'] = dict(dps=dps, speed=spd, type=ty, twohand=False)
+        elif sl == 'Ranged':
+            if ty == 'Wand': g['wand'] = dict(dps=float((it.get('stats') or {}).get('ranged_dps', 0) or dps), speed=spd)
+            elif ty in ('Bow', 'Gun', 'Crossbow', 'Thrown'):
+                g['ranged'] = dict(dps=float((it.get('stats') or {}).get('ranged_dps', 0) or dps), speed=spd, type=ty)
+    # the gear-stat 'weapon_dps' / 'ranged_dps' are per-weapon, not character stats
+    st.pop('weapon_dps', None); st.pop('ranged_dps', None)
+    if g['mh'] is None:                                                       # bare hands
+        g['mh'] = dict(dps=1.0 + level * 0.05, speed=2.0, twohand=False, type='Fist Weapon')
+    if g['mh'].get('twohand'): g['oh'] = None; g['shield'] = False
+    return dict(stats=st, mh=g['mh'], oh=g['oh'], ranged=g['ranged'], wand=g['wand'], shield=g['shield'])
+
+
+def sheet(cls, talents, prof, level):
+    """Character sheet numbers (base + gear + simple stat talents and self-buffs counted in the models)."""
+    key = SPECS[cls][0][0]
+    M.B[key] = (cls.lower(), talents); M.G[key] = prof
+    s = M.char(key)
+    T = talents.get
+    for t_ in ('Divine Intellect', 'Mental Strength', 'Ancestral Knowledge', 'Heart of the Wild', 'Arcane Mind'):
+        if T(t_): s['intellect'] *= 1 + 0.02 * T(t_)
+    if T('Living Spirit'): s['spirit'] *= 1 + 0.05 * T('Living Spirit')
+    base_mana = {'Mage': 1213, 'Priest': 1436, 'Warlock': 1093, 'Druid': 1244, 'Shaman': 1240, 'Hunter': 1342, 'Paladin': 1512}
+    ap = {'Warrior': 3 * level - 20 + 2 * s['strength'], 'Paladin': 3 * level - 20 + 2 * s['strength'], 'Shaman': 3 * level - 20 + 2 * s['strength'],
+          'Rogue': 2 * level - 20 + s['strength'] + s['agility'], 'Hunter': 2 * level - 20 + s['strength'] + s['agility'],
+          'Druid': 2 * s['strength'] - 20}.get(cls, s['strength']) + s['attack_power']
+    rap = 2 * level - 10 + 2 * s['agility'] + s['ranged_attack_power'] + s['attack_power'] if cls in ('Hunter',) else None
+    mc = M.melee_crit(s) if cls in M.AGI_CRIT else None
+    if cls == 'Paladin':
+        mc = (0.65 + s['agility'] / (20 * max(0.2, level / 60)) + s['crit']) / 100
+    sc = M.spell_crit(s) if cls in M.SPELL_CRIT else ((3.3 + s['intellect'] / (54 * max(0.2, level / 60)) + s['crit']) / 100 if cls == 'Paladin' else None)
+    out = [('Level', level), ('Strength', s['strength']), ('Agility', s['agility']), ('Stamina', s['stamina']),
+           ('Intellect', s['intellect']), ('Spirit', s['spirit']), ('Attack power', ap)]
+    if rap is not None: out.append(('Ranged attack power', rap))
+    if cls == 'Druid' and s['feral_attack_power']: out.append(('Feral attack power (forms)', s['feral_attack_power']))
+    out += [('Spell power', M.spell_power(s)), ('Healing power', s['spell_healing'] + s['spell_power'])]
+    if mc is not None: out.append(('Melee crit', '%.1f%%' % (mc * 100)))
+    if sc is not None: out.append(('Spell crit', '%.1f%%' % (sc * 100)))
+    out += [('Hit', '%g%%' % s['hit']), ('Haste', '%g%%' % s['haste']), ('MP5', s['mp5'])]
+    if cls in base_mana: out.append(('Mana', base_mana[cls] * M.lin() + 15 * s['intellect']))
+    out.append(('Armor', (prof['stats'].get('armor', 0)) + 2 * s['agility']))
+    if prof['mh']: out.append(('Main hand', '%.1f DPS, %.1f s' % (prof['mh']['dps'], prof['mh']['speed'])))
+    return [(k, round(v, 1) if isinstance(v, float) else v) for k, v in out]
+
+
+def clean(br):
+    return {k: round(float(v), 1) for k, v in (br or {}).items() if isinstance(v, (int, float)) and abs(float(v)) >= 0.05}
+
+
+SKIP = ('Melee swings', 'Auto-attack', 'Auto Shot', 'Rage gained', 'Demon pet', 'Pet', 'Melee (out of mana)', 'Wand')
+
+
+def rotation_name(cls, key, level, detail):
+    """Name the rotation after what the model actually used: the stance or form, then the abilities by damage."""
+    K = lambda sp: M.K(sp, cls.lower())
+    prefix = ''
+    if cls == 'Warrior':
+        stance = {'arms-warrior': 'Battle', 'fury-warrior': 'Berserker' if K('Berserker Stance') else 'Battle'}.get(
+            key, 'Defensive' if K('Defensive Stance') else 'Battle')
+        prefix = stance + ' Stance'
+    elif cls == 'Druid':
+        prefix = {'feral-tank-druid': 'Bear Form' if K('Bear Form') else 'Caster (Bear Form at level 10)',
+                  'feral-dps-druid': 'Cat Form' if K('Cat Form') else 'Caster (Cat Form at level 20)'}.get(key, 'Caster')
+    elif cls == 'Shaman':
+        prefix = 'Melee' if key == 'enhancement-shaman' else 'Caster'
+    elif cls == 'Hunter':
+        prefix = 'Melee' if key == 'survival-hunter' else 'Ranged'
+    elif cls == 'Paladin' and key == 'protection-paladin' and K('Righteous Fury'):
+        prefix = 'Righteous Fury'
+    agg = {}
+    for k, v in (detail or {}).items():
+        if not isinstance(v, (int, float)) or v <= 0 or any(k.startswith(x) for x in SKIP): continue
+        nm = k.split(' (')[0].replace(' cycle', '').replace(' x4', '')
+        agg[nm] = agg.get(nm, 0) + v
+    tot = sum(agg.values()) or 1
+    used = [n for n, v in sorted(agg.items(), key=lambda kv: -kv[1]) if v >= 0.03 * tot][:5]
+    body = ', '.join(used) if used else 'auto-attacks only'
+    return (prefix + ': ' + body) if prefix else body
+
+
+def calculate(payload):
+    p = json.loads(payload) if isinstance(payload, str) else payload
+    cls = p['cls']; talents = {k: int(v) for k, v in p.get('talents', {}).items() if int(v) > 0}
+    role = p.get('role', 'dps')
+    level = level_for(sum(talents.values()))
+    M.set_level(level)
+    M.CUR_TAL[0] = talents
+    prof = gear_profile(p.get('gear', []), level)
+    res = dict(cls=cls, level=level, role=role, points=sum(talents.values()))
+    res['sheet'] = sheet(cls, talents, prof, level)
+    fn = FN[cls]
+    tank = role == 'tank' and cls in TANK
+    # ---- DPS: every damage rotation the class has; the best one wins (tanks: see below) ----
+    best = None
+    chart = M.MODE == 'chart'                       # tests: the DPS Charts rank tank specs by their damage rotation
+    cands = ([x for x in SPECS[cls] if x[0] == TANK[cls]] if chart else []) if tank else [x for x in SPECS[cls] if x[2] == 'dps']
+    for key, label, _ in cands:
+        M.B[key] = (cls.lower(), talents); M.G[key] = prof
+        try:
+            st, b1 = fn(key, 'boss')
+            ae, b2 = fn(key, 'aoe')
+            aes, b4 = fn(key, 'aoe_sus')                                  # sustained: one mana bar per 2 minutes of pulls
+            if cls != 'Paladin':
+                e1, b3 = fn(key, 'elite1')
+                if e1 > ae: ae, b2 = e1, b3
+                e1s, b5 = fn(key, 'elite1_sus')
+                if e1s > aes: aes, b4 = e1s, b5
+        except Exception as e:                                                # a rotation the build can't do
+            continue
+        if best is None or st > best['st']:
+            best = dict(st=float(st), aoe=float(ae), aoe_sus=float(aes), rotation=rotation_name(cls, key, level, b1), st_detail=clean(b1), aoe_detail=clean(b2), aoe_sus_detail=clean(b4))
+    # ---- Tanks: the rotation is played for threat; its damage is the tank's DPS ----
+    if tank:
+        key = TANK[cls]
+        M.B[key] = (cls.lower(), talents); M.G[key] = prof
+        f = {'Warrior': lambda t: M.warrior(key, t, tps=True), 'Paladin': M.paladin_tps,
+             'Druid': lambda t: M.druid(key, t, tps=True), 'Shaman': lambda t: M.shaman(key, t, tps=True)}[cls]
+        run = {}
+        for tn in ('boss', 'aoe', 'elite1', 'aoe_sus', 'elite1_sus'):
+            base_ = tn.replace('_sus', '')                 # the model files the tank's damage under the base scenario
+            M.TANK_DMG.pop(base_, None)
+            th_ = f(tn)
+            dm_ = M.TANK_DMG.get(base_) or fn(key, tn)       # no tank rotation yet (a Druid before Bear Form): its damage is its threat
+            run[tn] = (th_, dm_)
+        (st, b1), (dst, d1) = run['boss']
+        aoe_t = 'elite1' if run['elite1'][0][0] > run['aoe'][0][0] else 'aoe'
+        (ae, b2), (dae, d2) = run[aoe_t]
+        (_, _), (daes, d4) = run[aoe_t + '_sus']
+        res['tps'] = dict(st=float(st), aoe=float(ae), st_detail=clean(b1), aoe_detail=clean(b2))
+        if cls == 'Druid' and level < 10:
+            res['tps']['note'] = 'No Bear Form until level 10, so this is the threat from casting.'
+        if not chart:
+            best = dict(st=float(dst), aoe=float(dae), aoe_sus=float(daes), rotation=rotation_name(cls, key, level, b1), st_detail=clean(d1), aoe_detail=clean(d2), aoe_sus_detail=clean(d4),
+                        note='Tank rotation: abilities chosen for threat, not damage.')
+    res['dps'] = best
+    # ---- HPS ----
+    if role == 'heal' and cls in HEALER:
+        bestH = None
+        for key in HEALER[cls]:
+            M.B[key] = (cls.lower(), talents); M.G[key] = prof
+            s = H.stats(key)
+            f = H.SPECS[key]
+            for g_ in (f if isinstance(f, list) else [f]):
+                sp_, info_ = g_(s)
+                r_ = H.best_rotation(s, sp_, info_)
+                if bestH is None or r_[0] > bestH[0][0]: bestH = (r_, sp_, s, key)
+        (hps, br, mps, r), sp, s, key = bestH
+        t = H.oom(s, key, mps, r, sp)
+        res['hps'] = dict(hps=float(hps), oom_s=(None if t is None else float(t)), mana=float(s['mana']), spend=float(mps),
+                          detail=clean(br), casts={k: round(v * 60, 1) for k, v in r.items() if v > 1e-9})
+    return json.dumps(res)

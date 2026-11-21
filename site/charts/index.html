@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DPS Charts</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a raid leader's ranking board, clear and quick to read
+   IDEA: the in-game damage meter, one bar per spec in class colours
+   PICTURE: two long horizontal bar charts, names inside the bars
+   COLOUR and TYPE: dark slate ground so class colours read true; Cinzel headings like the gear finder, Inter for data
+   LAYOUT: title, one-line setup, the two charts side by side when wide, stacked when narrow, notes at the end */
+:root{color-scheme:dark;--bg:#0f1115;--panel:#171a21;--line:#2a2f3a;--ink:#e6e3da;--muted:#9a9789;--gold:#d8b45a;--gold2:#f0d48a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1320px;margin:0 auto;padding:clamp(20px,3vw,40px) max(4vw,14px) 48px}
+h1{font-family:Cinzel,serif;font-weight:700;color:var(--gold2);font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 8px;letter-spacing:.3px}
+.sub{color:var(--muted);margin:0 0 22px;max-width:75ch}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 18px 14px}
+h2{font-family:Cinzel,serif;font-weight:600;color:var(--gold);font-size:19px;margin:0 0 2px}
+.what{color:var(--muted);font-size:13px;margin:0 0 14px}
+.row{display:flex;align-items:center;gap:8px;margin:0 0 5px}
+.rk{flex:none;width:22px;text-align:right;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.track{flex:1;display:flex;align-items:center;gap:8px}
+.bar{flex:none;height:28px;line-height:28px;padding:0 10px;border-radius:0 5px 5px 0;font-size:14px;font-weight:600;white-space:nowrap;overflow:visible;box-shadow:inset 0 0 0 1px rgba(0,0,0,.25)}
+.bar .nm{display:inline-block}
+.row.out .bar .nm{visibility:hidden}
+.val .on{display:none;color:var(--ink);font-weight:600;margin-right:6px}
+.row.out .val .on{display:inline}
+.row.out .val{flex:1 1 0;white-space:normal;line-height:1.2;font-size:13px}
+.val{flex:none;font-size:14px;white-space:nowrap;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:18px 0 0;font-size:13px;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:12px;height:12px;border-radius:3px;display:inline-block}
+h2.sect{font-size:clamp(22px,3vw,28px);color:var(--gold2);margin:0 0 6px}
+.tabs{display:flex;gap:8px;margin:0 0 22px}
+.tabs button{font:600 16px/1 Cinzel,serif;letter-spacing:.6px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:0 26px;min-height:44px;cursor:pointer}
+.tabs button:hover{color:var(--ink);border-color:#3a404d}
+.tabs button[aria-selected="true"]{color:#141414;background:var(--gold);border-color:var(--gold)}
+.tabs button:focus-visible{outline:2px solid var(--gold2);outline-offset:2px}
+.view .sub{margin-bottom:16px}
+details{margin-top:18px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 16px}
+summary{cursor:pointer;font-weight:600;color:var(--gold2);min-height:28px;display:flex;align-items:center}
+details li{color:#cfcabb;font-size:14px;margin:4px 0}
+@media(max-width:600px){.bar{font-size:13px;height:26px;line-height:26px;padding:0 8px}.card{padding:14px 12px 10px}.rk{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>DPS Charts</h1>
+  <p class="sub">All 28 WoW Forever specs at level 60, each with a 51-point build for its role and the gear finder's best-in-slot gear (melee weapons picked by simulation), self-buffed only. Dual-wield specs use two weapons; two-handed specs use no off-hand. Mana, Rage, Energy and cooldowns are all limited over a 2-minute fight.</p>
+
+  <div class="tabs" role="tablist" aria-label="Chart type">
+    <button type="button" role="tab" id="t-dps" aria-controls="v-dps" aria-selected="true">DPS</button>
+    <button type="button" role="tab" id="t-tps" aria-controls="v-tps" aria-selected="false" tabindex="-1">TPS</button>
+    <button type="button" role="tab" id="t-hps" aria-controls="v-hps" aria-selected="false" tabindex="-1">HPS</button>
+  </div>
+
+  <div class="view" id="v-dps" role="tabpanel" aria-labelledby="t-dps">
+  <h2 class="sect">Damage</h2>
+  <div class="grid">
+    <section class="card" aria-labelledby="h-st">
+      <h2 id="h-st">Single-target DPS</h2>
+      <p class="what">Against a level-63 raid boss, 2-minute fight</p>
+      <div id="st" role="list"></div>
+    </section>
+    <section class="card" aria-labelledby="h-aoe">
+      <h2 id="h-aoe">Burst AoE DPS</h2>
+      <p class="what">Total damage to four level-60 elites, 30-second pull, full mana at the start</p>
+      <div id="aoe" role="list"></div>
+    </section>
+    <section class="card" aria-labelledby="h-saoe">
+      <h2 id="h-saoe">Sustained AoE DPS</h2>
+      <p class="what">Four level-60 elites per 30-second pull, pull after pull: one mana bar lasts 2 minutes of pulls</p>
+      <div id="saoe" role="list"></div>
+    </section>
+  </div>
+
+  </div>
+
+  <div class="view" id="v-tps" role="tabpanel" aria-labelledby="t-tps" hidden>
+  <h2 class="sect">Threat per Second</h2>
+  <p class="sub">The four specs that can hold threat in WoW Forever, with the same builds and gear, playing for the most threat rather than the most damage.</p>
+  <div class="grid">
+    <section class="card" aria-labelledby="h-tst">
+      <h2 id="h-tst">Single-target TPS</h2>
+      <p class="what">Against a level-63 raid boss, tanking it from the front, 2-minute fight</p>
+      <div id="tst" role="list"></div>
+    </section>
+    <section class="card" aria-labelledby="h-taoe">
+      <h2 id="h-taoe">AoE TPS</h2>
+      <p class="what">Total threat on four level-60 elites, 30-second pull, full mana at the start</p>
+      <div id="taoe" role="list"></div>
+    </section>
+  </div>
+
+  </div>
+
+  <div class="view" id="v-hps" role="tabpanel" aria-labelledby="t-hps" hidden>
+  <h2 class="sect">Healing</h2>
+  <p class="sub">The five healing specs with the same builds and gear, healing the tank only, the best case where nobody else takes damage. Each casts its biggest single-target rotation non-stop.</p>
+  <div class="grid">
+    <section class="card" aria-labelledby="h-hps">
+      <h2 id="h-hps">HPS</h2>
+      <p class="what">Single-target healing per second at full output, 2-minute window, mana ignored</p>
+      <div id="hps" role="list"></div>
+    </section>
+    <section class="card" aria-labelledby="h-oom">
+      <h2 id="h-oom">Time until out of mana</h2>
+      <p class="what">Seconds from full mana while casting that rotation non-stop</p>
+      <div id="oom" role="list"></div>
+    </section>
+  </div>
+  </div>
+
+  <div class="legend" id="legend"></div>
+
+  <details>
+    <summary>How these numbers were made</summary>
+    <ul>
+      <li>Spell and talent values come from Wowhead's live WoW Forever data; Classic formulas, coefficients and hit tables are used where Forever gives none. Talent damage bonuses are added together.</li>
+      <li>Single target: level-63 boss with 3,731 armor, 9% melee miss, 6.5% dodge, 40% glancing blows, 17% spell miss. Melee attack from behind; tanks attack from the front, so the boss can parry them.</li>
+      <li>AoE: four level-60 elites with 3,400 armor; the number is the total damage to all four over a 30-second pull, starting with full mana (you drink between pulls). DoTs only tick while the pull lasts, so a DoT that outlasts it is partly wasted. Long cooldowns average out over a run of pulls (duration ÷ cooldown): Death Wish covers a sixth of each pull, not all of it. Mana gems, Evocation, Innervate and Mana Tide count the same way. If no AoE rotation beats it, the number is the single-target rotation on one of the elites.</li>
+      <li>Burst AoE starts every pull with full mana (you drink between pulls). Sustained AoE is the same pull fought again and again without drinking: one mana bar, plus regeneration, has to last 2 minutes of pulls, so a pull gets a quarter of it. Warlocks' Life Tap health is limited the same way. Melee and Rage or Energy users are mostly unaffected; mana-hungry casters drop the most.</li>
+      <li>Self-buffs only (no raid buffs or debuffs), no consumables, no execute phase. Built for general play rather than raid rankings.</li>
+      <li>Crits: crit chance comes from gear, Agility or Intellect, and talents. In WoW Forever damage over time can crit, so DoTs, bleeds and channeled spells such as Blizzard, Hellfire, Hurricane, Mind Flay and Consecration crit here too. Affliction's Pandemic doubles the crit bonus of its DoTs.</li>
+      <li>Mana: each spec starts full and regenerates from MP5 and Spirit (Spirit only while casting where a talent or Mage Armor allows it). Class tools are used: a Mana Ruby and Evocation for Mages, Innervate for Druids, Life Tap for Warlocks, Mana Tide and Water Shield for Restoration Shamans. Within that budget the rotation is chosen for the most damage, so a caster that runs short leans on cheaper spells, then wands (cloth) or melees (Shamans and Druids). Hunters fall back to Auto Shot.</li>
+      <li>AoE is never lower than a spec's single-target damage on one of the elites: in a pack you can always just focus one mob.</li>
+      <li>Health: nobody is healed. Warlocks can Life Tap only with the health they have (down to 10%), plus Demon Armor's regeneration and their own healing: Drain Life, Death Coil and Siphon Life. Hellfire also burns the Warlock for 213 per second, which limits how long it can be channeled.</li>
+      <li>Pets: Warlocks use the Succubus (the usual damage pet); its damage is an estimate. Hunters use a Cat (+10% family damage, tied with Raptor for the highest), kept Happy (125% damage). Hunter pets inherit all of the Hunter's crit and hit and 10% of its attack power, use Bite and Claw with 10 Focus per second, and get Unleashed Fury, Focused Fire, Ferocity, Frenzy and Bestial Wrath. All three Hunter specs keep their pet (Marksmanship skips Lone Wolf).</li>
+      <li>Shaman totems (one per element, buff totems last 5 minutes): every Shaman keeps Mana Spring Totem down. Elemental and Restoration use Searing Totem on one target and Magma Totem in AoE. Enhancement adds Strength of Earth and takes the best legal Fire and Air pair: Flametongue Totem with Grace of Air on one target, Magma Totem with Windfury Totem in AoE (Windfury and Flametongue Totem exclude each other; Windfury Totem works alongside Windfury Weapon since the November 16 hotfix).</li>
+      <li>Rage (wowsims WoW Forever data): a landed swing gives a fixed amount of Rage, whatever damage it deals. That is 3.46 × weapon speed, 4.5 × speed with a two-hander or in Bear Form, and twice that on a crit. Off-hand swings give half the one-hand amount, plus 10% per point of Dual Wield Specialization. Heroic Strike, Cleave and Maul replace a white swing, so each one also costs the Rage that swing would have made. Tanks also gain Rage from the damage they take. Rage-using specs spend it on whatever gives the most damage (or threat) that their Rage and the global cooldown allow.</li>
+      <li>Survival Hunter plays melee (no weaving): Aspect of the Beast, Raptor Strike, Strider Kick, Mongoose Bite through Expose Prey, Lacerate and Wing Clip, plus Explosive Trap in AoE.</li>
+      <li>Feral Cat keeps Rake up and spends its other combo points on Rip, even when Energy is too short for full Rip uptime, because Rip hits much harder than Ferocious Bite. Rip, Rake and Ferocious Bite use the attack power scaling from the wowsims WoW Forever simulator. Omen of Clarity procs about twice a minute, with a 10-second cooldown. Rend and Tear counts only while a bleed is up. A missed ability returns 80% of its Energy.</li>
+      <li>Subtlety Rogue uses Death Mark (stores 60% of the damage dealt for 6 seconds at 5 combo points, then deals it, up to a cap) as often as its Energy allows, and builds points with whichever builder gives the most damage overall. Premeditation adds 2 points every 2 minutes.</li>
+      <li>Downranking: casters may mix in lower ranks of their filler spell (Lightning Bolt, Shadow Bolt, Smite, Wrath, Starfire, Frostbolt) when mana runs short. Forever's penalty (beta notes; size from a community measurement): a rank keeps its full spell power bonus for 17 levels after it is learned, then loses 5% per level, so at 60 only ranks learned at 43 or later keep it all. Elemental Shaman gains most, mixing in Lightning Bolt rank 8.</li>
+      <li>Shamans may use Fire Nova and Magma Totem on a single target as well as Searing Totem; the planner keeps them only when they add damage within the mana. Magma Totem lasts 20 seconds longer with Trial by Fire. Balance Druids spread Insect Swarm on all four targets in AoE.</li>
+      <li>Melee weapons are picked by simulation: among the gear finder's top-scoring weapons, every legal main-hand/off-hand or two-hand combination is tried in the spec's own model and the one with the most damage wins (the most threat for tanks). Stat weights can't see weapon speed or type, which matter for normalized instant attacks, Deep Wounds, Heroic Strike, Seal procs and weapon talents.</li>
+      <li>Warriors: while Heroic Strike or Cleave is queued, off-hand swings don't suffer the dual-wield miss penalty (Classic rule). Weaponmaster's Sword bonus (5% extra attacks) is included. Arms keeps Rend up, because Bloodthrill's Overpowers only work on a target with Rend.</li>
+      <li>Rogues: Hack and Slash gives Axes and Swords 5% extra attacks, Maces 15% armor ignored, and Daggers and Fist Weapons 5% crit.</li>
+      <li>Rogues also use Rupture and Garrote (bleeds: no armor). Rupture takes combo points whenever it beats Eviscerate. Garrote needs Stealth, so it opens the fight, and Subtlety recasts it after every Ghostly Strike (its talent removes the Stealth requirement). Death Mark stores bleed damage at twice the rate, Hemorrhage adds 15% to bleeds, and Serrated Blades adds 30% to Rupture. Attack power coefficients are Classic's (Rupture 24% at 5 points, Garrote 18%).</li>
+      <li>TPS charts: only specs that can tank are shown: Protection Warrior, Protection Paladin, Feral (Bear) Druid, and Enhancement Shaman, which tanks with Rockbiter Weapon and Spirit Weapons instead of Windfury Weapon. Builds and gear are the same as for the DPS charts; rotations are re-chosen for threat.</li>
+      <li>Threat values come from the wowsims WoW Forever simulator, which measures them in game. Threat multipliers are added together. Warrior: Defensive Stance +80% and Defiance +20%; Shield Slam damage + 255; Revenge 2.25× damage; Sunder Armor 206 + 5% of attack power; Heroic Strike damage + 150; Cleave damage + 96. Bear: Bear Form ×2.15; Maul and Swipe 1.75× damage (Maul replaces a swing, so it nets 1.75× its damage minus that swing's threat); Lacerate 3.33×; Primal Bite 3×; Faerie Fire 120 (free, 6-second cooldown). Paladin: Righteous Fury +33%, and +90% more on Holy damage; Holy Shield +20%; Iron Creed +30% on Holy Strike. With Shieldsworn, each Holy Strike also triggers Shield Specialization's 4% mana return (talent tooltip), which pays for more Consecrations. The Paladin tanks with Seal of Fury, whose Judgement taunts, after opening with Judgement of the Crusader. A taunt doesn't add threat, it only matches the top threat on the mob, so the taunt doesn't show in these numbers; Seal of Righteousness would read about 8% higher here. Shaman: Rockbiter with Spirit Weapons ×1.3, plus 72 threat per second of weapon speed on each main-hand hit; Earth Shock 2× damage (Classic). Totem damage is threat for the totem, not the Shaman. Rage gained from Bloodrage, Enrage and talents gives 5 threat per point.</li>
+      <li>Healer charts: best case, only the tank takes damage, so only single-target healing counts. Party-wide heals count only their heal on the tank. Chain Heal has no one to jump to, Prayer of Mending heals once, and heals over time and shields go on the tank alone. Each spec uses the rotation with the most healing per second its cast times and cooldowns allow. Cooldowns of 2 minutes or more are used once, as in the DPS charts. Lay on Hands is left out because it drains all mana. Absorbs (Power Word: Shield, Divine Aegis) count as healing. Heals crit for 150%, plus Holy Power for Paladins, and heal-over-time ticks can crit.</li>
+      <li>The full-output rotations: Holy Paladin casts Holy Light (Divine Favor once). Holy Priest casts Greater Heal with Renew kept up. Discipline does the same and keeps Power Word: Shield on the tank, so Renewed Hope's +10% crit applies. Restoration Shaman casts Healing Wave with Healing Stream Totem down. Restoration Druid casts Healing Touch with Rejuvenation, Regrowth and Swiftmend kept up. Nature's Swiftness and Inner Focus are used once. Healing coefficients come from the wowsims WoW Forever spell data; spell amounts come from the top-rank tooltips. Swiftmend is assumed not to use up the heal over time, as Forever's tooltip no longer says it does.</li>
+      <li>Time until out of mana: starts full (base mana + 15 per Intellect) and casts the full-output rotation non-stop, so only the "while casting" share of Spirit regeneration applies (Reverence, Meditation, Mindfulness, Reflection), plus MP5 from gear. Mana returns are counted: Illumination, Litany of Light (only on a cast that follows a different heal), Water Shield, Mana Tide Totem, Innervate, and Omen of Clarity. Paladins have Blessing of Wisdom on themselves. Full output burns mana fast; a healer that paces itself with smaller heals lasts much longer.</li>
+      <li>Some values are estimates: Instant Poison uses Classic numbers, and Hunter, Warlock and Shaman pet and totem damage is estimated.</li>
+      <li>Treat specs within about 5% of each other as tied.</li>
+    </ul>
+  </details>
+</div>
+
+<script>
+{
+  const COL={paladin:['#F48CBA','#141414'],warrior:['#C69B6D','#141414'],hunter:['#AAD372','#141414'],shaman:['#0070DD','#ffffff'],
+    druid:['#FF7C0A','#141414'],rogue:['#FFF468','#141414'],mage:['#3FC7EB','#141414'],priest:['#FFFFFF','#141414'],warlock:['#8788EE','#141414']};
+  const D=[["Arms Warrior","warrior",514,612,612],["Fury Warrior","warrior",530,894,894],["Protection Warrior","warrior",360,559,559],["Combat Rogue","rogue",518,652,652],["Assassination Rogue","rogue",506,570,570],["Subtlety Rogue","rogue",505,599,599],["Beast Mastery Hunter","hunter",436,1011,698],["Marksmanship Hunter","hunter",438,1119,969],["Survival Hunter","hunter",460,636,633],["Fire Mage","mage",652,1321,642],["Frost Mage","mage",678,1297,707],["Arcane Mage","mage",711,1418,688],["Shadow Priest","priest",661,884,734],["Holy Priest","priest",286,536,314],["Discipline Priest","priest",277,388,304],["Elemental Shaman","shaman",552,1499,690],["Enhancement Shaman","shaman",542,900,602],["Restoration Shaman","shaman",393,872,420],["Affliction Warlock","warlock",665,1148,819],["Demonology Warlock","warlock",728,1323,887],["Destruction Warlock","warlock",622,1379,792],["Balance Druid","druid",558,934,546],["Feral (Cat) Druid","druid",608,695,695],["Feral (Bear) Druid","druid",344,506,506],["Restoration Druid","druid",336,711,667],["Retribution Paladin","paladin",597,903,863],["Protection Paladin","paladin",297,533,464],["Holy Paladin","paladin",375,632,632]];
+  const HD=[["Holy Paladin","paladin",1426,28],["Holy Priest","priest",1541,36],["Discipline Priest","priest",1454,32],["Restoration Shaman","shaman",1867,32],["Restoration Druid","druid",1691,48]];
+  const TD=[["Protection Warrior","warrior",1317,1644],["Protection Paladin","paladin",634,1219],["Feral (Bear) Druid","druid",1826,2288],["Enhancement Shaman (Rockbiter)","shaman",1029,1187]];
+  const draw=(id,ix,data=D,unit='DPS',suf='')=>{
+    const rows=data.slice().sort((a,b)=>b[ix]-a[ix]), max=rows[0][ix];
+    document.getElementById(id).innerHTML=rows.map((r,i)=>{
+      const [bg,fg]=COL[r[1]];
+      return `<div class="row" role="listitem" aria-label="${r[0]}: ${r[ix]}${suf} ${unit}"><span class="rk">${i+1}</span><div class="track"><div class="bar" style="width:calc((100% - 56px) * ${(r[ix]/max).toFixed(4)});background:${bg};color:${fg}"><span class="nm">${r[0]}</span></div><span class="val"><span class="on">${r[0]}</span>${r[ix].toLocaleString()}${suf}</span></div></div>`;
+    }).join('');
+  };
+  draw('st',2); draw('aoe',3); draw('saoe',4); draw('tst',2,TD,'TPS'); draw('taoe',3,TD,'TPS'); draw('hps',2,HD,'HPS'); draw('oom',3,HD,'until out of mana',' s');
+  const fit=()=>{for(const row of document.querySelectorAll('.row')){row.classList.remove('out');const b=row.querySelector('.bar'),n=row.querySelector('.nm');if(n.offsetWidth+16>b.clientWidth) row.classList.add('out');}};
+  const ro=new ResizeObserver(fit); document.querySelectorAll('.grid').forEach(g=>ro.observe(g));
+  if(document.fonts&&document.fonts.ready) document.fonts.ready.then(fit);
+  const tabs=[...document.querySelectorAll('[role=tab]')];
+  const show=(t,focus)=>{
+    for(const b of tabs){const on=b===t;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1;document.getElementById(b.getAttribute('aria-controls')).hidden=!on;}
+    if(focus) t.focus();
+    try{history.replaceState(null,'','#'+t.id.slice(2));}catch(e){}
+    fit();
+  };
+  tabs.forEach((b,i)=>{
+    b.addEventListener('click',()=>show(b));
+    b.addEventListener('keydown',e=>{
+      const k={ArrowRight:1,ArrowLeft:-1}[e.key];
+      if(k){e.preventDefault();show(tabs[(i+k+tabs.length)%tabs.length],true);}
+      else if(e.key==='Home'){e.preventDefault();show(tabs[0],true);}
+      else if(e.key==='End'){e.preventDefault();show(tabs[tabs.length-1],true);}
+    });
+  });
+  const start=tabs.find(b=>'#'+b.id.slice(2)===location.hash);
+  if(start) show(start);
+  const order=['warrior','paladin','hunter','rogue','priest','shaman','mage','warlock','druid'];
+  document.getElementById('legend').innerHTML=order.map(c=>`<span><i style="background:${COL[c][0]}"></i>${c[0].toUpperCase()+c.slice(1)}</span>`).join('');
+}
+</script>
+</body>
+</html>

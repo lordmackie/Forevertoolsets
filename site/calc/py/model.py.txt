@@ -1,0 +1,1596 @@
+"""
+Level-60 single-target and AoE DPS for all 28 WoW Forever specs.
+
+Gear: the private gear finder's #1 pick per slot at level 60 (bis.py -> bis60.json).
+Talents: builds.py (51 points each, role-first).
+Spell values: Wowhead's live WoW Forever tooltips (highest non-SoD rank). Classic formulas,
+coefficients and hit tables where Wowhead gives none (project rule). Damage multipliers from
+talents are added together (user rule: additive unless stated).
+
+Targets (same as the Paladin models, ret60.py / tank60.py):
+  single target: level-63 raid boss, 3,731 armor, 9% melee miss, 6.5% dodge, 14% parry (front
+                 only - tanks), 40% glancing for 35% less, -1.8% crit, 17% spell miss.
+  AoE: four level-60 elites, 3,400 armor, 5% miss, 5% dodge, 5% parry (front), 10% glancing
+       for 5% less, 4% spell miss. AoE DPS = total damage to all four.
+Fight: 120 s, self-buffs only, attacking from behind (tanks from the front).
+Resources: Rage, Energy, cooldowns and mana are all limited over the 120 s fight (mana: starting pool,
+spirit and MP5 regeneration, the class's own tools - mana gem and Evocation, Innervate, Life Tap, Mana Tide,
+Water Shield; out of mana, cloth casters wand). No execute phase, no consumables, no other players' buffs.
+"""
+import json, math, os
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+FIGHT = 120.0
+ST_FIGHT, AOE_FIGHT = 120.0, 30.0     # single target: a 2-minute fight; AoE: a 30-second pull of four elites
+SUSTAIN, SUSTAIN_WINDOW = False, 120.0  # sustained AoE: one mana (and Life Tap health) bar lasts 2 minutes of pulls
+
+
+def pool_scale():
+    return FIGHT / SUSTAIN_WINDOW if SUSTAIN and FIGHT < ST_FIGHT else 1.0
+B, G = {}, {}                  # filled by the engine: B[key] = (class, talents), G[key] = gear (stats, mh, oh, ranged, wand)
+RANKS = json.load(open(os.path.join(HERE, 'ranks.json')))
+LV = 60                        # character level (the engine sets it)
+CLS = ['warrior']              # class whose spell ranks R() reads (set by char())
+TGT = {}
+
+
+MODE = 'elite'      # calculator: the single target is one elite of your level. 'chart': the DPS Charts' level+3 raid boss (tests)
+
+
+def set_level(level):
+    """Level-dependent targets. Calculator: one elite of your level (single target) and four of them (AoE).
+    MODE 'chart' keeps the DPS Charts' raid boss 3 levels above you for the single target."""
+    global LV, RAGE_C, INC1
+    LV = level
+    RAGE_C = 0.0091107836 * LV * LV + 3.225598133 * LV + 4.2652911
+    TGT.clear()
+    TGT['boss'] = dict(miss=9, dodge=6.5, parry=14, glance=0.40, gm=0.65, sup=1.8, smiss=17, armor=3731 * (LV + 3) / 63, n=1)
+    TGT['aoe'] = dict(miss=5, dodge=5, parry=5, glance=0.10, gm=0.95, sup=0, smiss=4, armor=3400 * LV / 60, n=4)
+    TGT['elite1'] = dict(TGT['aoe'], n=1)      # one of the four elites: the single-target rotation in the AoE pull
+    if MODE != 'chart': TGT['boss'] = dict(TGT['elite1'])
+    INC1 = 2500 if MODE == 'chart' else 1000      # damage a single target deals to a tank per second (before level scaling)
+
+
+# Abilities a talent teaches (from Wowhead's WoW Forever talent and spell data): unknown without the talent.
+TALENT_SPELLS = {
+    'warrior': {'Bloodthirst', 'Mortal Strike', 'Shield Slam'},
+    'paladin': {'Holy Shield', 'Holy Shock', "Light's Vigil", 'Seal of Command'},
+    'hunter': {'Counterattack', 'Sniper Shot', 'Summon Hawk', 'Trueshot Aura'},
+    'rogue': {'Death Mark', 'Mutilate'},
+    'priest': {'Blackout', 'Holy Nova', 'Mind Flay', 'Penance', 'Prayer of Mending'},
+    'shaman': {'Mana Tide Totem', 'Riptide'},
+    'mage': {'Arcane Blast', 'Arcane Wrath', 'Blast Wave', 'Ice Barrier', 'Ice Lance', 'Pyroblast'},
+    'warlock': {'Conflagrate', 'Incinerate', 'Shadowburn', 'Siphon Life'},
+    'druid': {'Insect Swarm', 'Lacerate', 'Primal Bite', 'Wild Growth'},
+}
+CUR_TAL = [{}]      # the talents of the build being calculated (set by the calculator)
+TANK_DMG = {}       # the damage (dps, breakdown) of each tank threat rotation, by target name - set by the threat models
+LEARN = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'learn.json')))   # first-learned level of every spell
+LEARN['rogue']['Instant Poison'] = 20          # poisons: not in the Forever spell list; Classic gives them at level 20
+
+
+def K(spell, cls=None):
+    """True if the build knows this spell: learned by its level, and its talent taken if a talent teaches it."""
+    return R(spell, 'avail', cls) > 0
+
+
+def has_talent_spell(spell, cls=None):
+    c = cls or CLS[0]
+    return spell not in TALENT_SPELLS.get(c, ()) or bool(CUR_TAL[0].get(spell))
+
+
+def R(spell, mode='amt', cls=None, talent=False):
+    """Share of the top rank's value that the best rank known at level LV gives (0 if not learned yet).
+    mode 'amt': damage/healing amount, 'cost': resource cost, 'avail': 1 if learned. talent=True: the spell is a talent,
+    so its first rank is known as soon as the talent is."""
+    if not has_talent_spell(spell, cls): return 0.0                    # a talent ability without its talent
+    rows = RANKS.get(cls or CLS[0], {}).get(spell)
+    if not rows:                                                       # no rank table: gate by the level it is first learned
+        lv = LEARN.get(cls or CLS[0], {}).get(spell)
+        return 0.0 if lv is not None and lv > LV else 1.0
+    known = [r for r in rows if r[0] <= LV]
+    if not known:
+        if not talent: return 0.0
+        known = rows[:1]
+    if mode == 'avail': return 1.0
+    best = lambda rs: max(rs, key=lambda r: (r[0], r[1] or 0))          # the highest rank (by level, then amount)
+    top, pick = best(rows), best(known)
+    i = 1 if mode == 'amt' else 2
+    if not top[i] or not pick[i]: return 1.0
+    return pick[i] / top[i]
+
+
+def lin(power=1.0):
+    """Level scale for things with no rank table (pets, procs, mob damage)."""
+    return (LV / 60.0) ** power
+
+
+set_level(60)
+BASE = {'Paladin': (105, 65, 100, 70, 82), 'Warrior': (120, 80, 110, 30, 45), 'Rogue': (80, 130, 75, 35, 50), 'Hunter': (55, 130, 90, 65, 70),
+        'Shaman': (95, 55, 105, 85, 95), 'Mage': (30, 35, 45, 125, 120), 'Priest': (35, 40, 50, 120, 125),
+        'Warlock': (45, 50, 65, 110, 115), 'Druid': (65, 55, 70, 100, 110)}
+AGI_CRIT = {'Warrior': 20, 'Rogue': 29, 'Hunter': 53, 'Shaman': 20, 'Druid': 20}
+MELEE_BASE_CRIT = {'Shaman': 1.7, 'Druid': 0.9}
+SPELL_CRIT = {'Mage': (0.2, 59.5), 'Priest': (0.8, 59.2), 'Warlock': (1.7, 60.6), 'Druid': (1.8, 60), 'Shaman': (2.3, 59.2)}
+AMMO_DPS = 17.5     # Thorium-grade ammunition (Classic)
+
+
+def lp_alloc(items, budget, gcd_budget=1.0):
+    """Best use rates for abilities competing for one resource and the global cooldown.
+    items: dicts with name, val (value per use), cost (resource per use), cap (uses/s), gcd (s per use).
+    Maximises total value per second; returns {name: uses per second}."""
+    from lp import linprog
+    c = [-it['val'] for it in items]
+    A = [[it['cost'] for it in items], [it['gcd'] for it in items]]
+    b = [max(0.0, budget), gcd_budget]
+    res = linprog(c, A_ub=A, b_ub=b, bounds=[(0, it['cap']) for it in items], method='highs')
+    return {it['name']: (res.x[k] if res.success else 0.0) for k, it in enumerate(items)}
+
+
+def cdfrac(cd):
+    """Share of a cooldown's use that falls in this fight: once per boss fight; in a run of short pulls, pull / cooldown."""
+    return 1.0 if FIGHT >= ST_FIGHT else min(1.0, FIGHT / cd)
+
+
+def up(dur, cd):
+    """Average uptime of a cooldown in a 180 s fight (used once at the pull, then on cooldown)."""
+    if FIGHT < ST_FIGHT and cd > FIGHT:                                 # a run of short pulls: averages out over the cooldown
+        return min(1.0, dur / cd)
+    return min(1.0, dur * math.ceil(FIGHT / cd) / FIGHT)
+
+
+def armor_mult(t, ignore=0.0):
+    a = t['armor'] * (1 - ignore)
+    return 1 - a / (a + 400 + 85 * LV)
+
+
+# ---------------- character ----------------
+def char(key, extra=None):
+    cls, tal = B[key][0].capitalize(), B[key][1]
+    CLS[0] = cls.lower()
+    g = G[key]
+    s = {k: 0.0 for k in ('strength', 'agility', 'stamina', 'intellect', 'spirit', 'attack_power', 'ranged_attack_power',
+                          'feral_attack_power', 'crit', 'hit', 'haste', 'expertise', 'spell_power', 'spell_damage',
+                          'spell_healing', 'fire_damage', 'frost_damage', 'shadow_damage', 'nature_damage', 'arcane_damage',
+                          'holy_damage', 'mp5', 'block', 'weapon_dps', 'ranged_dps')}
+    for k, v in zip(('strength', 'agility', 'stamina', 'intellect', 'spirit'), BASE[cls]):
+        s[k] += 20 + (v - 20) * (LV - 1) / 59                 # base stats grow from about 20 at level 1
+    for k, v in g['stats'].items():
+        if k in s: s[k] += v
+    for k, v in (extra or {}).items(): s[k] = s.get(k, 0) + v
+    s['cls'] = cls; s['tal'] = tal; s['g'] = g
+    return s
+
+
+def spell_power(s, school=None):
+    sp = s['spell_power'] + s['spell_damage'] + s['spell_healing'] / 3          # Forever: +healing gives 1/3 as damage
+    if school: sp += s.get(school + '_damage', 0)
+    return sp
+
+
+def melee_crit(s, bonus=0.0):
+    per = AGI_CRIT.get(s['cls'], 20) * max(0.2, LV / 60)        # agility per 1% crit grows with level
+    return (MELEE_BASE_CRIT.get(s['cls'], 0) + s['agility'] / per + s['crit'] + bonus) / 100
+
+
+def spell_crit(s, bonus=0.0):
+    b, per = SPELL_CRIT.get(s['cls'], (1.0, 60))
+    return (b + s['intellect'] / (per * max(0.2, LV / 60)) + s['crit'] + bonus) / 100
+
+
+class Melee:
+    """Attack table for one attacker against one target type."""
+    def __init__(self, t, hit, exp, crit, dual=False, front=False):
+        self.miss_w = max(0, t['miss'] + (19 if dual else 0) - hit) / 100
+        self.miss_y = max(0, t['miss'] - hit) / 100
+        self.dodge = max(0, t['dodge'] - exp) / 100
+        self.parry = max(0, t['parry'] - exp) / 100 if front else 0.0
+        self.glance, self.gm = t['glance'], t['gm']
+        self.crit = max(0.0, crit - t['sup'] / 100)
+        self.land_y = 1 - self.miss_y - self.dodge - self.parry
+        self.land_w = 1 - self.miss_w - self.dodge - self.parry
+
+    def white(self, cm=2.0, crit=None):
+        c = self.crit if crit is None else max(0.0, crit)
+        c = min(c, 1 - self.miss_w - self.dodge - self.parry - self.glance)
+        h = 1 - self.miss_w - self.dodge - self.parry - self.glance - c
+        return h + self.glance * self.gm + c * cm, c           # average multiplier, crit share of swings
+
+    def yellow(self, cm=2.0, crit=None, cant_dodge=False):
+        c = self.crit if crit is None else max(0.0, crit)
+        land = self.land_y + (self.dodge + self.parry if cant_dodge else 0)
+        return land * (1 + min(c, 1) * (cm - 1))
+
+
+def spell_mult(t, hit, crit, cm=1.5):
+    p = 1 - max(0.01, (t['smiss'] - hit) / 100)
+    return p * (1 + min(crit, 1) * (cm - 1)), p
+
+
+# ---------------- caster rotation helper ----------------
+def caster_rotation(entries, haste, gcd=1.5):
+    """entries: list of dicts in priority order with keys
+       dmg (per cast, all targets), ct (cast or channel time), mode ('dot': recast every `dur`,
+       'cd': on cooldown `cd`, 'rate': fixed casts/s `rate`, 'fill': filler), optional dur/cd/rate.
+       Returns total dps and the time share of each entry."""
+    left, total, share = 1.0, 0.0, {}
+    LAST['mps'] = 0.0
+    for e in entries:
+        t = max(max(e['ct'], gcd) / haste, 1.0)            # instants cost a GCD; casts and channels their (hasted) time
+        if e['mode'] == 'fill':
+            k = left / t
+        else:
+            rate = {'dot': lambda: 1 / e['dur'], 'cd': lambda: 1 / e['cd'], 'rate': lambda: e['rate']}[e['mode']]()
+            k = min(rate, left / t)
+        left = max(0.0, left - k * t)
+        total += k * e['dmg']
+        LAST['mps'] += k * e.get('cost', COST.get(e['name'], 0))
+        share[e['name']] = k * e['dmg']
+    return total, share
+
+
+# =====================================================================
+# WARRIOR
+# =====================================================================
+
+
+def warrior(key, tname, tps=False):
+    t = TGT[tname]; n = t['n']
+    s = char(key)
+    s['attack_power'] += 241 * R('Battle Shout', cls='warrior')                    # Battle Shout (self)
+    tal = s['tal']; g = s['g']; T = tal.get
+    prot = key == 'protection-warrior'
+    # stances: Defensive Stance is learned at level 10, Berserker Stance at 30; until then the warrior stays in Battle Stance
+    stance = {'arms-warrior': 'battle', 'fury-warrior': 'berserker' if K('Berserker Stance') else 'battle'}.get(
+        key, 'defensive' if K('Defensive Stance') else 'battle')
+    defensive = stance == 'defensive'
+    w = g['mh']; spd = w['speed']; two = w['twohand']
+    oh = g['oh'] if g.get('oh') else None
+    oh_mult = 0.5 * (1 + 0.05 * T('Dual Wield Specialization', 0)) if oh else 0
+    ap = 3 * LV - 20 + 2 * s['strength'] + s['attack_power']
+    crit = melee_crit(s, T('Cruelty', 0) + (5 if T('Weaponmaster') and w['type'] in ('Axe', 'Polearm') else 0))
+    ign = 0.15 if T('Weaponmaster') and w['type'] in ('Mace', 'Staff') else 0
+    M = Melee(t, s['hit'], s['expertise'], crit, dual=bool(oh), front=prot)
+    MO = Melee(t, s['hit'] + (10 / 3) * T('Furious Precision', 0), s['expertise'], crit, dual=True) if oh else None
+    arm = armor_mult(t, ign)
+    dmg_mult = 1 + (0.02 * T('Two-Handed Weapon Specialization', 0) if two else 0) + (0.10 if defensive and T('Bastion') else 0) \
+        - (0.10 if defensive else 0)                                       # Defensive Stance -10% damage dealt (Classic)
+    if T('Death Wish'): dmg_mult += 0.20 * up(30, 180)
+    if K('Recklessness') and not prot: crit_reck = up(15, 1800)        # Recklessness (trainer, 30 min): once per fight
+    else: crit_reck = 0
+    cm_ab = 2 + 0.1 * T('Impale', 0)
+    haste = 1 + s['haste'] / 100
+    # Flurry: +30% speed for 3 swings after a melee crit
+    flurry = 0.30 if T('Flurry') == 3 else 0.10 * T('Flurry', 0)
+    # white table averaged over the fight: Recklessness (100% crit) for its uptime, normal otherwise
+    def mix(MM):
+        a, ca = MM.white(); b, cb = MM.white(crit=1.0)
+        u = crit_reck
+        return (1 - u) * a + u * b, (1 - u) * ca + u * cb
+    wm, cshare = mix(M)
+    if flurry: haste *= 1 + flurry * (1 - (1 - cshare) ** 3)
+    swing = w['dps'] * spd + ap / 14 * spd
+    norm = 3.3 if two else (1.7 if w['type'] == 'Dagger' else 2.4)
+    wn = w['dps'] * spd + ap / 14 * norm                                    # normalised (instant attacks)
+    swings = haste / spd
+    if T('Weaponmaster') and w['type'] == 'Sword':                         # Weaponmaster (Sword): 5% of landed attacks
+        swings *= 1 + 0.05 * T('Weaponmaster') / 5 * M.land_w           # trigger an extra attack (white swings only)
+    white = swings * swing * wm * arm
+    if oh:
+        osw = (oh['dps'] * oh['speed'] + ap / 14 * oh['speed']) * oh_mult
+        own = (oh['dps'] * oh['speed'] + ap / 14 * 2.4) * oh_mult
+        oswings = haste / oh['speed']
+        owm, ocs = mix(MO)
+        # Heroic Strike / Cleave queued on the main hand: off-hand swings lose the dual-wield miss penalty (Classic)
+        MOq = Melee(t, s['hit'] + (10 / 3) * T('Furious Precision', 0), s['expertise'], crit, dual=False)
+        owm_q, ocs_q = mix(MOq)
+        white += oswings * osw * owm * arm
+    br = {}
+    # ---- rage ----
+    # Forever Rage from swings is normalized (wowsims Forever, core/rage.go): a landed main-hand swing gives
+    # 3.46 x weapon speed (4.5 x speed with a two-hander), a crit twice that; an off-hand swing half the
+    # one-hand amount, raised 10% per point of Dual Wield Specialization. Damage dealt does not matter.
+    rage_mh = (4.5 if two else 3.46) * spd * (M.land_w + cshare)            # per main-hand swing, misses included
+    rage = swings * rage_mh
+    if oh:
+        rage_oh = 1.73 * oh['speed'] * (MO.land_w + ocs) * (1 + 0.1 * T('Dual Wield Specialization', 0))
+        rage += oswings * rage_oh
+        rage += oswings * MO.land_w * 0.6 * T('Unbridled Wrath', 0) / 5
+    rage += swings * M.land_w * 0.6 * T('Unbridled Wrath', 0) / 5
+    rage += (1 / 3 if T('Anger Management') else 0) + 20 / 60 * R('Bloodrage', 'avail')   # Bloodrage
+    if T('Reckless Swings'): rage += 20 / 15
+    if T('Improved Berserker Rage'): rage += 10 / 30
+    if prot:   # damage taken: boss swings 5,000 every 2 s, roughly 55% mitigated / avoided for a geared tank
+        rage += 2.5 * (INC1 if tname == 'boss' else 4 * 1000) * lin(1.5) * 0.45 / RAGE_C
+        rage += 5 * 0.25 * (1 if tname == 'boss' else 4) * (T('Shield Specialization', 0) / 5) / 2.0
+    ym = M.yellow(cm_ab, M.crit + crit_reck)
+    # ---- abilities: (name, dmg per use vs primary, extra targets dmg, rage, rate cap /s, gcd) ----
+    abil = []
+    shield = bool(g.get('shield'))
+    # abilities the character has (talents and level), in priority order; stance-only abilities by stance
+    if T('Mortal Strike'): abil.append(('Mortal Strike', (wn + 160 * R('Mortal Strike', talent=True)) * arm * ym, 0, 30, 1 / 6))
+    if T('Bloodthirst'): abil.append(('Bloodthirst', (0.45 * ap + 48 * R('Bloodthirst', talent=True)) * arm * ym, 0, 30, 1 / 6))
+    if T('Shield Slam') and shield:
+        bv = s['block'] + s['strength'] / 20
+        abil.append(('Shield Slam', (655 * R('Shield Slam', talent=True) + bv) * ym, 0, 20, 1 / 6))
+    if stance == 'battle' and R('Overpower', 'avail'):
+        op_rate = min(1 / 5, swings * M.land_w * 0.2 * T('Bloodthrill', 0) / 2 + swings * M.dodge)
+        abil.append(('Overpower', (wn + 35 * R('Overpower')) * arm * M.yellow(cm_ab, M.crit + 0.25 * T('Improved Overpower', 0) + crit_reck, cant_dodge=True), 0, 5, op_rate))
+    if stance == 'defensive' and R('Revenge', 'avail'):
+        abil.append(('Revenge', (153 * R('Revenge') + 0.25 * ap) * (1 + 0.20 * T('Improved Revenge', 0)) * arm * ym, 0, 5, 1 / 5))
+    if stance == 'berserker' and R('Whirlwind', 'avail'):
+        ww_cd = 10 - T('Improved Whirlwind', 0)
+        both = wn + (own if oh else 0)                                         # Whirlwind: both weapons (Forever)
+        ww = both * arm * ym * (1 + 0.15 * T('Improved Whirlwind', 0))
+        abil.append(('Whirlwind', ww + (both * arm * ym) * (min(n, 4) - 1), 0, 25, 1 / ww_cd))
+    if stance != 'defensive' and R('Slam', 'avail') and (T('Mortal Strike') or T('Improved Slam') or two):
+        slam_cd = 15 - 2.5 * T('Improved Slam', 0)
+        abil.append(('Slam', (swing + 87 * R('Slam')) * arm * ym, 0, 15, 1 / slam_cd))
+    if T('Spearing Strike'): abil.append(('Spearing Strike', 0.75 * wn * arm * ym, 0, 15, 1 / 20))
+    if stance == 'battle' and R('Rend', 'avail'):
+        abil.append(('Rend', 147 * R('Rend') * (1 + 0.35 * T('Improved Rend', 0) / 3) * M.land_y * (1 + M.crit), 0, 10, 1 / 21))
+    if n > 1 and stance != 'berserker' and R('Thunder Clap', 'avail'):
+        abil.append(('Thunder Clap', 103 * R('Thunder Clap') * min(n, 4) * M.land_y * (1 + M.crit), 0, 20 - 2 * T('Improved Thunder Clap', 0), 1 / 6))
+    if n > 1 and stance == 'battle' and T('Sweeping Strikes'):
+        abil.append(('Sweeping Strikes', 5 * swing * arm * wm, 0, 10, 1 / 30))
+    if T('Bloodthrill') and any(a_[0] == 'Rend' for a_ in abil):           # Bloodthrill's Overpowers need Rend on the target:
+        abil.sort(key=lambda a_: a_[0] != 'Rend')                           # keep it up first
+    elif T('Bloodthrill') and stance == 'battle':                          # no Rend yet: no Bloodthrill Overpowers
+        abil = [(nm, d, x, c, (min(1 / 5, swings * M.dodge) if nm == 'Overpower' else r)) for nm, d, x, c, r in abil]
+    focused = T('Focused Rage', 0)
+    # Deep Wounds: 60% of average weapon damage over 12 s, kept up by crits (bleed, no armor)
+    if T('Deep Wounds'):
+        crit_rate = swings * cshare + sum(a[4] for a in abil) * M.crit + (oswings * ocs if oh else 0)
+        br['Deep Wounds'] = 0.6 * T('Deep Wounds') / 3 * (w['dps'] * spd + ap / 14 * spd) / 12 * (1 - math.exp(-crit_rate * 12)) * min(n, 1 + (n - 1) * 0.5) * (1 + M.crit)
+    if tps and prot:
+        # Threat (wowsims Forever data): Defensive Stance +80% and Defiance +20% with a shield, added together.
+        # Shield Slam = damage + 255, Revenge = 2.25 x damage, Sunder Armor = 206 + 5% of attack power (no damage),
+        # Heroic Strike = damage + 150, Cleave = damage + 96 split over its targets, Thunder Clap = damage,
+        # Demoralizing Shout = 43 per target hit. Rage from Bloodrage and Shield Specialization gives 5 threat each,
+        # not raised by the stance. Abilities are chosen for the most threat per second the Rage and GCD allow.
+        S = 1 + (0.80 + 0.2 * T('Defiance', 0) / 3 if defensive else 0)     # no stance bonus before Defensive Stance (level 10)
+        land = M.land_y
+        items = []
+        for name, dmg, _, cost, rate in abil:
+            val = {'Revenge': 2.25 * dmg}.get(name, dmg) * dmg_mult
+            if name == 'Shield Slam': val = dmg * dmg_mult + 255 * R('Shield Slam', talent=True) * land
+            items.append(dict(name=name, val=val * S, dmg=dmg * dmg_mult, cost=max(0, cost - focused), cap=rate, gcd=1.5))
+        sunder = (206 * R('Sunder Armor') + 0.05 * ap) * land
+        if R('Sunder Armor', 'avail'): items.append(dict(name='Sunder Armor', val=sunder * S, dmg=0.0, cost=max(0, 15 - T('Improved Sunder Armor', 0) - focused), cap=1 / 1.5, gcd=1.5))
+        if n > 1 and R('Demoralizing Shout', 'avail'):
+            items.append(dict(name='Demoralizing Shout', val=43 * R('Demoralizing Shout') * min(n, 4) * S, dmg=0.0, cost=max(0, 10 - focused), cap=1 / 1.5, gcd=1.5))
+        if n > 1 and R('Cleave', 'avail'):
+            cl_dmg = ((swing + 50 * R('Cleave')) * arm * ym * 2 - swing * wm * arm) * dmg_mult
+            items.append(dict(name='Cleave', val=(cl_dmg + 96 * R('Cleave') * land) * S, dmg=cl_dmg, cost=max(0, 20 - focused) + rage_mh, cap=swings, gcd=0.0))
+        else:
+            hs_dmg = ((swing + 157 * R('Heroic Strike')) * arm * ym - swing * wm * arm) * dmg_mult
+            items.append(dict(name='Heroic Strike', val=(hs_dmg + 150 * R('Heroic Strike') * land) * S, dmg=hs_dmg,
+                              cost=max(0, 15 - T('Improved Heroic Strike', 0) - focused) + rage_mh, cap=swings, gcd=0.0))
+        r = lp_alloc(items, rage)
+        dm = {'Melee swings': white * dmg_mult}
+        if 'Deep Wounds' in br: dm['Deep Wounds'] = br['Deep Wounds']
+        for it in items:
+            if r[it['name']] > 1e-9 and it['dmg'] > 0: dm[it['name']] = r[it['name']] * it['dmg']
+        TANK_DMG[tname] = (sum(dm.values()), dm)
+        th = {'Melee swings': white * dmg_mult * S}
+        for it in items:
+            if r[it['name']] > 1e-9: th[it['name']] = r[it['name']] * it['val']
+        unscaled = 5 * (20 / 60 * K('Bloodrage') + 5 * 0.25 * (1 if tname == 'boss' else 4) * (T('Shield Specialization', 0) / 5) / 2.0)
+        th['Rage gained (Bloodrage, Shield Specialization)'] = unscaled
+        return sum(th.values()), th
+    gcd_left = 1.0
+    for name, dmg, _, cost, rate in abil:
+        cost = max(0, cost - focused)
+        r = min(rate, max(0.0, rage) / max(cost, 1e-9), gcd_left / 1.5)
+        rage -= r * cost; gcd_left -= r * 1.5
+        br[name] = r * dmg * dmg_mult
+    # Heroic Strike / Cleave dump the rest of the rage, replacing white swings
+    hs_cost = 15 - T('Improved Heroic Strike', 0)
+    # each one replaces a main-hand white swing, and that swing's Rage is lost too
+    cleave = n > 1 and R('Cleave', 'avail')
+    q_cost = (20 + rage_mh) if cleave else (hs_cost + rage_mh)
+    # the share of main-hand swings with Heroic Strike / Cleave queued; while queued the off-hand drops the dual-wield
+    # miss penalty, which also raises its Rage (solved together, a few rounds)
+    q, extra_white, extra_rage = 0.0, 0.0, 0.0
+    for _ in range(6 if oh else 1):
+        if oh:
+            land_q = (1 - q) * (MO.land_w + ocs) + q * (MOq.land_w + ocs_q)
+            extra_rage = oswings * 1.73 * oh['speed'] * (land_q - (MO.land_w + ocs)) * (1 + 0.1 * T('Dual Wield Specialization', 0)) \
+                + oswings * q * (MOq.land_w - MO.land_w) * 0.6 * T('Unbridled Wrath', 0) / 5
+            extra_white = oswings * osw * arm * q * (owm_q - owm)
+        uses = min(swings, max(0.0, rage + extra_rage) / q_cost)
+        q = uses / swings if swings else 0.0
+    if cleave:
+        br['Cleave'] = uses * ((swing + 50 * R('Cleave')) * arm * ym * 2 - swing * wm * arm) * dmg_mult
+    else:
+        br['Heroic Strike'] = uses * ((swing + 157 * R('Heroic Strike')) * arm * ym - swing * wm * arm) * dmg_mult
+    br['Melee swings'] = (white + extra_white) * dmg_mult
+    return sum(br.values()), br
+
+
+# =====================================================================
+# ROGUE
+# =====================================================================
+def rogue(key, tname, _snd=True):
+    t = TGT[tname]; n = t['n']
+    s = char(key); tal = s['tal']; g = s['g']; T = tal.get
+    mh, oh = g['mh'], g.get('oh')
+    has_oh = bool(oh)
+    if not oh: oh = dict(dps=0.0, speed=1e9, type='None', twohand=False)
+    ap = 2 * LV - 20 + s['strength'] + s['agility'] + s['attack_power']
+    dagger = mh['type'] == 'Dagger'
+    crit = melee_crit(s, T('Malice', 0) + (5 if T('Hack and Slash') == 5 and mh['type'] in ('Dagger', 'Fist Weapon') else 0))
+    hit = s['hit'] + T('Precision', 0)
+    M = Melee(t, hit, s['expertise'] + T('Weapon Expertise', 0), crit, dual=bool(g.get('oh')))
+    hs5 = T('Hack and Slash') == 5
+    arm = armor_mult(t, 0.03 * T('Serrated Blades', 0) + (0.15 if hs5 and mh['type'] == 'Mace' else 0))   # Hack and Slash (Mace)
+    hs_extra = 0.05 if hs5 and mh['type'] in ('Axe', 'Sword') else 0.0     # Hack and Slash (Axe/Sword): 5% extra attacks
+    snd_on = R('Slice and Dice', 'avail') > 0 and _snd
+    haste = (1 + s['haste'] / 100) * (1.30 if snd_on else 1.0)                   # Slice and Dice kept up
+    bf = up(15, 120) if T('Blade Flurry') else 0
+    haste_bf = haste * (1 + 0.2 * bf)
+    oh_mult = 0.5 * (1 + 0.25 * T('Dual Wield Specialization', 0))
+    sw_mh = mh['dps'] * mh['speed'] + ap / 14 * mh['speed']
+    sw_oh = (oh['dps'] * oh['speed'] + ap / 14 * oh['speed']) * oh_mult if has_oh else 0.0
+    wm, cshare = M.white()
+    white = (haste_bf / mh['speed'] * sw_mh + haste_bf / oh['speed'] * sw_oh) * wm * arm
+    br = {'Melee swings': white}
+    norm = 1.7 if dagger else 2.4
+    wn = mh['dps'] * mh['speed'] + ap / 14 * norm
+    wn_oh = oh['dps'] * oh['speed'] + ap / 14 * 1.7 if has_oh else 0.0
+    lethal = 2 + 0.1 * T('Lethality', 0)
+    # ---- energy ----
+    energy = 10.0
+    shank_cd = 10 - 0.4 * T('Flash of Steel', 0)
+    shank_gain = 25 + 3 * T('Flash of Steel', 0) - 5
+    has_shank = R('Shank', 'avail') > 0
+    if not has_shank: shank_cd = 1e9
+    energy += shank_gain / shank_cd
+    if T('Adrenaline Rush'): energy += 10 * up(15, 300)
+    br['Shank'] = 0.5 * wn_oh * arm * M.yellow(2.0) / shank_cd if oh else 0.0
+    cp_shank = (2 if T('Boot Knife') == 5 else 0) / shank_cd
+    # builder (best damage per energy among what the build has)
+    opp = 0.04 * T('Opportunity', 0)
+    builders = []
+    builders.append(('Sinister Strike', (wn + 68 * R('Sinister Strike')) * arm * (1 + 0.05 * T('Aggression', 0)) * M.yellow(lethal), 45 - 2.5 * T('Efficient Strikes', 0), 1, M.crit))
+    if dagger and R('Backstab', 'avail'):
+        c_bs = M.crit + 0.10 * T('Puncturing Wounds', 0)
+        builders.append(('Backstab', (1.5 * wn + 150 * R('Backstab')) * arm * (1 + opp) * M.yellow(lethal, c_bs), 60, 1 + 0.15 * T('Puncturing Wounds', 0), c_bs))
+    if T('Mutilate') and has_oh:
+        c_mu = M.crit + 0.05 * T('Puncturing Wounds', 0)
+        mu = 79 * R('Mutilate', talent=True)
+        builders.append(('Mutilate', ((0.9 * wn + mu) + (0.9 * wn_oh + mu)) * arm * (1 + 0.2 + opp) * M.yellow(lethal, c_mu), 60, 2, c_mu))
+    if T('Hemorrhage'):
+        builders.append(('Hemorrhage', (1.45 if dagger else 1.0) * wn * arm * M.yellow(lethal), 35, 1, M.crit))
+    sf = T('Seal Fate', 0) / 3
+    # Ghostly Strike on cooldown when talented
+    gs_rate = 1 / 20 if T('Ghostly Strike') else 0
+    gs_dmg = (1.8 if dagger else 1.25) * wn * arm * M.yellow(lethal)
+    # finishers: Eviscerate (5 CP); Death Mark on cooldown when talented
+    evis = (958 * R('Eviscerate') + 0.15 * ap) * (1 + 0.2 * T('Coup de Grace', 0) / 3 + 0.05 * T('Aggression', 0)) * M.yellow(2.0) * arm
+    evis_cost = 35 - 15 * T('Flawless Execution', 0)
+    ruth = 0.2 * T('Ruthlessness', 0)
+    cp_per_fin = 5 - ruth
+    refund = 25 * min(1, 0.2 * 5) * T('Relentless Strikes', 0) / 5
+    snd_dur = 21 * (1 + 0.15 * T('Improved Slice and Dice', 0))
+    snd_energy = (25 - refund) / snd_dur * snd_on; snd_cp = cp_per_fin / snd_dur * snd_on
+    cp_prem = 2 / 120 if T('Premeditation') else 0                          # Premeditation: 2 points, 2 min cooldown
+    pm, _ = spell_mult(t, hit, crit)
+    p_chance = (0.20 + 0.02 * T('Improved Poisons', 0)) if LV >= 20 else 0.0          # poisons from level 20
+    venom = 0.30 * min(1, 6 / shank_cd) if T('Venom') else 0
+    dm_cost = 25 - refund
+    coup = 1 + 0.2 * T('Coup de Grace', 0) / 3
+    # Rupture (5 points, 16 s bleed: no armor, no crit; Classic AP coefficient 0.24 at 5 points) and Garrote (18 s bleed,
+    # Classic AP coefficient 0.18). Garrote needs Stealth: once at the pull, and after every Ghostly Strike (talent: the next
+    # Garrote within 7 s needs no Stealth). Serrated Blades +30% Rupture; Hemorrhage on the target +15% to both.
+    # Death Mark stores Rupture and Garrote damage at twice the rate (talent tooltip).
+    rup_dur = 16.0
+    rup_base = (469.2 * R('Rupture') + 0.24 * ap) * (1 + 0.1 * T('Serrated Blades', 0)) * M.land_y * K('Rupture')
+    gar_base = (552 * R('Garrote') + 0.18 * ap) * M.land_y * K('Garrote')
+    gar_rate = (gs_rate + 1 / FIGHT if gs_rate else 1 / FIGHT) * K('Garrote')
+    gar_cp = 1 + T('Initiative', 0) / 3
+    def solve(bname, bdmg, bcost, bcp, bcrit):
+        best_ = {}
+        for rup in ([i / 4 / rup_dur for i in range(5)] if K('Rupture') else (0.0,)):     # Rupture uptime 0, 25 ... 100%
+            o = solve1(bname, bdmg, bcost, bcp, bcrit, rup)
+            if o and (not best_ or sum(o.values()) > sum(best_.values())): best_ = o
+        return best_
+    def solve1(bname, bdmg, bcost, bcp, bcrit, rup):
+        hemo = 1.15 if bname == 'Hemorrhage' else 1.0                      # Hemorrhage as the builder keeps its debuff up
+        # builders b/s, Eviscerates ev/s, Death Marks dm/s (6 s mark, 10 s cooldown)
+        # energy: b*bcost + gs*40 + ev*(evis-refund) + dm*dm_cost + SnD = energy
+        # points: b*bcp_eff + gs + Shank + Premeditation = (ev + dm)*cp_per_fin + SnD
+        bcp_eff = bcp + sf * bcrit
+        e_left = energy - snd_energy - gs_rate * 40 - gar_rate * 50 - rup * (25 - refund)
+        cp_free = cp_shank + gs_rate + cp_prem - snd_cp + gar_rate * gar_cp * M.land_y - rup * cp_per_fin
+        fc = evis_cost - refund
+        out = {}
+        for dm in ([i / 200 for i in range(21)] if T('Death Mark') else (0.0,)):   # Death Marks per second, up to its 10 s cooldown
+            # builders b = ((k + dm) * points per finisher - free points) / points per builder, all paid from e_left
+            per_ev = fc + cp_per_fin / bcp_eff * bcost
+            k = (e_left - dm * dm_cost - (dm * cp_per_fin - cp_free) / bcp_eff * bcost) / per_ev   # Eviscerates per second
+            if k < 0: continue                                               # not enough Energy for that many Death Marks
+            b = max(0.0, ((k + dm) * cp_per_fin - cp_free) / bcp_eff)
+            parts = {bname: b * bdmg, 'Eviscerate': k * evis}
+            if gs_rate: parts['Ghostly Strike'] = gs_rate * gs_dmg
+            bleed = 0.0
+            if rup: parts['Rupture'] = rup * rup_base * hemo; bleed += parts['Rupture']
+            if gar_rate: parts['Garrote'] = gar_rate * gar_base * hemo; bleed += parts['Garrote']
+            hits = (haste_bf / mh['speed'] + haste_bf / oh['speed']) * M.land_w + b + gs_rate + 1 / shank_cd + gar_rate + rup
+            if hs_extra:                                                     # extra main-hand attacks from landed attacks
+                mh_land = haste_bf / mh['speed'] * M.land_w + (b + gs_rate + gar_rate + rup + k + dm) * M.land_y
+                parts['Hack and Slash (extra attacks)'] = hs_extra * mh_land * sw_mh * wm * arm
+                hits += hs_extra * mh_land * M.land_w
+            parts['Instant Poison'] = hits * p_chance * 130 * lin(2) * (1 + 0.04 * T('Vile Poisons', 0) + venom) * pm
+            if dm:
+                # stores 12% per point of everything dealt to the target for 6 s, paid out up to a cap
+                # (rank 4: 156 + 245 per point + 0.04 AP per point, times 1 + sheet crit)
+                other = br['Melee swings'] + br['Shank'] + sum(parts.values()) + bleed     # bleeds count twice
+                cap = ((156 + 245 * 5) * lin() + 0.04 * 5 * ap) * (1 + crit) * coup
+                parts['Death Mark'] = dm * min(0.12 * 5 * coup * 6 * other, cap)
+            if not out or sum(parts.values()) > sum(out.values()): out = parts
+        return out
+    best = None
+    for bl in builders:
+        parts = solve(*bl)
+        if parts and (best is None or sum(parts.values()) > sum(best.values())): best = parts
+    if best is None:                                                          # Slice and Dice unaffordable: try without it
+        return rogue(key, tname, False) if _snd else (sum(br.values()), br)
+    br.update(best)
+    tot = sum(br.values())
+    if n > 1:
+        direct = tot - br.get('Rupture', 0) - br.get('Garrote', 0)       # bleeds are not copied
+        if bf: br['Blade Flurry (second target)'] = bf * direct
+        tot += bf * direct       # Blade Flurry: every attack also hits a second target while it lasts
+    if _snd and snd_on:
+        alt = rogue(key, tname, False)
+        if alt[0] > tot: return alt
+    return tot, br
+
+
+# =====================================================================
+# HUNTER
+# =====================================================================
+HUNTER_COST = {'Arcane Shot': 0.11 * 1342, 'Summon Hawk': 0.11 * 1342, 'Serpent Sting': 250, 'Aimed Shot': 310, 'Sniper Shot': 365,
+               'Multi-Shot': 0.139 * 1342, 'Volley': 490, 'Explosive Trap': 520}
+
+
+def hcost(name):
+    c = R(name, 'cost', cls='hunter')
+    return c if c > 0 else 1.0
+
+
+def hunter(key, tname):
+    t = TGT[tname]; n = t['n']
+    s = char(key)
+    s['ranged_attack_power'] += 120 * R('Aspect of the Hawk', cls='hunter') + 143 * R("Hunter's Mark", cls='hunter')   # Aspect of the Hawk + Hunter's Mark
+    tal = s['tal']; g = s['g']; T = tal.get
+    if T('Lightning Reflexes'): s['agility'] *= 1 + 0.03 * T('Lightning Reflexes')
+    if T('Trueshot Aura'): s['ranged_attack_power'] += 20 * lin()
+    rap = 2 * LV - 10 + 2 * s['agility'] + s['ranged_attack_power'] + s['attack_power'] + s['intellect'] * 0.2 * T('Careful Aim', 0)
+    map_ = 2 * LV - 20 + s['strength'] + s['agility'] + s['attack_power'] + s['intellect'] * 0.2 * T('Careful Aim', 0) + 120 * 0
+    crit = melee_crit(s, T('Lethal Attacks', 0))
+    hit = s['hit'] + T('Surefooted', 0)
+    pet = not T('Lone Wolf')
+    gen = 1 + 0.01 * T('Focused Fire', 0) * pet + (0.20 if not pet else 0) + 0.01 * T('Improved Tracking', 0)
+    cm_r = 2 + 0.06 * T('Mortal Shots', 0) * 1.0
+    rws = 1 + 0.01 * T('Ranged Weapon Specialization', 0)
+    RT = Melee(dict(t, glance=0, parry=0), hit, 0, crit)                    # ranged: no glancing, no parry
+    arm = armor_mult(t)
+    r = g.get('ranged') or dict(dps=0.0, speed=3.0); rs = r['speed']
+    has_r = bool(g.get('ranged'))
+    haste = 1 + s['haste'] / 100
+    rf = up(15, 300 - 60 * T('Rapid Killing', 0)) * R('Rapid Fire', 'avail')
+    da = T('Deadly Aspects', 0) * 0.02
+    shot = ((r['dps'] + AMMO_DPS * lin()) * rs + rap / 14 * rs) * has_r
+    ym = RT.yellow(cm_r)
+    br = {}
+    # ----- ranged rotation -----
+    shots = haste * (1 + 0.4 * rf) / rs
+    if da: shots *= 1 + 0.3 * (1 - math.exp(-da * shots * 12))
+    gcd_left = 1.0
+    if n == 1:
+        br['Auto Shot'] = shots * shot * arm * ym * rws
+        ent = []
+        if T('Sniper Shot'): ent.append(('Sniper Shot', (shot + 590 * R('Sniper Shot', talent=True)) * arm * ym * rws, 4.0 / haste, 1 / 15))
+        if R('Aimed Shot', 'avail') and has_r: ent.append(('Aimed Shot', (shot + 350 * R('Aimed Shot')) * arm * ym * rws * (1 + 0.05 * T('Barrage', 0)), 2.0 / haste, 1 / 6))
+        if T('Summon Hawk'):
+            hawk = 4 * (108 * R('Summon Hawk', talent=True) + 0.05 * rap) * (1 + 0.03 * T('Unleashed Fury', 0)) * arm * (1 + (crit + 0.02 * T('Ferocity', 0)))
+            ent.append(('Summon Hawk', hawk, 1.5, 2 / 18))
+            ent.append(('Arcane Shot', (280 * R('Arcane Shot') + 0.43 * spell_power(s)) * spell_mult(t, hit, crit, cm_r)[0], 1.5, 1 / 18))
+        else:
+            ent.append(('Arcane Shot', (280 * R('Arcane Shot') + 0.43 * spell_power(s)) * spell_mult(t, hit, crit, cm_r)[0], 1.5, 1 / (6 - 0.3 * T('Improved Arcane Shot', 0))))
+        ent.append(('Serpent Sting', 675 * R('Serpent Sting') * (1 + 0.067 * T('Improved Stings', 0)) * spell_mult(t, hit, crit)[0], 1.5, 1 / 15))
+        auto_dps = br['Auto Shot'] * gen
+        lp = [mk(name, 'rate', max(0.0, dmg * gen - (auto_dps * ct if ct > 1.5 else 0)), max(ct, 1.5), fixed_ct=True, rate=rate, cost=HUNTER_COST[name] * hcost(name))
+              for name, dmg, ct, rate in ent if dmg > 0]
+        v, share = rot_mana(key, s, lp, 1.0, cmult=1 - 0.03 * T('Efficiency', 0))
+        br = dict({'Auto Shot': auto_dps}, **share)          # each shot net of the Auto Shots it delays
+    else:
+        ms = (shot + 150 * lin()) * arm * ym * rws * (1 + 0.05 * T('Barrage', 0)) * 3 * R('Multi-Shot', 'avail')
+        br['Multi-Shot'] = ms / 6 * gen
+        trap = (236 + 330) * R('Explosive Trap') * 4 * spell_mult(t, hit, crit)[0]
+        br['Explosive Trap'] = trap / 30 * gen
+        vol = 112 * R('Volley') * 6 * 4 * spell_mult(t, hit, crit, cm_r)[0] * (1 + 0.05 * T('Barrage', 0))
+        auto = shots * shot * arm * ym * rws * gen                      # Auto Shot on one target, paused while channeling Volley
+        lp = [mk('Multi-Shot', 'cd', ms * gen, 1.5, fixed_ct=True, cd=6, cost=HUNTER_COST['Multi-Shot'] * lin()),
+              mk('Explosive Trap', 'cd', trap * gen, 1.5, fixed_ct=True, cd=30, cost=HUNTER_COST['Explosive Trap'] * hcost('Explosive Trap')),
+              mk('Volley', 'fill', max(0.0, vol * gen - auto * 6 / haste), 6 / haste, fixed_ct=True, cost=HUNTER_COST['Volley'] * hcost('Volley'))]
+        lp = [e for e in lp if e['dmg'] > 0]
+        v, share = rot_mana(key, s, lp, 1.0, cmult=1 - 0.03 * T('Efficiency', 0))
+        br = dict({'Auto Shot': auto}, **share)
+    ranged_total = sum(v for v in br.values() if isinstance(v, (int, float)))
+    # ----- Survival: melee (user decision: Survival is a melee spec; no weaving) -----
+    total = ranged_total
+    if key == 'survival-hunter' or not has_r:
+        w = g['mh']; spd = w['speed']; ohw = g.get('oh') or None
+        map_m = map_ + 110 * R('Aspect of the Beast')                       # Aspect of the Beast: +110 melee attack power
+        M = Melee(t, hit, s['expertise'], crit, dual=bool(ohw))
+        cm_m = 2 + 0.06 * T("Predator's Edge", 0)                           # +30% melee ability crit damage
+        ab_crit = M.crit + 0.02 * T('Savage Strikes', 0)                    # +4% melee ability crit
+        swing = w['dps'] * spd + map_m / 14 * spd
+        wn = w['dps'] * spd + map_m / 14 * (3.3 if w['twohand'] else 1.7 if w['type'] == 'Dagger' else 2.4)
+        wmult, csh = M.white()
+        hz = haste * (1 + 0.4 * rf)                                          # Rapid Fire: ranged and melee speed
+        if da: hz *= 1 + 0.3 * (1 - math.exp(-da * hz / spd * 12))          # Deadly Aspects with Aspect of the Beast
+        sw = hz / spd
+        mb = {'Melee swings': sw * swing * wmult * arm}
+        osw_rate = 0
+        if ohw:
+            osw = (ohw['dps'] * ohw['speed'] + map_m / 14 * ohw['speed']) * 0.5 * (1 + 0.1 * T("Predator's Edge", 0))
+            osw_rate = hz / ohw['speed']
+            mb['Melee swings'] += osw_rate * osw * wmult * arm
+        yab = M.yellow(cm_m, ab_crit)
+        # Raptor Strike replaces a main-hand swing every 6 s (off the GCD)
+        raptor = (swing + 70 * R('Raptor Strike')) * arm * yab - swing * wmult * arm
+        strider = wn * arm * yab
+        # Mongoose Bite: Expose Prey gives each landed melee attack a 10% chance (2/2) to enable it; 5 s cooldown
+        hits = (sw + osw_rate) * M.land_w
+        mongoose_rate = min(1 / 5, hits * 0.05 * T('Expose Prey', 0))
+        mbite = (wn + 57 * R('Mongoose Bite')) * arm * (1 if R('Mongoose Bite', 'avail') else 0) * yab * (1 + (0.4 if T('Lacerating Strikes') else 0))
+        lac = 319 * R('Lacerate') * M.land_y * (1 + M.crit)
+        wing = 50 * R('Wing Clip') * arm * yab
+        rmana = 1 - 0.3 * T('Resourcefulness', 0)                            # melee abilities cost 60% less
+        ent = [mk('Raptor Strike', 'cd', raptor, 0.001, fixed_ct=True, cd=6, cost=100 * rmana),
+               mk('Mongoose Bite', 'rate', mbite, 1.5, fixed_ct=True, rate=mongoose_rate, cost=65 * rmana),
+               mk('Lacerate', 'dot', lac, 1.5, fixed_ct=True, dur=21, cost=80 * rmana)]
+        if T('Strider Kick'): ent.append(mk('Strider Kick', 'cd', strider, 1.5, fixed_ct=True, cd=8, cost=0.0581 * 1342 * rmana))
+        if n > 1: ent.append(mk('Explosive Trap', 'cd', (236 + 330) * R('Explosive Trap') * 4 * (1 + 0.15 * T('Clever Traps', 0)) * spell_mult(t, hit, crit)[0], 1.5,
+                                fixed_ct=True, cd=30, cost=520 * rmana))
+        ent.append(mk('Wing Clip', 'fill', wing, 1.5, fixed_ct=True, cost=80 * rmana))
+        ent = [e for e in ent if e['dmg'] > 0]
+        v, share = rot_mana(key, s, ent, 1.0)
+        br = dict({k_: v_ * gen for k_, v_ in mb.items()}, **{k_: v_ * gen for k_, v_ in share.items()})
+        total = (mb['Melee swings'] + v) * gen
+    # ----- pet: a Cat (Forever rules, from Hunter guides; see notes) -----
+    #  * inherits 100% of the Hunter's crit and hit, and 10% of the Hunter's higher attack power (melee or ranged)
+    #  * base swing about 108 damage every 2.0 s at level 60 (beta tests: a level-21 pet hit for 32-43, ~1.8 x level);
+    #    pet damage treated as normalised for attack speed (Icy Veins), so the beast's own speed doesn't matter
+    #  * Focus: 150 max, 10 per second. Cat Bite 81-99 (35 Focus, 10 s cooldown), Claw 43-59 (25 Focus) with the rest
+    #  * Cat family +10% damage; a Happy pet deals 125% damage (fed pet assumed)
+    if pet and LV >= 10:                                                     # pets from level 10
+        pap = 0.10 * max(rap, map_)
+        pcrit = crit + 0.02 * T('Ferocity', 0)
+        P = Melee(t, hit, 0, pcrit)
+        pm, pcs = P.white()
+        frenzy = (0.30 * (1 - math.exp(-pcs * 8 / 2.0)) if T('Frenzy') == 5 else 0)       # +30% speed for 8 s after a crit
+        white = (1.8 * LV + pap / 14 * 2.0) / 2.0 * (1 + frenzy) * pm * arm
+        bite_rate, claw_rate = 1 / 10, (10 - 35 / 10) / 25
+        special = (bite_rate * 90 + claw_rate * 51) * lin() * P.yellow(2.0) * arm
+        pmult = 1 + 0.10 + 0.25 + 0.03 * T('Unleashed Fury', 0) + 0.01 * T('Focused Fire', 0) + (0.5 * up(18, 120) if T('Bestial Wrath') else 0)
+        pdps = (white + special) * pmult
+        br['Pet'] = pdps; total += pdps
+    return total, br
+
+
+# =====================================================================
+# MAGE / PRIEST / WARLOCK / CASTER SHAMAN AND DRUID / HEALERS
+# =====================================================================
+LAST = {'mps': 0.0}
+COST = {   # mana per cast at level 60 (Wowhead WoW Forever tooltips)
+    'Fireball': 410, 'Frostfire Bolt': 370, 'Fire Blast': 340, 'Pyroblast': 440, 'Scorch': 150, 'Blast Wave': 545,
+    'Flamestrike': 990, 'Arcane Explosion': 390, 'Frostbolt': 290, 'Ice Lance': 160, 'Cone of Cold': 555, 'Blizzard': 1400,
+    'Arcane Missiles': 655, 'Arcane Wrath': 395, 'Arcane Blast': 0.15 * 1213,
+    'Shadow Word: Pain': 470, 'Shadow Word: Pain x4': 4 * 470, 'Devouring Plague': 985, 'Mind Blast': 350, 'Shadow Word: Death': 340,
+    'Mind Flay': 205, 'Penance': 385, 'Holy Fire': 255, 'Smite': 280, 'Holy Nova': 750,
+    'Corruption': 340, 'Bane of Agony': 215, 'Bane of Doom': 300, 'Siphon Life': 365, 'Wrack': 200, 'Shadow Bolt': 380,
+    'Searing Pain (Demonic Brand)': 168, 'Immolate': 380, 'Conflagrate': 255, 'Shadowburn': 365, 'Incinerate': 325,
+    'Hellfire': 1300, 'Rain of Fire': 1185,
+    'Flame Shock': 410, 'Earth Shock': 450, 'Chain Lightning': 495, 'Lightning Bolt': 220, 'Magma Totem': 650, 'Fire Nova': 375,
+    'Moonfire': 375, 'Moonfire x4': 4 * 375, 'Insect Swarm': 160, 'Insect Swarm x4': 4 * 160, 'Starfire': 340, 'Wrath': 120, 'Wrath + 2 Starfire (Eclipse)': 120 + 2 * 340,
+    'Hurricane': 1495}
+BASE_MANA = {'Mage': 1213, 'Priest': 1436, 'Warlock': 1093, 'Druid': 1244, 'Shaman': 1240, 'Hunter': 1342}
+REGEN = {'Mage': (13, 4), 'Priest': (13, 4), 'Warlock': (15, 5), 'Druid': (15, 5), 'Shaman': (15, 5), 'Hunter': (15, 5)}
+
+
+def cost_mult(key, T, crit=0.0):
+    """Average mana-cost discount from the build's talents (whatever the spec; school-only ones by rotation)."""
+    cls = B[key][0].capitalize() if key in B else ''
+    if cls == 'Mage':
+        return (1 - 0.02 * T('Arcane Concentration', 0)) * (1 - 0.1 * T('Master of Elements', 0) * crit) \
+            * (1 - 0.05 * T('Frost Channeling', 0) if key == 'frost-mage' else 1) * (1 + 0.30 * up(15, 180) * bool(T('Arcane Power')))
+    if cls == 'Priest':
+        if key == 'shadow-priest': return (0.5 if T('Shadowform') else 1) * (1 - 0.017 * T('Mental Agility', 0))
+        return 1 - 0.033 * T('Mental Agility', 0)
+    if cls == 'Warlock': return 1 - 0.025 * T('Cataclysm', 0)
+    if cls == 'Shaman': return (1 - 0.02 * T('Convection', 0)) * (0.9 if T('Elemental Focus') else 1.0)
+    if cls == 'Druid': return (1 - 0.0833 * T('Moonglow', 0)) * (1 - 0.006 * T('Improved Wrath', 0)) * (0.95 if LV >= 20 else 1.0)   # Omen of Clarity
+    return 1.0
+
+
+def mana_gem():
+    """Mana from the best mana gem a mage can conjure at this level (used once in the fight)."""
+    for gem, amt in (('Ruby', 1100), ('Citrine', 850), ('Jade', 600), ('Agate', 400)):
+        if K('Conjure Mana ' + gem, 'mage'): return amt
+    return 0.0
+
+
+def mana_limit(key, s, dps, mps, haste, extra_time=0.0):
+    """Scale a caster's DPS by the mana it can afford over the fight. Returns (dps, note)."""
+    cls, T = s['cls'], s['tal'].get
+    base, (rb, rdiv) = BASE_MANA[cls] * lin(), REGEN[cls]
+    pool = (base + 15 * s['intellect']) * pool_scale()
+    tick = (rb + s['spirit'] / rdiv) / 2                                     # spirit regen per second, outside the 5-second rule
+    frac = {'Mage': 0.5 + T('Arcane Meditation', 0) / 6, 'Priest': T('Meditation', 0) / 6, 'Druid': T('Reflection', 0) / 6,
+            'Shaman': T('Mindfulness', 0) / 6 + (0.5 if T('Improved Stormstrike') else 0)}.get(cls, 0.0)
+    frac = min(1.0, frac)
+    avail = pool + (s['mp5'] / 5 + tick * frac) * FIGHT
+    need = mps * FIGHT
+    lost = 0.0
+    if cls == 'Mage' and need > avail:
+        avail += mana_gem() * cdfrac(120)                        # mana gem (Agate at 28 ... Ruby at 58), 2 min cooldown
+        if need > avail and K('Evocation', 'mage'):
+            avail += tick * 16 * 8 * cdfrac(480); lost += 8 * cdfrac(480)   # Evocation (level 20, 8 min cooldown)
+    if cls == 'Druid' and K('Innervate', 'druid'):
+        avail += tick * (5 - frac) * 20 * cdfrac(360)             # Innervate (level 40, 6 min cooldown): +400% for 20 s
+    if cls == 'Shaman':
+        avail += 352 * cdfrac(300) * bool(T('Mana Tide Totem')) + 0.02 * pool * FIGHT / 6 * bool(T('Water Shield'))                              # Mana Tide Totem, Water Shield (about one globe per 6 s)
+    if cls == 'Warlock' and need > avail and K('Life Tap', 'warlock'):      # Life Tap pays the rest with health and GCDs
+        tap = (430 + s['spirit']) * (1 + 0.1 * T('Improved Life Tap', 0))
+        taps = (need - avail) / tap
+        lost = taps * max(1.0, 1.5 / haste)
+        return dps * max(0.0, 1 - lost / FIGHT), f'Life Tap {taps:.0f}x'
+    if need <= avail:
+        return dps * (1 - lost / FIGHT), 'mana ok'
+    f = avail / need
+    wand = 0.0
+    w = s['g'].get('wand') or {}
+    if w.get('dps'):
+        wand = w['dps'] * (1 + 0.125 * T('Wand Specialization', 0)) * 0.9
+    act = (FIGHT - lost) / FIGHT
+    return act * (f * dps + (1 - f) * wand), f'mana for {f*100:.0f}% of the fight'
+
+
+def mana_budget(key, s, haste):
+    """Mana per second available over the fight, plus the class's mana actions for the planner."""
+    cls, T = s['cls'], s['tal'].get
+    base, (rb, rdiv) = BASE_MANA[cls] * lin(), REGEN[cls]
+    pool = (base + 15 * s['intellect']) * pool_scale()
+    tick = (rb + s['spirit'] / rdiv) / 2
+    frac = min(1.0, {'Mage': 0.5 + T('Arcane Meditation', 0) / 6, 'Priest': T('Meditation', 0) / 6, 'Druid': T('Reflection', 0) / 6,
+                     'Shaman': T('Mindfulness', 0) / 6 + (0.5 if T('Improved Stormstrike') else 0),
+                     'Hunter': 0.5 * T('Resourcefulness', 0) / 2
+                               + (0.5 * T('Rapid Recuperation', 0) / 2 * (2 if T('Rapid Killing') == 2 else 1))}.get(cls, 0.0))
+    avail = pool + (s['mp5'] / 5 + tick * frac) * FIGHT
+    acts = []                                   # (name, mana gained per use, seconds per use, max uses per second, health spent per use)
+    hp_budget = None
+    if cls == 'Mage':
+        avail += mana_gem() * cdfrac(120)                        # mana gem (Agate at 28 ... Ruby at 58), 2 min cooldown
+        if K('Evocation', 'mage'): acts.append(('Evocation', tick * 16 * 8, 8.0, cdfrac(480) / FIGHT, 0.0))   # 8 min cooldown
+    if cls == 'Druid' and K('Innervate', 'druid'): avail += tick * (5 - frac) * 20 * cdfrac(360)   # Innervate (level 40, 6 min cd)
+    if cls == 'Shaman': avail += 352 * cdfrac(300) * bool(T('Mana Tide Totem')) + 0.02 * pool * FIGHT / 6 * bool(T('Water Shield'))   # Mana Tide, Water Shield
+    if cls == 'Warlock':
+        # Life Tap: (430 + Spirit) health into mana (+20% mana with Improved Life Tap). No heals from others: the Warlock may
+        # spend health down to 10% of its maximum, plus Demon Armor's regeneration and its own healing spells.
+        hp = 1414 * lin() + 10 * s['stamina']
+        hp_budget = (0.9 * hp * pool_scale() + 15 / 5 * FIGHT) / FIGHT
+        if K('Life Tap', 'warlock'): acts.append(('Life Tap', (430 * R('Life Tap', cls='warlock') + s['spirit']) * (1 + 0.1 * T('Improved Life Tap', 0)), max(1.0, 1.5 / haste), 10.0, 430 + s['spirit']))
+    wand = 0.0
+    w = s['g'].get('wand') or {}
+    if w.get('dps') and cls in ('Mage', 'Priest', 'Warlock'):
+        wand = w['dps'] * (1 + 0.125 * T('Wand Specialization', 0)) * 0.9
+    if cls in ('Shaman', 'Druid'):                                          # no wand: melee with the weapon when out of mana
+        mh = s['g']['mh']; ap = 3 * LV - 20 + 2 * s['strength'] if cls == 'Shaman' else 2 * s['strength'] - 20
+        wand = (mh['dps'] + ap / 14) * armor_mult(TGT['boss']) * 0.75 * (1 + melee_crit(s))
+    return avail / FIGHT, acts, wand, hp_budget
+
+
+def rot_mana(key, s, entries, haste, cmult=1.0, extra_mps=0.0, gcd=1.5):
+    """Best damage per second within both time and mana (a small linear program):
+       each entry is cast at most as often as its cooldown or DoT duration allows; out of mana the
+       caster uses its cheapest options, Life Taps or Evocates, or wands."""
+    from lp import linprog
+    budget, acts, wand, hp_budget = mana_budget(key, s, haste)
+    budget -= extra_mps
+    names, d, tm, mn, ub, hl = [], [], [], [], [], []
+    extra_ = []
+    for e in entries:
+        if e.get('dr'):
+            e.setdefault('cost', COST.get(e['name'], 0) * cost_r(e['name']))
+            extra_ += downranks(e, *e['dr'])
+    for e in entries + extra_:
+        t = max(max(e['ct'], gcd) / haste, 1.0) if not e.get('fixed_ct') else e['ct']
+        cap = {'dot': lambda: 1 / e['dur'], 'cd': lambda: 1 / e['cd'], 'rate': lambda: e['rate']}.get(e['mode'], lambda: None)()
+        if e['mode'] == 'dot' and FIGHT < ST_FIGHT:                     # short pull: the last cast only ticks until it ends
+            k_ = FIGHT / e['dur']; e = dict(e, dmg=e['dmg'] * k_ / math.ceil(k_ - 1e-9))
+        names.append(e['name']); d.append(e['dmg'] * (1 if R(spell_base(e['name']), 'avail') or e.get('always') else 0)); tm.append(t)
+        mn.append(e.get('cost', COST.get(e['name'], 0)) * cmult * cost_r(e['name'])); ub.append(cap)
+        hl.append(-e.get('heal', 0.0))
+    for nm, gain, secs, cap, hcost in acts:
+        names.append(nm); d.append(0.0); tm.append(secs); mn.append(-gain); ub.append(cap); hl.append(hcost)
+    if wand:
+        names.append('Wand' if s['cls'] in ('Mage', 'Priest', 'Warlock') else 'Melee (out of mana)'); d.append(wand); tm.append(1.0); mn.append(0.0); ub.append(None); hl.append(0.0)
+    A, bnd = [tm, mn], [1.0, max(budget, 0.0)]
+    if hp_budget is not None:
+        A.append(hl); bnd.append(hp_budget)
+    res = linprog([-x for x in d], A_ub=A, b_ub=bnd, bounds=[(0, u) for u in ub], method='highs')
+    x = res.x
+    share = {nm: x[i] * d[i] for i, nm in enumerate(names) if x[i] > 1e-9 and d[i] > 0}      # damage per second of each entry
+    return float(-res.fun), share
+
+
+RANKCAST = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rankcast.json')))     # per rank: level, amount, mana, cast time
+
+
+def downranks(e, cls, spell, base, coef_sp, mult, level):
+    """Lower ranks of a filler spell as extra planner options (the planner mixes them in only if that does more damage
+    within the mana). A rank's base damage scales with its listed amount; its spell power share with its cast time
+    (coefficient = cast time / 3.5). Forever's downranking penalty (Oct 1 beta notes; size from a community measurement):
+    a rank keeps its full spell power bonus for 17 levels after it is learned, then loses 5% per level. Forever has no
+    Classic level-20 penalty."""
+    rows = [r for r in RANKCAST.get(cls, {}).get(spell, []) if r[0] <= level and r[3]]
+    if len(rows) < 2: return []
+    top = max(rows, key=lambda r: (r[0], r[1]))
+    full = max(RANKCAST[cls][spell], key=lambda r: (r[0], r[1]))
+    out = []
+    for i, r in enumerate(sorted(rows, key=lambda r: r[0])):
+        if r is top: continue
+        ct = max(1.0, e['ct'] - (top[3] - r[3]))                       # talents cut the same time off every rank
+        pen = min(1.0, max(0.0, 1 - max(0, level - 17 - r[0]) * 0.05))
+        dmg = (base * r[1] / full[1] + coef_sp * min(1.0, r[3] / top[3]) * pen) * mult
+        out.append(mk(f"{spell} (rank {i + 1})", e['mode'], dmg, ct, cost=e['cost'] * r[2] / top[2], always=e.get('always', False)))
+    return out
+
+
+def spell_base(name):
+    """The spell a rotation entry is named after (for its rank)."""
+    for sep in (' (', ' x', ' cycle', ' +'):
+        if sep in name: name = name.split(sep)[0]
+    return name
+
+
+def cost_r(name):
+    c = R(spell_base(name), 'cost')
+    return c if c > 0 else (R(spell_base(name), 'avail') or 1.0)
+
+
+def mk(name, mode, dmg, ct, **kw):
+    d = dict(name=name, mode=mode, dmg=dmg, ct=ct); d.update(kw); return d
+
+
+def mage(key, tname):
+    t = TGT[tname]; n = t['n']
+    s = char(key)
+    s['intellect'] += 31 * R('Arcane Intellect', cls='mage')                         # Arcane Intellect (self)
+    tal = s['tal']; T = tal.get
+    if T('Arcane Mind'): s['intellect'] *= 1 + 0.02 * T('Arcane Mind')
+    hit = s['hit'] + 2 * T('Precision', 0)
+    haste = 1 + s['haste'] / 100
+    c0 = spell_crit(s, T('Arcane Instability', 0))
+    gen = 1 + 0.01 * T('Arcane Instability', 0) + (0.30 * up(15, 180) if T('Arcane Power') else 0)
+    sp_f, sp_fr, sp_a = spell_power(s, 'fire'), spell_power(s, 'frost'), spell_power(s, 'arcane')
+    fire_c = c0 + 0.02 * T('Critical Mass', 0)
+    ign = 0.08 * T('Ignite', 0)
+    fire_mult = gen + (0.15 if T('Improved Scorch') == 3 else 0) + (0.04 * T('Fire Power', 0) * 0.75 if T('Fire Power') else 0)   # ~3 Fire effects up: +9%
+    ice_cm = 1.5 + 0.5 * 0.2 * T('Ice Shards', 0) * 1.0      # +100% crit bonus at 5/5 -> 2.0
+
+    def fire_hit(base, coef, crit, cm=1.5, sp=sp_f, mult=None):
+        m, p = spell_mult(t, hit, crit, cm)
+        dmg = (base + coef * sp) * (mult or fire_mult)
+        return dmg * m + dmg * p * min(crit, 1) * cm * ign          # Ignite: 40% of the crit's damage
+
+    ent = []
+    if key == 'fire-mage':
+        if n == 1:
+            fb_ct = 3.5 - 0.1 * T('Accelerant', 0)
+            fb = (fire_hit(495, 1.0, fire_c) + fire_hit(60, 0, fire_c)) * (R('Fireball') > 0) if False else fire_hit(495 * R('Fireball'), 1.0, fire_c) * (R('Fireball') > 0) + fire_hit(60 * R('Fireball'), 0, fire_c)
+            ffb_c = fire_c
+            ffb = (fire_hit(308.5 * R('Frostfire Bolt'), 0.814, ffb_c, ice_cm, max(sp_f, sp_fr)) + fire_hit(57 * R('Frostfire Bolt'), 0, ffb_c, ice_cm)) * (R('Frostfire Bolt') > 0)
+            fname, fill, fill_ct, fill_c = ('Fireball', fb, fb_ct, fire_c) if fb / fb_ct >= ffb / (3.0 - 0.1 * T('Accelerant', 0)) else ('Frostfire Bolt', ffb, 3.0 - 0.1 * T('Accelerant', 0), ffb_c)
+            blast_cd = 8 - T('Improved Fire Blast', 0)
+            blast_c = fire_c + 0.02 * T('Incineration', 0)
+            blast = fire_hit(453 * R('Fire Blast'), 0.428, blast_c) * (R('Fire Blast') > 0)
+            # Heating Up: crits with the filler / Fire Blast (+1 extra per Fire Blast) give stacks; Pyroblast at 3 stacks (1.5 s cast)
+            pyro = (fire_hit(610.5 * R('Pyroblast'), 1.0, fire_c) + fire_hit(212 * R('Pyroblast'), 0, fire_c)) * (R('Pyroblast') > 0)
+            scorch = fire_hit(185 * R('Scorch'), 0.428, fire_c + 0.02 * T('Incineration', 0)) * (R('Scorch') > 0)
+            # time shares solved by iteration
+            fill_rate = 0.6 / fill_ct
+            sc_rate = (5 + FIGHT / 30) / FIGHT if (T('Improved Scorch') and scorch) else 0.0   # Improved Scorch: 5 to stack, then one every 30 s
+            for _ in range(30):
+                stacks = (1 / blast_cd) * (1 + blast_c) + fill_rate * fill_c + sc_rate * fire_c
+                pyro_rate = stacks / 3 if T('Heating Up') else 0
+                busy = 1.5 / blast_cd + pyro_rate * 1.5 / haste + sc_rate * 1.5 / haste
+                fill_rate = max(0, 1 - busy) / (fill_ct / haste)
+            dps = blast / blast_cd + pyro_rate * pyro + sc_rate * scorch + fill_rate * fill
+            br = {'Fire Blast': blast / blast_cd, 'Pyroblast': pyro_rate * pyro, fname: fill_rate * fill, 'Scorch': sc_rate * scorch}
+            if T('Combustion'): br['Combustion'] = 3 * 0.5 * fill / FIGHT; dps += br['Combustion']
+            hu = 1 / 3 if T('Heating Up') else 0          # Pyroblasts per Heating Up stack (3 stacks, 1.5 s cast)
+            pfrac = {}                                    # share of each entry's damage that is its Heating Up Pyroblasts
+            def pk(nm, dmg, ct, cost, stacks, **kw):
+                tot_ = dmg + stacks * hu * pyro
+                pfrac[nm] = stacks * hu * pyro / tot_ if tot_ > 0 else 0.0
+                return mk(nm, kw.pop('mode', 'fill'), tot_, ct + stacks * hu * 1.5, cost=cost + stacks * hu * 440, fixed_ct=False, **kw)
+            ent = [pk('Fire Blast', blast, 1.5, 340, 1 + blast_c, mode='cd', cd=blast_cd),
+                   pk('Scorch (Improved Scorch upkeep)', scorch, 1.5, 150, fire_c, mode='rate', rate=sc_rate),
+                   pk(fname, fill, fill_ct, COST[fname], fill_c), pk('Scorch', scorch, 1.5, 150, fire_c)]
+            v, share = rot_mana(key, s, ent, haste, cost_mult(key, T, fire_c))
+            bd = {}
+            for nm_, v_ in share.items():                 # show the Pyroblasts on their own line
+                f_ = pfrac.get(nm_, 0.0)
+                bd[nm_] = bd.get(nm_, 0) + v_ * (1 - f_)
+                if f_ > 0: bd['Pyroblast (Heating Up)'] = bd.get('Pyroblast (Heating Up)', 0) + v_ * f_
+            if T('Combustion'):
+                v += 3 * 0.5 * fill / FIGHT; bd['Combustion'] = 3 * 0.5 * fill / FIGHT
+            return v, bd
+        bw = fire_hit(504.5 * 4 * R('Blast Wave', talent=True), 0.136 * 4, fire_c, mult=gen) * bool(T('Blast Wave') or R('Blast Wave', 'avail'))        # no Scorch stacks on the adds
+        fs = fire_hit(426 * R('Flamestrike') * 4, 0.176 * 4, fire_c + 0.05 * T('Improved Flamestrike', 0), mult=gen) + fire_hit(332 * R('Flamestrike') * 4, 0.11 * 4, fire_c + 0.05 * T('Improved Flamestrike', 0), mult=gen)
+        ae = fire_hit(248.5 * R('Arcane Explosion') * 4, 0.143 * 4, c0, sp=sp_a, mult=gen)
+        ent = [mk('Blast Wave', 'cd', bw, 1.5, cd=45), mk('Flamestrike', 'dot', fs, 3.0, dur=8), mk('Arcane Explosion', 'fill', ae, 1.5)]
+    elif key == 'frost-mage':
+        fc = c0
+        m_fb, _ = spell_mult(t, hit, fc, ice_cm)
+        fb_ct = 3.0 - 0.1 * T('Improved Frostbolt', 0)
+        fb = (488 * R('Frostbolt') + 0.814 * sp_fr) * gen * m_fb
+        fof = 2 * 0.075 * T('Fingers of Frost', 0)             # charges per Frostbolt
+        m_frozen, _ = spell_mult(t, hit, fc + 0.5 * T('Shatter', 0) / 3, ice_cm)
+        il_frozen = (152 * R('Ice Lance') + 0.143 * sp_fr) * 4 * gen * m_frozen * (R('Ice Lance') > 0)
+        fb_frozen = (488 * R('Frostbolt') + 0.814 * sp_fr) * gen * m_frozen
+        am = (1065 * R('Arcane Missiles') + 1.0 * sp_a) * gen * spell_mult(t, hit, c0)[0]
+        if n == 1:
+            # per Frostbolt: FoF charges -> Ice Lance (up to its 8 s cd) and a shattered Frostbolt; Missile Barrage -> fast Arcane Missiles
+            cyc_t = fb_ct / haste; cyc_d = fb
+            il_use = min(fof / 2, (cyc_t) / 8)
+            cyc_t += il_use * 1.5 / haste; cyc_d += il_use * (il_frozen) + (fof - il_use) * (fb_frozen - fb)
+            mb = 0.1 * T('Missile Barrage', 0)
+            cyc_t += mb * 2.5 / haste; cyc_d += mb * am
+            cyc = mk('Frostbolt cycle', 'fill', cyc_d, cyc_t * haste, cost=290 + il_use * 160)
+            return rot_mana(key, s, [cyc, mk('Fireball', 'fill', fire_hit(495 * R('Fireball'), 1.0, c0, sp=sp_f, mult=gen), 3.5)], haste, cost_mult(key, T))
+        coc = (347.5 * R('Cone of Cold') * 4 + 0.135 * 4 * sp_fr) * (gen + 0.0035 * 100 * T('Improved Cone of Cold', 0) / 3 * 0.35 * 0 + 0.117 * T('Improved Cone of Cold', 0)) * spell_mult(t, hit, fc, ice_cm)[0]
+        bliz = (148 * R('Blizzard') * 8 * 4 + 0.333 * 4 * sp_fr) * gen * spell_mult(t, hit, fc, ice_cm)[0]
+        ae = (248.5 * R('Arcane Explosion') * 4 + 0.143 * 4 * sp_a) * gen * spell_mult(t, hit, c0)[0]
+        ent = [mk('Cone of Cold', 'cd', coc, 1.5, cd=10), mk('Blizzard', 'fill', bliz, 8.0)]
+        if ae / 1.5 > bliz / 8: ent[-1] = mk('Arcane Explosion', 'fill', ae, 1.5)
+    else:   # arcane
+        ac = c0 + 0.02 * T('Arcane Impact', 0)
+        cm_a = 1.5 + 0.5 * 0.2 * T('Arcane Mind', 0)
+        sp_ab = sp_a + 0.12 * 4 * s['intellect'] * (12 / 18) + 0.12 * 2.5 * s['intellect'] * (6 / 18)
+        mana = 1200 * lin() + 15 * s['intellect']
+        if n == 1:
+            # 18 s cycle: 4 Arcane Blasts (stacks), then Arcane Wrath on cooldown and Arcane Missiles with the buff
+            ab = (249 * R('Arcane Blast') + 0.428 * sp_ab) * gen * spell_mult(t, hit, ac + 0.02 * T('Incineration', 0), cm_a)[0]
+            aw_ct = 3.5 - 0.1 * T('Accelerant', 0)
+            sp_buff = sp_a + 0.48 * s['intellect']
+            aw = (484 * R('Arcane Wrath') + 1.0 * (sp_buff + 0.05 * mana)) * gen * spell_mult(t, hit, ac, cm_a)[0]
+            am = (1065 * R('Arcane Missiles') + 1.0 * sp_buff) * gen * spell_mult(t, hit, ac, cm_a)[0]
+            mb_ab, mb_aw = 0.2 * T('Missile Barrage', 0), 0.1 * T('Missile Barrage', 0)
+            cyc = 18.0
+            t_ab = 4 * 1.5 / haste
+            n_aw = min(2.0, (cyc - t_ab) / 6) if K('Arcane Wrath') else 0.0     # Arcane Wrath is a talent
+            t_aw = n_aw * aw_ct / haste
+            n_fast = 4 * mb_ab + n_aw * mb_aw
+            t_fast = n_fast * 2.5 / haste
+            rest = cyc - t_ab - t_aw - t_fast
+            n_am = max(0, rest) / (5 / haste) if K('Arcane Missiles') else 0.0
+            d = 4 * ab + n_aw * aw + n_fast * am + n_am * am
+            pom = (aw if T('Presence of Mind') and K('Arcane Wrath') else 0) / FIGHT
+            # options: the full 18 s Arcane Blast cycle, or plain Arcane Missiles / Frostbolt when mana runs short
+            plain_am = (1065 * R('Arcane Missiles') + 1.0 * sp_a) * gen * spell_mult(t, hit, ac, cm_a)[0]
+            frostbolt = (488 * R('Frostbolt') + 0.814 * spell_power(s, 'frost')) * gen * spell_mult(t, hit, c0)[0]
+            fb_dr = ('mage', 'Frostbolt', 488, 0.814 * spell_power(s, 'frost'), gen * spell_mult(t, hit, c0)[0], LV)
+            ent = [mk('Arcane Blast cycle', 'fill', d * (R('Arcane Blast') > 0), cyc, fixed_ct=True, cost=COST['Arcane Blast'] * (1 + 2 + 3 + 4) + n_aw * 395 + n_am * 655),
+                   mk('Arcane Missiles', 'fill', plain_am, 5.0), mk('Frostbolt', 'fill', frostbolt, 3.0, dr=fb_dr)]
+            v, share = rot_mana(key, s, ent, haste, cost_mult(key, T))
+            return v + pom, share
+        ae = (248.5 * R('Arcane Explosion') * 4 + 0.143 * 4 * sp_a) * gen * spell_mult(t, hit, ac, cm_a)[0]
+        ent = [mk('Arcane Explosion', 'fill', ae, 1.5)]
+    return rot_mana(key, s, ent, haste, cost_mult(key, T, fire_c))
+
+
+def priest(key, tname):
+    t = TGT[tname]; n = t['n']
+    s = char(key); tal = s['tal']; T = tal.get
+    if T('Mental Strength'): s['intellect'] *= 1 + 0.02 * T('Mental Strength')
+    haste = 1 + s['haste'] / 100
+    sp_sh, sp_h = spell_power(s, 'shadow'), spell_power(s, 'holy')
+    if T('Spiritual Guidance'): sp_h += 0.016 * T('Spiritual Guidance') * s['spirit']; sp_sh += 0.016 * T('Spiritual Guidance') * s['spirit']
+    c = spell_crit(s)
+    shadow = key == 'shadow-priest'
+    pi = 0.20 * up(15, 180) if T('Power Infusion') else 0
+    hit_sh = s['hit'] + T('Shadow Focus', 0)
+    hit_h = s['hit'] + 6 * T('Holy Precision', 0)
+    sh_mult = 1 + 0.02 * T('Darkness', 0) + (0.10 if T('Shadowform') else 0) + (0.10 if T('Shadow Weaving') == 3 else 0) + pi
+    sh_cm = 2.0 if T('Shadowform') else 1.5
+    twin = 0.01 * T('Twin Disciplines', 0)
+    h_mult = 1 + 0.025 * T('Searing Light', 0) + pi
+    h_c = c + 0.01 * T('Holy Specialization', 0)
+    swp_dur = 18 + 3 * T('Improved Shadow Word: Pain', 0)
+    swp = (762 * R('Shadow Word: Pain') * swp_dur / 18 + 1.0 * swp_dur / 18 * sp_sh) * (sh_mult + twin) * spell_mult(t, hit_sh, c, sh_cm)[0]
+    mb_cd = 8 - 0.5 * T('Improved Mind Blast', 0)
+    mb = (498 * R('Mind Blast') + 0.428 * sp_sh) * sh_mult * spell_mult(t, hit_sh, c, sh_cm)[0]
+    swd = (460.5 * R('Shadow Word: Death') + 0.428 * sp_sh) * (sh_mult + twin) * spell_mult(t, hit_sh, c, sh_cm)[0]
+    dp = (848 * R('Devouring Plague') + 0.8 * sp_sh) * (sh_mult + twin) * spell_mult(t, hit_sh, c, sh_cm)[0]
+    imf = (1 + 1.2 + 1.44) / 3 if T('Improved Mind Flay') == 2 else 1
+    mf = (390 * R('Mind Flay', talent=True) + 0.45 * sp_sh) * imf * (1 if (T('Mind Flay') or R('Mind Flay', 'avail')) else 0) * sh_mult * spell_mult(t, hit_sh, c, sh_cm)[0]
+    df = 0.1 * T('Divine Fury', 0)
+    smite = (176.5 * R('Smite') + 0.714 * sp_h) * h_mult * spell_mult(t, hit_h, h_c)[0]
+    smite_dr = ('priest', 'Smite', 176.5, 0.714 * sp_h, h_mult * spell_mult(t, hit_h, h_c)[0], LV)
+    hf = (220 * R('Holy Fire') + 0.857 * sp_h) * h_mult * spell_mult(t, hit_h, h_c)[0] + (75 * R('Holy Fire') + 0.165 * sp_h) * h_mult * spell_mult(t, hit_h, h_c)[0]
+    pen = 3 * (92 * R('Penance', talent=True) + 0.229 * sp_h) * h_mult * spell_mult(t, hit_h, h_c)[0]
+    nova = (194.5 * R('Holy Nova', talent=True) + 0.107 * sp_h) * (1 if (T('Holy Nova') or R('Holy Nova', 'avail')) else 0) * (h_mult + twin) * spell_mult(t, hit_h, h_c)[0]
+    if shadow:
+        if n == 1:
+            ent = [mk('Shadow Word: Pain', 'dot', swp, 1.5, dur=swp_dur), mk('Devouring Plague', 'cd', dp, 1.5, cd=24),
+                   mk('Mind Blast', 'cd', mb, 1.5, cd=mb_cd), mk('Shadow Word: Death', 'cd', swd, 1.5, cd=18), mk('Mind Flay', 'fill', mf, 3.0)]
+        else:
+            ent = [mk('Shadow Word: Pain x4', 'dot', 4 * swp, 6.0, dur=swp_dur), mk('Devouring Plague', 'cd', dp, 1.5, cd=24),
+                   mk('Mind Blast', 'cd', mb, 1.5, cd=mb_cd), mk('Shadow Word: Death', 'cd', swd, 1.5, cd=18), mk('Mind Flay', 'fill', mf, 3.0)]
+    else:
+        mb_h = (498 * R('Mind Blast') + 0.428 * sp_sh) * (1 + pi) * spell_mult(t, s['hit'], c)[0]
+        swp_h = (762 * R('Shadow Word: Pain') + 1.0 * sp_sh) * (1 + twin + pi) * spell_mult(t, s['hit'], c)[0]
+        if n == 1:
+            ent = [mk('Shadow Word: Pain', 'dot', swp_h, 1.5, dur=18)]
+            if T('Penance'): ent.append(mk('Penance', 'cd', pen, 2.0, cd=12))
+            ent += [mk('Mind Blast', 'cd', mb_h, 1.5, cd=8), mk('Holy Fire', 'dot', hf, 3.5 - df, dur=10)]
+            ent.append(mk('Smite', 'fill', smite, 2.5 - df, dr=smite_dr))
+        else:
+            ent = [mk('Holy Nova', 'fill', nova * 4, 1.5, always=True), mk('Smite', 'fill', smite, 2.5 - df, dr=smite_dr)]
+    return rot_mana(key, s, ent, haste, cost_mult(key, T))
+
+
+def warlock(key, tname):
+    t = TGT[tname]; n = t['n']
+    s = char(key); tal = s['tal']; T = tal.get
+    haste = 1 + s['haste'] / 100
+    hit = s['hit'] + T('Suppression', 0)
+    dk = 60 if T('Demonic Knowledge') == 3 else 0
+    sp_s, sp_f = spell_power(s, 'shadow') + dk, spell_power(s, 'fire') + dk
+    c = spell_crit(s)
+    demo = key == 'demonology-warlock'; destro = key == 'destruction-warlock'
+    soul_link = 0.03 if T('Soul Link') else 0
+    sacrifice = bool(T('Demonic Sacrifice'))                                # Imp sacrificed: +15% Shadow (Demonic Pact keeps the Succubus out)
+    sh = 1 + 0.02 * T('Shadow Mastery', 0) + (0.15 if sacrifice else 0) + 0.02 * T('Master Demonologist', 0) + soul_link
+    fi = 1 + soul_link + (0.20 if destro and T('Shadow and Flame') else 0)
+    destr = 0.033 * T('Agonizing Flames', 0)
+    ruin = 1.5 + 0.5 * 0.2 * T('Ruin', 0)
+    sh_c = c + 0.01 * T('Malevolence', 0)
+    pand = 1.5 + 0.5 * T('Pandemic', 0) / 3
+    sb_ct = 3.0 - 0.1 * T('Bane', 0)
+    isb = 0.04 * T('Improved Shadow Bolt', 0) * (1 - (1 - sh_c) ** 4) if T('Improved Shadow Bolt') else 0  # +20% shadow while a recent SB crit
+    sb = (277.5 * R('Shadow Bolt') + 0.857 * sp_s) * (sh + destr + isb) * spell_mult(t, hit, sh_c, ruin)[0]
+    sb_dr = ('warlock', 'Shadow Bolt', 277.5, 0.857 * sp_s, (sh + destr + isb) * spell_mult(t, hit, sh_c, ruin)[0], LV)
+    corr = (438 * R('Corruption') * (1 + 0.02 * T('Improved Corruption', 0)) + 1.0 * sp_s) * sh * spell_mult(t, hit, sh_c, pand)[0]
+    corr_ct = 2.0 - 0.4 * T('Improved Corruption', 0)
+    boa = (552 * R('Bane of Agony') * (1 + 0.05 * T('Improved Bane of Agony', 0)) + 1.0 * sp_s) * sh * spell_mult(t, hit, sh_c, pand)[0]
+    bod = (1742 * R('Bane of Doom') + 2.0 * sp_s) * (R('Bane of Doom') > 0) * sh * spell_mult(t, hit, sh_c, pand)[0]
+    bane = mk('Bane of Doom', 'cd', bod, 1.5, cd=60) if bod / 60 > boa / 24 else mk('Bane of Agony', 'dot', boa, 1.5, dur=24)
+    br = {}
+    # Succubus for every spec (the usual damage pet): ~70 DPS at 60 (Classic-level melee plus Lash of Pain),
+    # with Unholy Power, Improved Sayaad (Lash of Pain), Soul Link and Demonic Knowledge's pet spell damage
+    # below level 20 (Summon Succubus) the Warlock has the Imp: Firebolt, about a third of the Succubus's damage
+    succ = K('Summon Succubus')
+    pet_name = 'Succubus' if succ else 'Imp'
+    pet = (70 if succ else 25) * lin(1.5) * (not sacrifice or bool(T('Demonic Pact'))) * (1 + 0.02 * T('Unholy Power', 0) + (0.03 * T('Improved Sayaad', 0) if succ else 0) + soul_link) + (dk * 0.1 if dk else 0)
+    drain = (51 * 5 * R('Drain Life') + 0.5 * sp_s) * (R('Drain Life') > 0) * (sh + 0.067 * T('Improved Drains', 0) + 0.12 * T('Soul Siphon', 0)) * spell_mult(t, hit, 0)[1]
+    coil = (472 * R('Death Coil') + 0.214 * sp_s) * (R('Death Coil') > 0) * sh * spell_mult(t, hit, sh_c, pand if T('Pandemic') else 1.5)[0]
+    heals = [mk('Drain Life', 'fill', drain, 5.0, cost=300, heal=drain), mk('Death Coil', 'cd', coil, 1.5, cd=120, cost=600, heal=coil)]
+    if n == 1:
+        if key == 'affliction-warlock':
+            sl = (410 * R('Siphon Life', talent=True) + 0.5 * sp_s) * bool(T('Siphon Life') or R('Siphon Life', 'avail')) * sh * spell_mult(t, hit, sh_c, pand)[0]
+            dots = [mk('Corruption', 'dot', corr, corr_ct, dur=18), bane, mk('Siphon Life', 'dot', sl, 1.5, dur=30, heal=410)] + heals
+            # Wrack: 6 s channel, 60/s; while channeling the DoTs tick twice as fast (+Soul Siphon 36%)
+            wrack = (360 * lin() + 0.6 * sp_s) * bool(T('Wrack')) * (sh + 0.12 * T('Soul Siphon', 0)) * spell_mult(t, hit, sh_c, pand)[0]
+            dot_dps = corr / 18 + (bod / 60 if bane['name'] == 'Bane of Doom' else boa / 24) * (0 if bane['name'] == 'Bane of Doom' else 1) + sl / 30
+            ent = dots + [mk('Wrack', 'fill', wrack + 6 * dot_dps, 6.0)]
+            v1, sh1 = rot_mana(key, s, ent, haste, cost_mult(key, T))
+            ent2 = dots + [mk('Shadow Bolt', 'fill', sb, sb_ct, dr=sb_dr)]
+            v2, sh2 = rot_mana(key, s, ent2, haste, cost_mult(key, T))
+            nf = 0.04 * T('Nightfall', 0) / 2 * (6 / 3)            # Shadow Trance procs per Corruption tick -> free Shadow Bolts
+            v, share = (v1, sh1) if v1 >= v2 else (v2, sh2)
+            v += nf * (1 / 3) * sb / 1.0 * 0.5
+            return v + pet, dict(share, **{'Demon pet (' + pet_name + ')': pet})
+        if demo:
+            sp_pain = (121 * R('Searing Pain') + 0.428 * sp_f) * (fi + destr + 0.15) * spell_mult(t, hit, c + 0.02 * T('Agonizing Flames', 0) * 0, ruin)[0]
+            brand = 6 * ((LV - 26) * 1.5 + 15.5 + 0.078 * sp_s) * 1.1 if T('Demonic Brand') else 0
+            ent = [mk('Corruption', 'dot', corr, corr_ct, dur=18), bane, mk('Searing Pain (Demonic Brand)', 'cd', sp_pain + brand, 1.5, cd=10),
+                   mk('Shadow Bolt', 'fill', sb, sb_ct, dr=sb_dr)] + heals
+            v, share = rot_mana(key, s, ent, haste, cost_mult(key, T))
+            return v + pet, dict(share, **{'Demon pet (' + pet_name + ')': pet})
+        # destruction
+        im_ct = 2.0 - 0.1 * T('Bane', 0)
+        imm = ((169.5 * R('Immolate') * (1 + 0.1 * T('Aftermath', 0)) + 0.2 * sp_f) * (fi + destr) * spell_mult(t, hit, c, ruin)[0]
+               + (275 * R('Immolate') + 0.65 * sp_f) * (fi + destr) * spell_mult(t, hit, c, ruin)[0])
+        conf = (290 * R('Conflagrate', talent=True) + 0.428 * sp_f) * bool(T('Conflagrate') or R('Conflagrate', 'avail')) * (fi + destr) * spell_mult(t, hit, c + 0.0833 * T('Fire and Brimstone', 0), ruin)[0]
+        sburn = (276.5 * R('Shadowburn', talent=True) + 0.428 * sp_s) * bool(T('Shadowburn') or R('Shadowburn', 'avail')) * (sh + destr + 0.20) * spell_mult(t, hit, c, ruin)[0]
+        inc = (229.5 * R('Incinerate') * 1.25 + 0.714 * sp_f) * (R('Incinerate') > 0) * (fi + destr) * spell_mult(t, hit, c, ruin)[0]
+        # filler: Incinerate, or Shadow Bolt with Shadow and Flame's +20% Shadow after each Conflagrate - whichever is higher
+        sb_sf = (277.5 * R('Shadow Bolt') + 0.857 * sp_s) * (sh + destr + (0.20 if T('Shadow and Flame') else 0) + isb) * spell_mult(t, hit, c, ruin)[0]
+        best = None
+        for fname, fdmg, fct in (('Incinerate', inc, 2.5), ('Shadow Bolt', sb_sf, sb_ct)):
+            ent = [mk('Immolate', 'dot', imm, im_ct, dur=15), bane, mk('Conflagrate', 'cd', conf, 1.5, cd=10),
+                   mk('Shadowburn', 'cd', sburn, 1.5, cd=15), mk(fname, 'fill', fdmg, fct)] + heals
+            v, share = rot_mana(key, s, ent, haste, cost_mult(key, T))
+            if best is None or v > best[0]: best = (v, share)
+        return best[0] + pet, dict(best[1], **{'Demon pet (' + pet_name + ')': pet})
+    # AoE: Hellfire channel (to all 4) vs Rain of Fire; destruction adds Bane of Havoc
+    fi_a = fi - (0.20 if destro and T('Shadow and Flame') else 0)
+    hell = (213 * R('Hellfire') * 15 + 0.0714 * 15 * sp_f) * 4 * (fi_a + destr) * spell_mult(t, hit, c, ruin)[0]
+    rof = (223 * R('Rain of Fire', 'cost') * 4 + 0.333 * sp_f) * 4 * (fi_a + destr) * spell_mult(t, hit, c, ruin)[0]
+    aoe = [mk('Hellfire', 'fill', hell, 15.0, heal=-213 * R('Hellfire') * 15), mk('Rain of Fire', 'fill', rof, 8.0)]   # Hellfire burns the caster for 213/s
+    v, share = rot_mana(key, s, [mk('Corruption', 'dot', corr, corr_ct, dur=18)] + aoe + heals, haste, cost_mult(key, T))
+    if T('Bane of Havoc'):
+        share['Bane of Havoc'] = v * 0.15 * 3 / 4
+        v *= 1 + 0.15 * 3 / 4
+    return v + pet, dict(share, **{'Demon pet (' + pet_name + ')': pet})
+
+
+def shaman(key, tname, tps=False):
+    t = TGT[tname]; n = t['n']
+    s = char(key); tal = s['tal']; T = tal.get; g = s['g']
+    if T('Ancestral Knowledge'): s['intellect'] *= 1 + 0.02 * T('Ancestral Knowledge')
+    s['mp5'] += 25 * R('Mana Spring Totem', 'cost', 'shaman') * (1 + 0.05 * T('Restorative Totems', 0))    # Mana Spring Totem (10 mana / 2 s)
+    haste = 1 + s['haste'] / 100
+    hit = s['hit'] + T('Tidal Focus', 0)
+    sp = spell_power(s, 'nature') + 0.15 * T('Mental Quickness', 0) * s['intellect']
+    sp_f = spell_power(s, 'fire') + 0.15 * T('Mental Quickness', 0) * s['intellect']
+    c = spell_crit(s, T('Thundering Strikes', 0))
+    cm = 1.5 + 0.5 * 0.2 * T('Elemental Fury', 0)
+    conc = 0.01 * T('Concussion', 0)
+    cof = 0.05 * T('Call of Flame', 0)
+    lo = 0.5 * 0.1 * T('Lightning Overload', 0)
+    lb_ct = 2.5 - 0.5 * T('Elemental Alacrity', 0) / 3
+    lb_c = c + 0.05 * T('Call of Thunder', 0)
+    lb = (363.5 * R('Lightning Bolt') + 0.714 * sp) * (1 + conc) * (1 + lo) * spell_mult(t, hit, lb_c, cm)[0]
+    lb_dr = ('shaman', 'Lightning Bolt', 363.5, 0.714 * sp, (1 + conc) * (1 + lo) * spell_mult(t, hit, lb_c, cm)[0], LV)
+    cl1 = (526.5 * R('Chain Lightning') + 0.714 * sp) * (1 + conc) * (1 + lo) * spell_mult(t, hit, lb_c, cm)[0]
+    shock_cd = 6 - 0.2 * T('Reverberation', 0)
+    es = (548 * R('Earth Shock') + 0.386 * sp) * (1 + conc) * spell_mult(t, hit, c, cm)[0]
+    fs_dur = 12 + 3 * T('Call of Flame', 0)
+    fs = (319 * R('Flame Shock') + 0.214 * sp_f) * (1 + cof) * spell_mult(t, hit, c, cm)[0] + (320 * R('Flame Shock') * fs_dur / 12 + 0.1 * sp_f) * (1 + cof) * spell_mult(t, hit, c, cm)[0]
+    searing = FIGHT / 2.2 * (47 * R('Searing Totem', 'cost') + 0.08 * sp_f) * (R('Searing Totem', 'avail') > 0) * (1 + cof) * spell_mult(t, hit, c, cm)[0] / FIGHT   # Searing Totem dps
+    nova_cd = 10 - 2 * T('Trial by Fire', 0)
+    nova = (245.5 * R('Fire Nova') + 0.214 * sp_f) * (1 + cof + 0.1 * T('Trial by Fire', 0)) * spell_mult(t, hit, c, cm)[0] * 4
+    mag_dur = 20 + 10 * T('Trial by Fire', 0)                                   # Trial by Fire: +20 s at 2/2
+    magma = (73 * R('Magma Totem', 'cost') + 0.033 * sp_f) * mag_dur / 2 * 4 * (1 + cof) * spell_mult(t, hit, c, cm)[0]   # a pulse every 2 s, 4 targets
+    nova1, magma1 = nova / 4 * K('Fire Nova'), magma / 4 * K('Magma Totem')          # on a single target
+    if key != 'enhancement-shaman':
+        if n == 1:
+            ent = [mk('Flame Shock', 'dot', fs, 1.5, dur=max(fs_dur, shock_cd)), mk('Earth Shock', 'cd', es, 1.5, cd=shock_cd * 2),
+                   mk('Fire Nova', 'cd', nova1, 1.5, cd=nova_cd), mk('Chain Lightning', 'cd', cl1, lb_ct, cd=6), mk('Lightning Bolt', 'fill', lb, lb_ct, dr=lb_dr)]
+            # fire totem: Searing Totem, or Magma Totem on the one target - whichever does more
+            v, share = rot_mana(key, s, ent, haste, cost_mult(key, T), extra_mps=170 / 55)
+            v, share = v + searing, dict(share, **{"Searing Totem": searing})
+            v2, share2 = rot_mana(key, s, ent + [mk('Magma Totem', 'dot', magma1, 1.5, dur=mag_dur)], haste, cost_mult(key, T))
+            return (v, share) if v >= v2 else (v2, share2)
+        cl = cl1 * (1 + 0.7 + 0.49)
+        ent = [mk('Magma Totem', 'dot', magma, 1.5, dur=mag_dur), mk('Fire Nova', 'cd', nova, 1.5, cd=nova_cd), mk('Chain Lightning', 'cd', cl, lb_ct, cd=6),
+               mk('Lightning Bolt', 'fill', lb, lb_ct, dr=lb_dr)]
+        v, share = rot_mana(key, s, ent, haste, cost_mult(key, T))
+        return v, share
+    # ---- Enhancement ----
+    # Totems (one per element; buff totems last 5 min): Strength of Earth (earth), Mana Spring (water, above).
+    # Fire: Searing Totem / Magma Totem (damage) or Flametongue Totem; Air: Grace of Air or Windfury Totem.
+    # Windfury and Flametongue Totems exclude each other; since the Nov 16 hotfix Windfury Totem also works with
+    # Windfury Weapon (its extra attacks respect armor and have an internal cooldown - assumed 3 s).
+    # The best legal combination is chosen for each fight.
+    s['strength'] += 53 * R('Strength of Earth Totem', 'cost') * (R('Strength of Earth Totem', 'avail') > 0)   # Strength of Earth Totem
+    base_agi = s['agility']
+    best = None
+    TOTEM = {'searing': 'Searing Totem', 'flametongue': 'Flametongue Totem', 'magma': 'Magma Totem', 'goa': 'Grace of Air Totem', 'wft': 'Windfury Totem'}
+    has_t = lambda k: k == 'none' or R(TOTEM[k], 'avail') > 0
+    combos = [(f_, a_) for f_, a_ in (('searing', 'goa'), ('searing', 'wft'), ('flametongue', 'goa'), ('magma', 'goa'), ('magma', 'wft'),
+                                      ('searing', 'none'), ('flametongue', 'none'), ('magma', 'none'), ('none', 'none'))
+              if has_t(f_) and has_t(a_)]                                        # every fire totem is tried, on one target too
+    wf_on = R('Windfury Weapon', 'avail') > 0
+    for fire, air, use_nova in [(f_, a_, u_) for f_, a_ in combos for u_ in (False, True)]:     # Fire Nova used or not
+        s['agility'] = base_agi + (89 * R('Grace of Air Totem', 'cost') if air == 'goa' else 0)
+        ap = 3 * LV - 20 + 2 * s['strength'] + s['attack_power'] + 0.333 * T('Mental Dexterity', 0) * s['intellect']
+        if tps or not wf_on: ap += 686 * R('Rockbiter Weapon') * (1 + 0.2 * T('Elemental Weapons', 0) / 3)   # Rockbiter Weapon instead of Windfury Weapon
+        w = g['mh']; spd = w['speed']
+        mcrit = melee_crit(s, T('Thundering Strikes', 0))
+        M = Melee(t, s['hit'], s['expertise'], mcrit)
+        arm = armor_mult(t)
+        wm, csh = M.white()
+        hz = haste * (1 + 0.3 * up(25, 180) * T('Rage of the Farseer', 0))
+        if T('Flurry'): hz *= 1 + 0.06 * T('Flurry') * (1 - (1 - csh) ** 3)
+        swing = w['dps'] * spd + ap / 14 * spd
+        swings = hz / spd
+        br = {'Melee swings': swings * swing * wm * arm}
+        wf_ap = 433 * R('Windfury Weapon', 'cost') * (1 + 0.133 * T('Elemental Weapons', 0))
+        wf_rate = 0.0 if (tps or not wf_on) else swings * M.land_w * 0.2
+        br['Windfury Weapon'] = wf_rate * 2 * (w['dps'] * spd + (ap + wf_ap) / 14 * spd) * wm * arm
+        wn = w['dps'] * spd + ap / 14 * 3.3
+        if T('Stormstrike'): br['Stormstrike'] = wn * arm * M.yellow() / 8
+        mh_hits = (swings + (1 / 8 if T('Stormstrike') else 0)) * M.land_w
+        if air == 'wft':                                                     # 20% per main-hand hit, 1 extra attack with +246 AP
+            r_ = min(mh_hits * 0.2, 1 / 3)
+            br['Windfury Totem'] = r_ * (w['dps'] * spd + (ap + 246 * R('Windfury Totem', 'cost')) / 14 * spd) * wm * arm
+        if fire == 'flametongue':                                            # Fire damage on every main-hand hit (slow weapon: max)
+            all_hits = mh_hits + wf_rate * 2 * M.land_w
+            br['Flametongue Totem'] = all_hits * (1363 / 25 * R('Flametongue Totem', 'cost') + 0.1 * sp_f) * spell_mult(t, hit, c, cm)[0]
+        ss_bonus = 0.2 if T('Stormstrike') else 0
+        br['Earth Shock'] = (548 * R('Earth Shock') + 0.386 * sp) * K('Earth Shock') * (1 + conc + ss_bonus) * spell_mult(t, hit, c, cm)[0] / shock_cd
+        hits = swings * M.land_w + wf_rate * 2 * M.land_w
+        if T('Maelstrom Weapon'):
+            stacks = hits * spd * 10 / 60 * T('Maelstrom Weapon') / 5
+            br['Lightning Bolt (Maelstrom)'] = stacks / 5 * lb
+        fire_dps = {'searing': searing, 'magma': (magma if n > 1 else magma1) / mag_dur, 'flametongue': 0, 'none': 0}[fire]
+        fire_mps = {'searing': 170 / 55, 'magma': 650 / mag_dur, 'flametongue': 275 / 300, 'none': 0}[fire] * (R(TOTEM[fire], 'cost') if fire != 'none' else 0)
+        if fire_dps: br[fire.capitalize() + ' Totem'] = fire_dps
+        mana_part = br['Earth Shock'] + br.get('Stormstrike', 0) + fire_dps
+        mps = 450 * R('Earth Shock', 'cost') * (1 - 0.45 * T('Shamanistic Focus', 0)) / shock_cd + (0.08 * 1240 * lin() / 8 if T('Stormstrike') else 0) + fire_mps
+        nova_t = (nova if n > 1 else nova1) * use_nova                       # Fire Nova: part of the single-target rotation too
+        mana_part += nova_t / nova_cd * K('Fire Nova'); mps += 375 * R('Fire Nova', 'cost') / nova_cd * K('Fire Nova') * use_nova
+        limited, note = mana_limit(key, s, mana_part, mps, haste)
+        tot = sum(br.values()) - br['Earth Shock'] - br.get('Stormstrike', 0) - fire_dps + limited + (0 if n == 1 else 0)
+        # breakdown: the mana-limited spells at the rate mana allows (the total already uses that rate)
+        f_ = limited / mana_part if mana_part > 0 else 0.0
+        bd = {k_: v_ for k_, v_ in br.items()}
+        for k_ in ('Earth Shock', 'Stormstrike', fire.capitalize() + ' Totem'):
+            if k_ in bd: bd[k_] = bd[k_] * f_
+        if K('Fire Nova') and use_nova: bd['Fire Nova'] = nova_t / nova_cd * f_
+        if n > 1: tot -= 0                                                   # Fire Nova is inside mana_part
+        if tps:
+            # Threat: Rockbiter Weapon with Spirit Weapons multiplies all threat by 1.3 and adds 72 threat per second of
+            # weapon speed on every landed main-hand hit (wowsims Forever data); Earth Shock 2 x damage (Classic);
+            # Searing, Magma and Fire Nova Totem damage is the totem's threat, not the shaman's.
+            Sw = 1.3 if T('Spirit Weapons') else 1.0
+            frac = limited / mana_part if mana_part > 0 else 0
+            th = {k_: v_ for k_, v_ in br.items() if k_ in ('Melee swings', 'Windfury Totem', 'Flametongue Totem', 'Lightning Bolt (Maelstrom)')}
+            th['Earth Shock'] = 2 * br['Earth Shock'] * frac
+            if 'Stormstrike' in br: th['Stormstrike'] = br['Stormstrike'] * frac
+            th['Rockbiter Weapon'] = (mh_hits + (r_ * M.land_w if air == 'wft' else 0)) * 72 * R('Rockbiter Weapon') * spd
+            th = {k_: v_ * Sw for k_, v_ in th.items()}
+            th['totems'] = f'{fire} + {air}'
+            tt = sum(v_ for v_ in th.values() if not isinstance(v_, str))
+            if best is None or tt > best[0]:
+                best = (tt, th); TANK_DMG[tname] = (tot, dict(bd, totems=f'{fire} + {air}'))
+            continue
+        bd['totems'] = f'{fire} + {air}'; bd['mana'] = note
+        if best is None or tot > best[0]: best = (tot, bd)
+    tot, br = best
+    return tot, br
+
+
+def druid(key, tname, tps=False):
+    t = TGT[tname]; n = t['n']
+    s = char(key)
+    for k_ in ('strength', 'agility', 'intellect', 'spirit'): s[k_] += 12 * R('Mark of the Wild', cls='druid')   # Mark of the Wild (self)
+    tal = s['tal']; T = tal.get; g = s['g']
+    if T('Heart of the Wild'): s['intellect'] *= 1 + 0.02 * T('Heart of the Wild')
+    haste = 1 + s['haste'] / 100
+    nat = 0.02 * T('Naturalist', 0)
+    genesis = 0.02 * T('Genesis', 0)
+    if key in ('balance-druid', 'restoration-druid') or (key == 'feral-dps-druid' and LV < 20) or (key == 'feral-tank-druid' and LV < 10):
+        hit = s['hit'] + 2 * T("Nature's Reach", 0)
+        sp_a, sp_n = spell_power(s, 'arcane'), spell_power(s, 'nature')
+        c = spell_crit(s, 2 * T("Nature's Majesty", 0) + (3 if T('Moonkin Form') else 0))
+        mf_ = 0.02 * T('Moonfury', 0)
+        cm = 1.5 + 0.5 * 0.2 * T('Vengeance', 0)
+        mult = 1 + nat + mf_
+        ng = 1 + (0.1 * c if T("Nature's Grace") else 0)
+        sf_ct = 3.5 - 0.1 * T('Improved Starfire', 0)
+        sf = (553.5 * R('Starfire') + 1.0 * sp_a) * mult * spell_mult(t, hit, c, cm)[0]
+        sf_dr = ('druid', 'Starfire', 553.5, 1.0 * sp_a, mult * spell_mult(t, hit, c, cm)[0], LV)
+        w_ct = 2.0 - 0.1 * T('Improved Wrath', 0)
+        wr = (97 * R('Wrath') + 0.571 * sp_n) * mult * spell_mult(t, hit, c, cm)[0]
+        wr_dr = ('druid', 'Wrath', 97, 0.571 * sp_n, mult * spell_mult(t, hit, c, cm)[0], LV)
+        mf_dur = 12 + 3 * T("Nature's Splendor", 0)
+        moon = (146.5 * R('Moonfire') + 0.15 * sp_a) * (mult + 0.05 * T('Improved Moonfire', 0)) * spell_mult(t, hit, c + 0.05 * T('Improved Moonfire', 0), cm)[0] \
+            + (240 * R('Moonfire') * mf_dur / 12 + 0.13 * mf_dur / 12 * sp_a) * (mult + genesis + 0.05 * T('Improved Moonfire', 0)) * spell_mult(t, hit, c + 0.05 * T('Improved Moonfire', 0), cm)[0]
+        is_dur = 12 + 2 * T("Nature's Splendor", 0)
+        ins = (186 * R('Insect Swarm', talent=True) * is_dur / 12 + 0.76 * sp_n) * (mult + genesis) * spell_mult(t, hit, c, cm)[0]
+        if n == 1:
+            ent = [mk('Moonfire', 'dot', moon, 1.5, dur=mf_dur)]
+            if T('Insect Swarm'): ent.append(mk('Insect Swarm', 'dot', ins, 1.5, dur=is_dur))
+            if T('Eclipse') == 3 and R('Starfire', 'avail'):
+                cyc = (wr + 2 * sf, w_ct + 2 * (sf_ct - 0.5))
+                ent.append(mk('Wrath + 2 Starfire (Eclipse)', 'fill', cyc[0], cyc[1]))
+            else:
+                best = mk('Starfire', 'fill', sf, sf_ct, dr=sf_dr) if sf / sf_ct > wr / w_ct else mk('Wrath', 'fill', wr, w_ct, dr=wr_dr)
+                ent.append(best)
+            v, share = rot_mana(key, s, ent, haste * ng, cost_mult(key, T))
+            return v, share
+        hur = (134 * R('Hurricane') * 10 + 0.0329 * 10 * sp_n) * 4 * mult * spell_mult(t, hit, c, cm)[0]
+        ent = [mk('Moonfire x4', 'dot', 4 * moon, 6.0, dur=mf_dur), mk('Hurricane', 'fill', hur, 10.0), mk('Wrath', 'fill', wr, w_ct, dr=wr_dr)]
+        if T('Insect Swarm'): ent.insert(1, mk('Insect Swarm x4', 'dot', 4 * ins, 6.0, dur=is_dur))    # spread on all four
+        v, share = rot_mana(key, s, ent, haste, cost_mult(key, T))
+        return v, share
+    # ---- feral ----
+    w = g['mh']
+    ps = 0.5 * LV * T('Predatory Strikes', 0)
+    crit = melee_crit(s, 3 * T('Sharpened Claws', 0) + (3 if T('Leader of the Pack') else 0) + 2 * T("Nature's Majesty", 0))
+    cm_ab = 2 + 0.1 * T('Natural Instinct', 0)
+    rt = 0.03 * T('Rend and Tear', 0)
+    sfury = 0.05 * T('Savage Fury', 0)
+    bear = key == 'feral-tank-druid'
+    M = Melee(t, s['hit'], s['expertise'], crit, front=bear)
+    arm = armor_mult(t)
+    wm, csh = M.white()
+    ym = M.yellow(cm_ab)
+    if not bear:
+        ap = 2 * s['strength'] + s['agility'] + 40 + 12 + s['feral_attack_power'] + s['attack_power'] + ps
+        nd = w['dps'] * 1.0 + ap / 14 * 1.0          # Forever: cat auto attack = weapon DPS at 1.0 s
+        br = {'Melee swings': haste / 1.0 * nd * wm * arm * (1 + nat)}
+        energy = 10.0
+        if T('Shifting Power'):   # +40 Energy, 8 s cooldown, costs 55% of base mana (Natural Shapeshifter cuts it)
+            mana = 1244 * lin() + 15 * s['intellect'] + s['mp5'] / 5 * FIGHT
+            cost = 0.55 * 1244 * lin() * (1 - 0.1 * T('Natural Shapeshifter', 0))
+            energy += 40 * min(FIGHT / 8, mana / cost) / FIGHT
+        land, c = M.land_y, M.crit
+        cmult = 1 + c * (cm_ab - 1)                                       # crit factor on a landed hit
+        att = lambda cost: cost * (land + 0.2 * (1 - land))              # energy per attempt: 80% back on a miss
+        bf = 0.5 * T('Blood Frenzy', 0)                                   # builder crits add a combo point
+        cp_b = land * (1 + c * bf)                                        # combo points per builder attempt
+        shred_cost = 60 - 6 * T('Shredding Attacks', 0)
+        claw_cost = 45 - T('Ferocity', 0)
+        rake_cost = 40 - T('Ferocity', 0)
+        extra = 40 if T('Predatory Discipline') else 0                    # Bite at ~75 Energy; PD keeps the excess
+        def variant(use_rip, use_rake, e):
+            rtx = rt if (use_rip or use_rake) else 0                       # Rend and Tear needs a bleed on the target
+            shred = (2.0 * nd + 80 * R('Shred')) * (R('Shred', 'avail') > 0) * arm * (1 + nat + sfury + rtx) * ym
+            claw = (1.4 * nd + 115 * R('Claw')) * arm * (1 + nat + sfury + rtx) * ym
+            bname, bdmg, bcost = ('Shred', shred, shred_cost) if shred / shred_cost > claw / claw_cost else ('Claw', claw, claw_cost)
+            # wowsims Forever coefficients: Rip 0.0114 AP per point per tick (6 ticks, points capped at 4), Rake 0.065 AP on the hit
+            # and on each of 3 ticks, Bite 0.037 AP per point plus 3.3 per extra Energy
+            rip_l = (1071 * R('Rip') + 0.274 * ap) * (R('Rip', 'avail') > 0) * (1 + nat + genesis + rtx) * cmult              # per landed Rip (bleed, no armor)
+            rake_l = ((76 * R('Rake') + 0.065 * ap) * arm * (1 + nat + sfury + rtx) * cmult \
+                + (126 * R('Rake') + 0.195 * ap) * (1 + nat + sfury + genesis + rtx) * cmult) * (R('Rake', 'avail') > 0)
+            fbite = (1007 * R('Ferocious Bite') + 0.185 * ap + 3.3 * R('Ferocious Bite') * extra) * (R('Ferocious Bite', 'avail') > 0) * arm * (1 + nat + rtx) * ym     # per Bite attempt
+            nb_land = 5 / cp_b                                             # builder attempts per 5 points
+            d, parts = 0.0, {}
+            # bleeds take Energy first, up to full uptime (partial uptime if Energy runs short); the rest goes to Bite
+            if use_rake:                                                   # one landed Rake per 9 s; its point saves builders
+                saved = (1 + c * bf) / cp_b
+                need = (att(rake_cost) / land - saved * att(bcost)) / 9
+                u = min(1.0, e / need) if need > 0 else 1.0
+                e -= u * need; d += u * (rake_l - saved * bdmg) / 9; parts['Rake'] = u * rake_l / 9
+            if use_rip:                                                    # one landed Rip per 12 s
+                need = (att(30) / land + nb_land * att(bcost)) / 12
+                u = min(1.0, e / need)
+                e -= u * need; d += u * (rip_l + nb_land * bdmg) / 12; parts['Rip'] = u * rip_l / 12
+            if e < 1e-9: e = 0.0
+            if fbite > 0:
+                k = e / (5 * land / cp_b * att(bcost) + att(35))           # Bite attempts per second (misses keep points)
+                d += k * (5 * land / cp_b * bdmg + fbite); parts['Ferocious Bite'] = k * fbite
+            else:                                                          # no Ferocious Bite yet: builders only
+                d += e / att(bcost) * bdmg
+            parts[bname] = d - sum(parts.values())
+            return d, parts, bname, bcost
+        # Omen of Clarity (wowsims Forever data: 2 procs/min at the paw's 1.0 s speed, 10 s cooldown); it rolls on
+        # auto attacks and on druid abilities, and each proc makes the next builder free
+        best = None
+        for use_rip in (0, 1):
+            for use_rake in (0, 1):
+                e = energy
+                for _ in range(3):
+                    r0 = variant(use_rip, use_rake, e)
+                    if r0 is None: break
+                    rolls = haste * M.land_w + land * e / 40
+                    occ = 1 / (10 + 1 / (rolls * 2 / 60))
+                    e = energy + occ * r0[3]
+                r0 = variant(use_rip, use_rake, e)
+                if r0 and (best is None or r0[0] > best[0][0]): best = (r0, use_rip, use_rake, occ)
+        (d, parts, bname, _), use_rip, use_rake, occ = best
+        for k_, v_ in parts.items(): br[k_] = v_
+        return sum(br.values()), br
+    ap = 2 * s['strength'] - 20 + 210 * lin() + s['feral_attack_power'] + s['attack_power'] + ps
+    nd = w['dps'] * 2.5 + ap / 14 * 2.5                  # Forever: bear swing = weapon DPS at 2.5 s
+    swings = haste / 2.5
+    land, c = M.land_y, M.crit
+    cmult = 1 + c * (cm_ab - 1)
+    att = lambda cost: cost * (land + 0.2 * (1 - land))  # 80% of the Rage back on a miss
+    white_hit = nd * wm * arm * (1 + nat)
+    # ---- Rage (wowsims Forever): a landed bear swing gives 4.5 x 2.5 = 11.25, a crit twice that; damage taken
+    # as for a warrior tank; Natural Reaction 5 per dodge; Blood Frenzy 5 per crit; Enrage 20 a minute ----
+    rage_sw = 4.5 * 2.5 * (M.land_w + csh)
+    rage = (2.5 * (INC1 if tname == 'boss' else 4 * 1000) * lin(1.5) * 0.45 / RAGE_C)
+    in_swings = (1 if tname == 'boss' else 4) / 2.0
+    dodge = (5 + s['agility'] / 20 + s.get('dodge', 0) + T('Natural Reaction', 0)) / 100
+    rage += in_swings * dodge * 5 * T('Natural Reaction', 0) / 5
+    rage += 20 / 60 * R('Enrage', 'avail')
+    bf_rage = 5 * T('Blood Frenzy', 0) / 2               # per crit
+    rage += swings * M.land_w * 0 + swings * csh * bf_rage
+    # ---- abilities (per use): damage, threat factor, Rage, uses per second at most, GCD ----
+    # Threat factors (wowsims Forever): Maul and Swipe 1.75 x damage, Lacerate 10/3 x, Primal Bite 3 x,
+    # Faerie Fire 120 flat (free in Bear Form, 6 s cooldown, 1 s GCD); Bear Form multiplies all threat by 2.15.
+    ferocity = T('Ferocity', 0)
+    maul = (nd + 128 * R('Maul')) * arm * (1 + nat + sfury + rt) * ym                  # replaces a swing
+    pbite = (nd + 77 * R('Primal Bite', talent=True)) * arm * (1 + nat + rt) * ym * bool(T('Primal Bite'))
+    lac_on = bool(T('Lacerate'))
+    lac_hit = 0.5 * nd * arm * lac_on * (1 + nat + rt) * land * cmult             # 10% weapon damage per stack, 5 stacks
+    lac_bleed = 75 * R('Lacerate', talent=True) * 5 * lac_on * (1 + nat + genesis + rt) * land * cmult          # 15 s of a 5-stack bleed, no armor
+    swipe = (83 * R('Swipe') + 0.03 * ap) * (R('Swipe', 'avail') > 0) * min(n, 3) * arm * (1 + nat + sfury + 0.1 * T('Feral Instinct', 0) + rt) * ym
+    items = [
+        dict(name='Primal Bite', dmg=pbite, k=3.0, flat=0, cost=att(20 - ferocity), cap=1 / 6, gcd=1.5),
+        dict(name='Lacerate (keeping 5 stacks)', dmg=lac_hit + lac_bleed, k=10 / 3, flat=0, cost=att(15), cap=1 / 15, gcd=1.5),
+        dict(name='Lacerate (extra casts)', dmg=lac_hit, k=10 / 3, flat=0, cost=att(15), cap=1 / 1.5, gcd=1.5),
+        dict(name='Swipe', dmg=swipe, k=1.75, flat=0, cost=att(20 - ferocity), cap=1 / 1.5, gcd=1.5),
+        dict(name='Maul', dmg=maul - white_hit, k=1.75, flat=0.75 * white_hit, cost=att(15 - ferocity) + rage_sw, cap=swings, gcd=0.0),   # net threat 1.75 x Maul - 1 x the lost swing
+    ]
+    if tps:
+        items.append(dict(name='Faerie Fire', dmg=0.0, k=0, flat=2 * LV * land * (R('Faerie Fire', 'avail') > 0), cost=0.0, cap=1 / 6, gcd=1.0))
+    form = 2.15
+    for it in items:
+        it['val'] = (it['dmg'] * it['k'] + it['flat']) * form if tps else it['dmg']   # Maul: 1.75 x (maul - swing) + 0.75 x swing = 1.75 x maul - swing
+    rage += swings * rage_sw
+    r = lp_alloc(items, rage)
+    if tps:
+        dm = {'Melee swings': swings * white_hit}
+        for it in items:
+            if r[it['name']] > 1e-9 and it['dmg'] > 0: dm[it['name']] = r[it['name']] * it['dmg']
+        TANK_DMG[tname] = (sum(dm.values()), dm)
+    out = {'Melee swings': (swings * white_hit) * (form if tps else 1)}
+    for it in items:
+        if r[it['name']] > 1e-9: out[it['name']] = r[it['name']] * it['val']
+    if tps:
+        out['Rage gained (Enrage, Natural Reaction)'] = 5 * (20 / 60 * K('Enrage') + in_swings * dodge * 5 * T('Natural Reaction', 0) / 5) * form \
+            + 5 * swings * csh * bf_rage
+    return sum(out.values()), out
+
+
+# =====================================================================
+# PALADINS: the detailed models from the Ret and tank builds, fed with the gear finder's gear
+# =====================================================================
+def paladin(key, tname):
+    import ret60, tank60
+    ret60.POOL_SCALE = tank60.POOL_SCALE = pool_scale()
+    ret60.DOT_CRIT = tank60.DOT_CRIT = True
+    CLS[0] = 'paladin'
+    ret60.MODE = tank60.MODE = MODE
+    ret60.apply_level(LV, R, lin); tank60.apply_level(LV, R, lin)
+    g = G[key]; tal = B[key][1]
+    stats = dict(g['stats'])
+    stats.pop('weapon_dps', None)
+    tseal = 'fury' if K('Seal of Fury') else 'righteousness'            # Seal of Fury from level 10
+    jc_ok = K('Seal of the Crusader')                                      # Judgement of the Crusader from level 6
+    if key == 'protection-paladin':
+        te = tank60.talents_effects(tal)
+        w = dict(speed=g['mh']['speed'], dps=g['mh']['dps'])
+        if MODE != 'chart':
+            # calculator: the tank's damage is that of its threat rotation (the seal and Crusader choice with the most threat)
+            best_ = None
+            for seal in [tseal]:                            # tanks use Seal of Fury once learned (its Judgement taunts)
+                for jc in ((False, True) if jc_ok else (False,)):
+                    if tname == 'boss': a = tank60.tank(stats, w, te, seal, fight=FIGHT, jotc=jc, detail=True)
+                    else: a = tank60.tank(stats, w, te, seal, fight=FIGHT, scenario='elite', n=(4 if tname == 'aoe' else 1), jotc=jc, detail=True)
+                    if best_ is None or a['tps'] > best_['tps']: best_ = a
+            return best_['dps'], dict(best_['breakdown'])
+        if tname == 'boss':
+            a = tank60.tank(stats, w, te, tseal, fight=FIGHT, jotc=jc_ok, detail=True)   # Seal of the Crusader, Judgement, then Seal of Fury
+            return a['dps'], dict(a['breakdown'])
+        a = tank60.tank(stats, w, te, tseal, fight=FIGHT, scenario='elite', n=4, detail=True)        # Consecration as mana allows
+        return a['dps'], dict(a['breakdown'])                 # includes Consecration on all four
+    te = ret60.talents_effects(tal)
+    stats['weapon_dps'] = g['mh']['dps']
+    target = 'boss' if tname == 'boss' else 'elite'
+    best, bd = 0, {}
+    seals = ['command', 'righteousness'] if te['soc'] else ['righteousness']
+    for seal in seals:
+        for twist in (False, True):
+            rot = dict(seal=seal, twist=twist, jotc=jc_ok, consecration=K('Consecration'), n=1 if tname == 'boss' else 4)
+            r_ = ret60.dps(stats, g['mh']['speed'], te, rot, fight=FIGHT, target=target, detail=True)
+            if r_[0] > best: best, bd = r_[0], dict(r_[1])
+    if key == 'holy-paladin':
+        s = ret60.char_stats(dict(stats), te)
+        T_ = ret60.TARGETS[target]
+        hit = 1 - max(0.01, (T_['spell_miss'] - s['hit'] - te['spell_hit']) / 100)
+        cg = 0.05 * tal.get('Consecrated Ground', 0)
+        shock = (348 * R('Holy Shock', talent=True) + 0.428 * (s['sp'] + ret60.JOTC_BONUS)) * bool(tal.get('Holy Shock')) * hit * (1 + 0.5 * s['scrit']) * (1 + cg) / 10
+        if shock: bd['Holy Shock'] = shock
+        if cg: bd['Consecrated Ground'] = best * cg * 0.3
+        best += shock + (best * cg * 0.3)
+    return best, bd
+
+
+FN = {'Warrior': warrior, 'Rogue': rogue, 'Hunter': hunter, 'Mage': mage, 'Priest': priest, 'Warlock': warlock,
+      'Shaman': shaman, 'Druid': druid, 'Paladin': paladin}
+
+
+def run():
+    out = {}
+    for key, (cls, tal) in B.items():
+        f = FN[cls.capitalize()]
+        st, b1 = f(key, 'boss')
+        ae, b2 = f(key, 'aoe')
+        if FN[cls.capitalize()] is not paladin:                     # in a pack you can always just single-target one mob
+            e1, b3 = f(key, 'elite1')
+            if e1 > ae: ae, b2 = e1, dict(b3, note='single-target rotation on one elite beats the AoE rotation')
+        r1 = lambda d: {k: (round(v, 1) if isinstance(v, (int, float)) else v) for k, v in d.items()}
+        out[key] = dict(st=round(st, 1), aoe=round(ae, 1), st_detail=r1(b1), aoe_detail=r1(b2))
+    return out
+
+
+def paladin_tps(tname):
+    """Prot Paladin threat: the tank model's threat, with the seal (and Judgement of the Crusader) that gives the most."""
+    import tank60
+    tank60.POOL_SCALE = pool_scale()
+    tank60.DOT_CRIT = True
+    CLS[0] = 'paladin'
+    tank60.MODE = MODE
+    tank60.apply_level(LV, R, lin)
+    key = 'protection-paladin'; g = G[key]; tal = B[key][1]
+    stats = dict(g['stats']); stats.pop('weapon_dps', None)
+    te = tank60.talents_effects(tal)
+    w = dict(speed=g['mh']['speed'], dps=g['mh']['dps'])
+    best = None
+    seals = [x for x in tank60.SEALS if K('Seal of ' + x.capitalize(), 'paladin')]
+    if MODE != 'chart':                                     # calculator: tanks use Seal of Fury once learned (its Judgement taunts)
+        seals = ['fury'] if 'fury' in seals else seals
+    for seal in seals:
+        for jotc in ((False, True) if K('Seal of the Crusader', 'paladin') else (False,)):
+            if tname == 'boss': a = tank60.tank(stats, w, te, seal, fight=FIGHT, jotc=jotc, detail=True)
+            else: a = tank60.tank(stats, w, te, seal, fight=FIGHT, scenario='elite', n=(4 if tname == 'aoe' else 1), jotc=jotc, detail=True)
+            if best is None or a['tps'] > best[0]:
+                best = (a['tps'], dict(a['threat'], seal=seal + (' + Judgement of the Crusader' if jotc else '')))
+                TANK_DMG[tname] = (a['dps'], dict(a['breakdown']))
+    return best
+
+
+TANKS = {'protection-warrior': lambda t: warrior('protection-warrior', t, tps=True),
+         'protection-paladin': paladin_tps,
+         'feral-tank-druid': lambda t: druid('feral-tank-druid', t, tps=True),
+         'enhancement-shaman': lambda t: shaman('enhancement-shaman', t, tps=True)}
+
+
+def run_tps():
+    out = {}
+    for key, f in TANKS.items():
+        st, b1 = f('boss')
+        ae, b2 = f('aoe')
+        e1, b3 = f('elite1')
+        if e1 > ae: ae, b2 = e1, dict(b3, note='single-target rotation on one elite beats the AoE rotation')
+        r1 = lambda d: {k: (round(v, 1) if isinstance(v, (int, float)) else v) for k, v in d.items()}
+        out[key] = dict(st=round(st, 1), aoe=round(ae, 1), st_detail=r1(b1), aoe_detail=r1(b2))
+    return out
+
+
+if __name__ == '__main__':
+    out = run()
+    json.dump(out, open('/home/claude/allspec/results.json', 'w'), indent=1)
+    tp = run_tps()
+    json.dump(tp, open('/home/claude/allspec/tps.json', 'w'), indent=1)
+    for k, v in sorted(tp.items(), key=lambda kv: -kv[1]['st']):
+        print(f"TPS {k:22s} ST {v['st']:7.1f}   AoE {v['aoe']:7.1f}")
+    for k, v in sorted(out.items(), key=lambda kv: -kv[1]['st']):
+        print(f"{k:22s} ST {v['st']:7.1f}   AoE {v['aoe']:7.1f}   {v['st_detail']}")
+
+
+# ---------------- fight length by scenario ----------------
+def _fight_for(tname):
+    return AOE_FIGHT if tname in ('aoe', 'elite1') else ST_FIGHT
+
+
+def _with_fight(fn, pos):
+    """Sets the fight length for the scenario; 'aoe_sus' / 'elite1_sus' are the AoE scenarios with sustained mana."""
+    def run_(*a, **k):
+        global FIGHT, SUSTAIN
+        tname = k.get('tname', a[pos] if len(a) > pos else None)
+        sus = isinstance(tname, str) and tname.endswith('_sus')
+        if sus:
+            tname = tname[:-4]
+            if 'tname' in k: k['tname'] = tname
+            else: a = a[:pos] + (tname,) + a[pos + 1:]
+        old, FIGHT = FIGHT, _fight_for(tname)
+        old_s, SUSTAIN = SUSTAIN, (sus or SUSTAIN)
+        try: return fn(*a, **k)
+        finally: FIGHT, SUSTAIN = old, old_s
+    run_.__name__ = fn.__name__
+    return run_
+
+
+for _n in ('warrior', 'rogue', 'hunter', 'mage', 'priest', 'warlock', 'shaman', 'druid', 'paladin'):
+    globals()[_n] = _with_fight(globals()[_n], 1)
+paladin_tps = _with_fight(paladin_tps, 0)
+TANKS['protection-paladin'] = paladin_tps
+FN = {'Warrior': warrior, 'Rogue': rogue, 'Hunter': hunter, 'Mage': mage, 'Priest': priest, 'Warlock': warlock,
+      'Shaman': shaman, 'Druid': druid, 'Paladin': paladin}

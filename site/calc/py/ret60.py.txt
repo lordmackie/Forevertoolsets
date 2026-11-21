@@ -1,0 +1,300 @@
+"""
+Level-60 Retribution Paladin build simulator (WoW Forever).
+
+Spell and talent values: Wowhead's live WoW Forever data (saved in the Forever Tool Set project).
+Everything Wowhead doesn't state uses Classic formulas (project rule).
+
+Target: a level-63 raid boss, 180-second fight, attacking from behind, self-buffed only.
+Classic level-63 hit table: 9% melee miss, 6.5% dodge, 40% of white swings glance for 35% less,
+-1.8% crit; spells miss 17% before hit.
+"""
+DOT_CRIT = False      # Forever: periodic damage can crit; off by default so the Ret/tank doc numbers stay as published
+import json, random, math, copy, re, sys
+
+# ---------------- base character (Human, level 60, Classic base values) ----------------
+BASE = dict(strength=105, agility=65, stamina=100, intellect=70, spirit=82)
+BASE_HP, BASE_MANA = 1381, 1512
+BASE_MELEE_CRIT, AGI_PER_CRIT = 0.65, 20
+BASE_SPELL_CRIT, INT_PER_SCRIT = 3.3, 54
+
+# ---------------- live spell values (max rank, Wowhead WoW Forever) ----------------
+HOLY_STRIKE = dict(pct=0.50, flat=109, cd=10, mana=20, coef=0.429)          # 97-121 Holy, 10 s
+JOC = dict(dmg=202.5, coef=0.429)                                            # Judgement of Command 194-211
+SOC = dict(pct=0.70, ppm=7.0, coef=0.20, mana=210)                           # Seal of Command
+SOR = dict(per_swing=(2068 / 87 + 2068 / 25) / 2, coef=(0.0765 + 0.12) / 2, mana=200)
+JOR = dict(dmg=195, coef=0.5)                                                # Judgement of Righteousness 187-203
+JOTC_BONUS = 161 * 1.15                                                      # Improved SotC is baseline in Forever (+15%)
+EXORCISM = dict(dmg=518,   # trainable rank 6 (spell 10314): 491-545, Undead/Demon targets only
+                 coef=0.43, cd=15, mana=345)
+CONSEC = dict(dmg=96 + 216, coef=0.333, cd=8, mana=565)                       # Classic total coefficient (same as tank60.py)
+HOW = dict(dmg=513.5, coef=0.43, cd=6, mana=425)
+JUDGE_MANA = 0.06 * BASE_MANA
+BLESSING_OF_MIGHT_AP = 133
+BOSS_ARMOR = 3731                                                           # level-63 raid boss
+ARMOR_MULT = 1 - BOSS_ARMOR / (BOSS_ARMOR + 400 + 85 * 60)                   # physical damage taken by the boss (~0.596)
+# targets: level-63 boss from behind, or level-60 elites (AoE scenario, same as tank60.py)
+TARGETS = {'boss': dict(miss=9, dodge=6.5, glance=0.40, crit_sup=1.8, spell_miss=17, armor_mult=ARMOR_MULT),
+           'elite': dict(miss=5, dodge=5, glance=0.10, crit_sup=0, spell_miss=4, armor_mult=1 - 3400 / (3400 + 400 + 85 * 60))}
+TGT = TARGETS['boss']
+
+
+def talents_effects(t):
+    """t: dict of talent -> ranks taken."""
+    e = dict(crit=0, hit=0, spell_hit=0, dmg=1.0, str_mult=1.0, int_mult=1.0, seal_mult=1.0,
+             hs_mult=1.0, judge_cd=10, mana_instant=1.0, sanct=0, cotl=0, exo_cd=EXORCISM['cd'],
+             holy_cost=1.0, vengeance=0, unsealed=False, soc=False, sacred_arbiter=False)
+    e['crit'] += 2 * t.get('Conviction', 0)
+    e['hit'] += t.get('Precision', 0)
+    e['spell_hit'] += 4 * t.get('Divine Precision', 0)
+    e['dmg'] *= 1 + 0.02 * t.get('Two-Handed Weapon Specialization', 0)
+    e['str_mult'] += 0.02 * t.get('Divine Strength', 0)
+    e['int_mult'] += 0.02 * t.get('Divine Intellect', 0)
+    e['seal_mult'] += 0.03 * t.get('Improved Seals', 0)
+    e['judge_cd'] -= t.get('Improved Judgement', 0)
+    e['mana_instant'] -= 0.02 * t.get('Benediction', 0)
+    e['reverence'] = 0.15 * t.get('Reverence', 0)
+    e['sanct'] = t.get('Sanctified Judgement', 0) / 3
+    e['cotl'] = 0.12 * t.get('Champion of the Light', 0)
+    e['exo_cd'] = EXORCISM['cd'] * (1 - 0.165 * t.get('Purifying Power', 0))
+    e['holy_cost'] = 1 - 0.2 * t.get('Holy Conduit', 0)
+    e['vengeance'] = 0.01 * t.get('Vengeance', 0)          # per stack, 5 stacks
+    e['unsealed'] = t.get('Unsealed Wrath', 0) > 0
+    e['soc'] = t.get('Seal of Command', 0) > 0
+    e['sacred_arbiter'] = t.get('Sacred Arbiter', 0) > 0
+    return e
+
+
+def char_stats(gear_stats, tal, blessing='might'):
+    s = {k: 0.0 for k in ('strength', 'agility', 'stamina', 'intellect', 'spirit', 'attack_power', 'crit', 'hit',
+                          'haste', 'expertise', 'spell_power', 'spell_damage', 'holy_damage', 'spell_healing', 'mp5',
+                          'armor', 'weapon_dps')}
+    for k, v in BASE.items(): s[k] += v
+    for k, v in gear_stats.items():
+        if k in s: s[k] += v
+    if blessing == 'kings':
+        for k in ('strength', 'agility', 'stamina', 'intellect', 'spirit'): s[k] *= 1.10
+    s['strength'] *= tal['str_mult']; s['intellect'] *= tal['int_mult']
+    s['ap'] = 3 * LEVEL - 20 + 2 * s['strength'] + s['attack_power'] + (BLESSING_OF_MIGHT_AP if blessing == 'might' else 0)
+    s['sp'] = s['spell_power'] + s['spell_damage'] + s['holy_damage'] + s['spell_healing'] / 3 + tal['cotl'] * s['intellect']
+    s['mcrit'] = (BASE_MELEE_CRIT + s['agility'] / AGI_PER_CRIT + s['crit'] + tal['crit']) / 100
+    s['scrit'] = (BASE_SPELL_CRIT + s['intellect'] / INT_PER_SCRIT + s['crit'] + tal['crit']) / 100
+    s['mana'] = BASE_MANA + 15 * s['intellect']
+    return s
+
+
+def tables(s, tal):
+    miss = max(0, TGT['miss'] - s['hit'] - tal['hit']) / 100
+    dodge = max(0, TGT['dodge'] - s['expertise']) / 100
+    glance = TGT['glance']
+    crit_w = max(0, min(s['mcrit'] - TGT['crit_sup'] / 100, 1 - miss - dodge - glance))
+    hit_w = 1 - miss - dodge - glance - crit_w
+    crit_y = max(0, min(s['mcrit'] - TGT['crit_sup'] / 100, 1 - miss - dodge))     # yellow / special attacks
+    hit_y = 1 - miss - dodge - crit_y
+    spell_hit = 1 - max(0.01, TGT['spell_miss'] / 100 - (s['hit'] + tal['hit']) / 100 - tal['spell_hit'] / 100)
+    return dict(miss=miss, dodge=dodge, glance=glance, crit_w=crit_w, hit_w=hit_w, crit_y=crit_y, hit_y=hit_y, spell_hit=spell_hit)
+
+
+def dps(gear_stats, speed, tal, rot, fight=180.0, blessing='might', detail=False, target='boss'):
+    global TGT
+    TGT = TARGETS[target]
+    try:
+        return _dps(gear_stats, speed, tal, rot, fight, blessing, detail)
+    finally:
+        TGT = TARGETS['boss']
+
+
+def _dps(gear_stats, speed, tal, rot, fight=180.0, blessing='might', detail=False):
+    """Expected-value DPS for a rotation `rot` (dict of switches). Returns dps (and breakdown)."""
+    s = char_stats(gear_stats, tal, blessing)
+    T = tables(s, tal)
+    haste = 1 + s['haste'] / 100
+    swing_t = speed / haste
+    swings = fight / swing_t
+    wdmg = s['weapon_dps'] * speed + s['ap'] / 14 * speed
+    sp = s['sp']
+    jotc = JOTC_BONUS if rot.get('jotc') else 0     # acts like +spell power on the target: scaled by each ability's coefficient
+    # Vengeance uptime: 30 s buff after a crit, 5 stacks; near-permanent once crits are frequent
+    crits_per_s = (swings * (T['crit_w']) + (fight / HOLY_STRIKE['cd']) * T['crit_y']) / fight
+    veng = tal['vengeance'] * 5 * (1 - math.exp(-crits_per_s * 30)) if tal['vengeance'] else 0
+    mult = tal['dmg'] * (1 + veng)
+    br = {}
+    # white damage
+    white = swings * wdmg * TGT['armor_mult'] * (T['hit_w'] + (0.65 if TGT['glance'] > 0.2 else 0.95) * T['glance'] + 2 * T['crit_w'])
+    br['Melee swings'] = white * mult
+    landed_y = T['hit_y'] + T['crit_y']
+    landed_w = T['hit_w'] + T['crit_w'] + T['glance']
+    # Seal of Command procs (Holy, scale with JotC)
+    seal = rot.get('seal', 'command')
+    twist = rot.get('twist') and tal['unsealed'] and tal['soc']
+    if (seal == 'command' or twist) and tal['soc']:
+        p = SOC['ppm'] * speed / 60
+        procs = swings * landed_w * p
+        per = (SOC['pct'] * wdmg + SOC['coef'] * (sp + jotc)) * tal['seal_mult']
+        br['Seal of Command'] = procs * per * (1 + T['crit_y'] / max(landed_y, 1e-9)) * mult
+    if seal == 'righteousness' or twist:
+        per = (SOR['per_swing'] * speed / 3.0 + SOR['coef'] * (sp + jotc)) * tal['seal_mult']
+        br['Seal of Righteousness'] = swings * landed_w * per * mult
+    # Holy Strike
+    hs_n = fight / HOLY_STRIKE['cd'] if HS_ON else 0.0
+    hs = (HOLY_STRIKE['pct'] * wdmg * TGT['armor_mult'] + HOLY_STRIKE['flat'] + HOLY_STRIKE['coef'] * (sp + jotc)) * (1.2 if tal['sacred_arbiter'] else 1)
+    br['Holy Strike'] = hs_n * hs * (T['hit_y'] + 2 * T['crit_y']) * mult
+    # Judgement (of the active damaging seal)
+    j_n = fight / tal['judge_cd'] if J_ON else 0.0
+    # Judgement of the Crusader is refreshed by melee strikes (Forever tooltip), so it is judged once
+    jd = (JOC['dmg'] + JOC['coef'] * (sp + jotc)) if seal == 'command' else (JOR['dmg'] + JOR['coef'] * (sp + jotc))
+    jd = jd * tal['seal_mult']
+    br['Judgement'] = j_n * jd * T['spell_hit'] * (1 + s['mcrit'] - TGT['crit_sup'] / 100) * mult
+    # optional spells
+    mana_spent = 0.0
+    seal_cost = (SOC['mana'] if seal == 'command' else SOR['mana']) * tal['mana_instant']
+    seal_casts = fight / 30
+    if twist:
+        seal_casts = fight / (3 * swing_t)            # switch seals every 3 swings
+    mana_spent += seal_casts * seal_cost
+    if rot.get('jotc'): mana_spent += 160 * tal['mana_instant']
+    mana_spent += j_n * JUDGE_MANA * tal['mana_instant'] - j_n * tal['sanct'] * 0.6 * seal_cost
+    mana_spent += hs_n * HOLY_STRIKE['mana'] * tal['mana_instant']
+    extra = []
+    if rot.get('exorcism') and rot.get('undead'):
+        n = fight / tal['exo_cd']; d = (EXORCISM['dmg'] + EXORCISM['coef'] * (sp + jotc)) * T['spell_hit'] * (1 + 0.5 * s['scrit']) * mult
+        extra.append(('Exorcism', n, d, EXORCISM['mana'] * tal['mana_instant'] * tal['holy_cost']))
+    if rot.get('consecration'):
+        n = fight / CONSEC['cd']; d = (CONSEC['dmg'] + CONSEC['coef'] * sp) * T['spell_hit'] * mult * min(rot.get('n', 1), 4) * ((1 + 0.5 * s['scrit']) if DOT_CRIT else 1)
+        extra.append(('Consecration', n, d, CONSEC['mana'] * tal['mana_instant'] * tal['holy_cost']))
+    if rot.get('how'):
+        n = fight * 0.2 / HOW['cd']; d = (HOW['dmg'] + HOW['coef'] * (sp + jotc)) * T['spell_hit'] * (1 + 0.5 * s['scrit']) * mult
+        extra.append(('Hammer of Wrath', n, d, HOW['mana'] * tal['mana_instant'] * tal['holy_cost']))
+    gcds = fight / 1.5 - hs_n - seal_casts - (1 if rot.get('jotc') else 0)
+    # mana available: pool + mp5 (always) + Spirit regen only when outside the five-second rule (rare for Ret)
+    avail = s['mana'] * POOL_SCALE + s['mp5'] / 5 * fight + min(1.0, rot.get('oo5sr', 0.15) + tal.get('reverence', 0)) * fight * (15 + s['spirit'] / 5) / 2
+    budget = avail - mana_spent
+    # spend leftover mana on extras in order of damage per mana
+    for name, n, d, cost in sorted(extra, key=lambda x: -x[2]):      # highest damage per cast first
+        use = max(0.0, min(n, budget / cost, gcds)) if cost > 0 else min(n, gcds)
+        br[name] = use * d
+        budget -= use * cost; gcds -= use
+    total = sum(br.values())
+    if detail:
+        return total / fight, {k: v / fight for k, v in br.items()}, s, T, dict(mana_left=budget, veng=veng, gcds_left=gcds, seal_casts=seal_casts)
+    return total / fight
+
+
+# ---------------- talents ----------------
+RET31 = {'Benediction': 5, 'Conviction': 3, 'Improved Judgement': 2, 'Sanctified Judgement': 3,
+         'Seal of Command': 1, 'Pursuit of Justice': 2, 'Sacred Arbiter': 1, 'Two-Handed Weapon Specialization': 3,
+         'Vengeance': 3, 'Repentance': 1, 'Eye for an Eye': 1, 'Champion of the Light': 5, 'Unsealed Wrath': 1}
+FINAL = dict(RET31, **{'Divine Strength': 5, 'Improved Seals': 5, 'Reverence': 2, 'Holy Conduit': 2, 'Purifying Power': 2, 'Divine Precision': 2, 'Divine Intellect': 2}) if 'RET31' in globals() else None
+OPTIONS = {
+    'A: Holy 17 (to Divine Precision) + Prot 3': dict(RET31, **{'Divine Strength': 5, 'Improved Seals': 5, 'Holy Conduit': 2,
+                                                       'Purifying Power': 2, 'Divine Favor': 1, 'Divine Precision': 2,
+                                                       'Divine Intellect': 3}),
+    'B: Holy 10 + Prot 10 (Precision)': dict(RET31, **{'Divine Strength': 5, 'Improved Seals': 5, 'Divine Intellect': 5,
+                                                       'Precision': 3, 'Sacred Duty': 2}),
+    'C: Holy 15 + Prot 5': dict(RET31, **{'Divine Strength': 5, 'Improved Seals': 5, 'Holy Conduit': 2, 'Purifying Power': 2,
+                                          'Divine Favor': 1, 'Divine Intellect': 5}),
+    'D: Holy 20 (to Consecrated Ground)': dict(RET31, **{'Divine Strength': 5, 'Improved Seals': 5, 'Holy Conduit': 2,
+                                                         'Purifying Power': 2, 'Divine Favor': 1, 'Divine Precision': 2,
+                                                         'Reverence': 2, 'Healing Light': 1}),
+}
+
+
+# ---------------- gear ----------------
+ARMOR_SLOTS = ['Head', 'Shoulder', 'Chest', 'Wrist', 'Hands', 'Waist', 'Legs', 'Feet']
+OTHER = {'Neck': 'Neck', 'Back': 'Back', 'Finger': 'Ring', 'Trinket': 'Trinket', 'Relic': 'Libram'}
+
+
+def load_items(path, faction=0):
+    D = json.load(open(path))
+    pool = {k: [] for k in ARMOR_SLOTS + ['Neck', 'Back', 'Ring', 'Trinket', 'Weapon', 'Libram']}
+    for it in D['items']:
+        name, slot, typ, ilvl, req, src, stxt, q, fac, mask, iid, st, prof, flags, skillreq = it[:15]
+        if req > 60 or (flags & 2) or (mask and not mask & 2) or skillreq: continue
+        if faction and fac and fac != faction: continue
+        rec = dict(name=name, slot=slot, type=typ, ilvl=ilvl, req=req, src=src, stats=st, text=stxt, id=iid, fac=fac)
+        if slot in ARMOR_SLOTS and typ == 'Plate':
+            pool[slot].append(rec)
+        elif slot in OTHER and (slot != 'Relic' or typ == 'Libram'):
+            pool[OTHER[slot]].append(rec)
+        elif slot == 'Two-Hand' and typ in ('Axe', 'Mace', 'Sword', 'Polearm'):
+            m = re.search(r'speed ([\d.]+)', stxt)
+            rec['speed'] = float(m.group(1)) if m else 3.5
+            pool['Weapon'].append(rec)
+    return pool
+
+
+SLOTS = ARMOR_SLOTS + ['Neck', 'Back', 'Ring', 'Ring2', 'Trinket', 'Trinket2', 'Weapon', 'Libram']
+
+
+def total_stats(sel):
+    out = {}
+    for it in sel.values():
+        if not it: continue
+        for k, v in it['stats'].items():
+            out[k] = out.get(k, 0) + v
+    return out
+
+
+def evaluate(sel, tal, rot, blessing='might'):
+    w = sel.get('Weapon')
+    speed = w['speed'] if w else 3.5
+    return dps(total_stats(sel), speed, tal, rot, blessing=blessing)
+
+
+def optimise(pool, tal, rot, blessing='might', rounds=6):
+    sel = {s: None for s in SLOTS}
+    for _ in range(rounds):
+        changed = False
+        for s in SLOTS:
+            cands = pool['Ring' if s.startswith('Ring') else 'Trinket' if s.startswith('Trinket') else s]
+            other = {'Ring': 'Ring2', 'Ring2': 'Ring', 'Trinket': 'Trinket2', 'Trinket2': 'Trinket'}.get(s)
+            best, bestv = sel[s], -1
+            for c in cands:
+                if other and sel.get(other) and sel[other]['name'] == c['name']: continue
+                trial = dict(sel); trial[s] = c
+                v = evaluate(trial, tal, rot, blessing)
+                if v > bestv + 1e-9: best, bestv = c, v
+            if best is not sel[s]: sel[s] = best; changed = True
+        if not changed: break
+    return sel, evaluate(sel, tal, rot, blessing)
+
+
+# ---------------- calculator: level scaling ----------------
+LEVEL = 60
+_ORIG = None
+POOL_SCALE = 1.0   # sustained AoE: the share of the mana bar one pull may use (set by the class model)
+HS_ON = J_ON = True     # Holy Strike (level 6) and Judgement (level 4) learned yet
+MODE = 'elite'     # set by model.py: 'elite' makes the single target an elite of your level
+
+
+def apply_level(level, R, lin):
+    """Rescale the level-60 constants to `level` (R: rank share of a paladin spell, lin: level scale)."""
+    global HS_ON, J_ON, _ORIG, LEVEL, BASE_HP, BASE_MANA, AGI_PER_CRIT, INT_PER_SCRIT, JOTC_BONUS, JUDGE_MANA, BLESSING_OF_MIGHT_AP, ARMOR_MULT, TGT
+    if _ORIG is None:
+        _ORIG = copy.deepcopy(dict(BASE=BASE, HOLY_STRIKE=HOLY_STRIKE, JOC=JOC, SOC=SOC, SOR=SOR, JOR=JOR, EXORCISM=EXORCISM,
+                                   CONSEC=CONSEC, HOW=HOW, BASE_HP=BASE_HP, BASE_MANA=BASE_MANA, AGI=AGI_PER_CRIT,
+                                   INT=INT_PER_SCRIT, JOTC=JOTC_BONUS, BOM=BLESSING_OF_MIGHT_AP, TARGETS=TARGETS))
+    O = _ORIG
+    LEVEL = level
+    for k_ in TARGETS: TARGETS[k_].clear(); TARGETS[k_].update(O['TARGETS'][k_])
+    p = lambda n, m='amt', talent=False: R(n, m, 'paladin', talent)
+    HS_ON, J_ON = p('Holy Strike', 'avail') > 0, p('Judgement', 'avail') > 0
+    for k, v in O['BASE'].items(): BASE[k] = 20 + (v - 20) * (level - 1) / 59
+    HOLY_STRIKE.update(flat=O['HOLY_STRIKE']['flat'] * p('Holy Strike'), mana=O['HOLY_STRIKE']['mana'] * p('Holy Strike', 'cost'))
+    JOC.update(dmg=O['JOC']['dmg'] * p('Seal of Command'))
+    SOC.update(mana=O['SOC']['mana'] * p('Seal of Command', 'cost'))
+    SOR.update(per_swing=O['SOR']['per_swing'] * p('Seal of Righteousness', 'cost'), mana=O['SOR']['mana'] * p('Seal of Righteousness', 'cost'))
+    JOR.update(dmg=O['JOR']['dmg'] * p('Seal of Righteousness', 'cost'))
+    EXORCISM.update(dmg=O['EXORCISM']['dmg'] * p('Exorcism'), mana=O['EXORCISM']['mana'] * p('Exorcism', 'cost'))
+    CONSEC.update(dmg=O['CONSEC']['dmg'] * p('Consecration') * (p('Consecration', 'avail') > 0), mana=O['CONSEC']['mana'] * p('Consecration', 'cost'))
+    HOW.update(dmg=O['HOW']['dmg'] * p('Hammer of Wrath'), mana=O['HOW']['mana'] * p('Hammer of Wrath', 'cost'))
+    BASE_HP, BASE_MANA = O['BASE_HP'] * lin(), O['BASE_MANA'] * lin()
+    AGI_PER_CRIT, INT_PER_SCRIT = O['AGI'] * max(0.2, level / 60), O['INT'] * max(0.2, level / 60)
+    JOTC_BONUS = O['JOTC'] * p('Seal of the Crusader') * (p('Seal of the Crusader', 'avail') > 0)
+    JUDGE_MANA = 0.06 * BASE_MANA
+    BLESSING_OF_MIGHT_AP = O['BOM'] * p('Blessing of Might')
+    boss = 3731 * (level + 3) / 63; elite = 3400 * level / 60
+    ARMOR_MULT = 1 - boss / (boss + 400 + 85 * level)
+    TARGETS['boss']['armor_mult'] = ARMOR_MULT
+    TARGETS['elite']['armor_mult'] = 1 - elite / (elite + 400 + 85 * level)
+    if MODE != 'chart': TARGETS['boss'].update(TARGETS['elite'])
+    TGT = TARGETS['boss']

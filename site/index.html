@@ -3,299 +3,106 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WoW Forever Leveling Gear Finder</title>
+<title>Toolset</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=Inter:wght@500;600&display=swap" rel="stylesheet">
 <style>
-  :root{
-    --bg:#0f1115; --panel:#171a21; --panel2:#1d212a; --line:#2a2f3a; --text:#e6e3da; --muted:#9a9789; --gold:#d8b45a; --gold2:#f0d48a;
-    --poor:#9d9d9d; --common:#e8e8e8; --uncommon:#1eff00; --rare:#2f8fff; --epic:#b65cff; --legendary:#ff8000;
-    --alli:#5aa0ff; --horde:#ff5a5a;
-  }
-  *{box-sizing:border-box}
-  html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 Inter,system-ui,sans-serif}
-  .wrap{max-width:1280px;margin:0 auto;padding:24px 20px 60px}
-  header h1{font-family:Cinzel,serif;font-weight:700;color:var(--gold2);font-size:26px;margin:0 0 4px;letter-spacing:.5px}
-  header p{margin:0;color:var(--muted)}
-  .controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:22px 0 14px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
-  .ctl label{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:6px;font-weight:600}
-  select,input[type=number]{width:100%;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:7px;padding:9px 10px;font:inherit}
-  select:focus,input:focus{outline:2px solid var(--gold);outline-offset:-1px}
-  .lvl{display:flex;gap:10px;align-items:center}
-  .lvl input[type=range]{flex:1;accent-color:var(--gold)}
-  .lvl input[type=number]{width:72px;text-align:center}
-  .opt{display:block;margin:0 0 10px;color:var(--muted);font-size:13px;cursor:pointer} .opt input{accent-color:var(--gold);margin-right:6px;vertical-align:-1px}
-  .summary{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin:4px 0 14px;color:var(--muted);font-size:13px}
-  .summary b{color:var(--text);font-weight:600}
-  .pill{display:inline-block;padding:2px 9px;border-radius:999px;border:1px solid var(--line);background:var(--panel2);font-size:12px;color:var(--text)}
-  table{width:100%;border-collapse:separate;border-spacing:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
-  th{background:var(--panel2);text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);padding:10px 12px;border-bottom:1px solid var(--line)}
-  td{vertical-align:top;padding:12px;border-bottom:1px solid var(--line)}
-  table{table-layout:fixed} th:first-child{width:110px}
-  td.slot{width:110px;font-family:Cinzel,serif;font-weight:600;color:var(--gold);white-space:nowrap;font-size:13px}
-  tr:last-child td{border-bottom:none}
-  .rank{display:inline-block;width:20px;height:20px;border-radius:50%;background:#2a2412;color:var(--gold2);font-size:11px;font-weight:600;text-align:center;line-height:20px;margin-right:6px;border:1px solid #5a4a20}
-  .name{font-weight:600;text-decoration:none} a.name:hover{text-decoration:underline}
-  .r-poor{color:var(--poor)} .r-common{color:var(--common)} .r-uncommon{color:var(--uncommon)} .r-rare{color:var(--rare)} .r-epic{color:var(--epic)} .r-legendary{color:var(--legendary)}
-  .meta{font-size:12px;color:var(--muted);margin:3px 0 0}
-  .stats{font-size:12px;color:#c9c5b8;margin-top:4px}
-  .how{margin-top:7px;font-size:12.5px;padding:7px 9px;border-left:3px solid var(--gold);background:#1a1a14;border-radius:0 6px 6px 0}
-  .how .src{font-weight:500}
-  .prof{margin-top:6px;font-size:12px;color:#d6d0bd}
-  .prof div{margin-top:2px}
-  .prof .k{color:var(--muted)}
-  .sk-o{color:#ff8040}.sk-y{color:#ffff00}.sk-g{color:#40c040}
-  .tag{font-size:10.5px;padding:1px 6px;border-radius:4px;margin-left:4px;font-weight:600;vertical-align:1px}
-  .tag.A{background:#14243d;color:var(--alli)} .tag.H{background:#3d1414;color:var(--horde)}
-  .empty{color:var(--muted);font-style:italic}
-  .note{font-size:12px;color:var(--muted);margin-top:6px}
-  details{margin-top:18px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 16px}
-  summary{cursor:pointer;font-weight:600;color:var(--gold2)}
-  details p,details li{color:#cfcabb;font-size:13px}
-  .weights{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-  footer{margin-top:18px;font-size:12px;color:var(--muted)}
-  footer a,details a{color:var(--gold)}
-  @media (max-width:860px){
-    .controls{grid-template-columns:1fr 1fr}
-    table,thead,tbody,tr,td,th{display:block;width:100%!important}
-    thead{display:none}
-    tr{border-bottom:1px solid var(--line)}
-    td{border-bottom:none;padding:8px 12px}
-    td.slot{padding-top:14px;font-size:15px}
-  }
+/* VOICE: the three tools' own plain, exact in-game voice
+   IDEA: a character sheet's tabs: one strip on top, the tool fills the rest
+   PICTURE: the open tool itself, edge to edge under the strip
+   COLOUR and TYPE: the tools' dark slate and gold; Cinzel for the name, Inter for the tabs
+   LAYOUT: fixed tab strip, each tool in its own scrolling pane, kept alive between switches */
+:root{color-scheme:dark;--bg:#0f1115;--panel:#171a21;--line:#2a2f3a;--ink:#e6e3da;--muted:#9a9789;--gold:#d8b45a;--gold2:#f0d48a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.4 Inter,system-ui,sans-serif;overflow:hidden}
+.app{display:flex;flex-direction:column;height:100vh;height:100dvh}
+header{flex:none;display:flex;align-items:stretch;gap:28px;background:var(--panel);border-bottom:1px solid var(--line);
+  padding:0 max(16px,calc((100% - 1280px) / 2 + 20px))}
+.brand{display:flex;align-items:center;font:700 21px/1 Cinzel,serif;color:var(--gold2);letter-spacing:.5px;margin:0;white-space:nowrap}
+nav{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}
+nav::-webkit-scrollbar{display:none}
+nav button{appearance:none;background:none;border:0;border-bottom:3px solid transparent;color:var(--muted);font:600 15px/1 Inter,system-ui,sans-serif;
+  padding:17px 16px 14px;min-height:52px;cursor:pointer;white-space:nowrap;transition:color .15s,border-color .15s}
+nav button:hover{color:var(--ink)}
+nav button[aria-selected=true]{color:var(--gold2);border-bottom-color:var(--gold)}
+nav button:focus-visible{outline:2px solid var(--gold2);outline-offset:-4px;border-radius:6px}
+main{flex:1;position:relative}
+main iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:var(--bg)}
+main iframe[hidden]{display:none}
+@media(max-width:720px){
+  header{padding:0 6px;gap:0}
+  .brand{display:none}
+  nav{flex:1;justify-content:space-around}
+  nav button{padding:15px 8px 12px;font-size:14px;min-height:48px}
+}
+@media(prefers-reduced-motion:reduce){nav button{transition:none}}
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="app">
   <header>
-    <h1>WoW Forever Leveling Gear Finder</h1>
-    <p>The top 3 items for every slot at your exact level, and how to get each one. Ranked from every piece of gear in Wowhead's WoW Forever database.</p>
+    <h1 class="brand">WoW Forever Toolset</h1>
+    <nav role="tablist" aria-label="Tools">
+      <button role="tab" id="t-gear-finder" data-src="gear/index.html" aria-controls="p-gear-finder" aria-selected="false" tabindex="-1">Gear Finder</button>
+      <button role="tab" id="t-build-calculator" data-src="calc/index.html" aria-controls="p-build-calculator" aria-selected="false" tabindex="-1">Build Calculator</button>
+      <button role="tab" id="t-dps-charts" data-src="charts/index.html" aria-controls="p-dps-charts" aria-selected="false" tabindex="-1">DPS Charts</button>
+    </nav>
   </header>
-
-  <div class="controls">
-    <div class="ctl"><label for="cls">Class</label><select id="cls"></select></div>
-    <div class="ctl"><label for="spec">Specialization</label><select id="spec"></select></div>
-    <div class="ctl"><label for="lvlNum">Level</label>
-      <div class="lvl"><input type="range" id="lvlRange" min="10" max="60" value="30"><input type="number" id="lvlNum" min="10" max="60" value="30"></div>
-    </div>
-    <div class="ctl"><label for="fac">Faction</label>
-      <select id="fac"><option value="0">Both (show all)</option><option value="1">Alliance</option><option value="2">Horde</option></select>
-    </div>
-  </div>
-
-  <label class="opt"><input type="checkbox" id="nosrc"> Include items with no known source on Wowhead (some may not be obtainable)</label>
-  <div class="summary" id="summary"></div>
-  <div id="out"><p class="empty">Loading item data…</p></div>
-
-  <details id="method">
-    <summary>How the ranking works</summary>
-    <p>For your class, spec and level, the finder looks at every piece of gear in the Wowhead table and keeps only items you can use:</p>
-    <ul>
-      <li>Required level at or below yours.</li>
-      <li>Armor and weapons your class can use. For example, Hunters and Shamans get mail at 40, Warriors and Paladins get plate at 40, and Rogues can't use axes. Protection Warriors and Paladins skip two-handers because they need a shield.</li>
-      <li>Class-restricted items only for that class. Faction items only for that faction, when you pick one.</li>
-      <li>Items with a known source. About 1,400 items have no source on Wowhead yet, and some of them may never have been obtainable, so they're left out unless you tick the box. Placeholder items (names starting with OLD or UNUSED) are dropped.</li>
-      <li>Items that need a profession to wear (such as Engineering goggles) count from the level where that skill is reachable (skill ÷ 5) and show "needs Engineering 270".</li>
-      <li>Where Wowhead has no required level (455 items, mostly raid and set gear), it's estimated as item level − 5, or 60 for raid gear, and marked "(est.)".</li>
-    </ul>
-    <p>Each remaining item gets a score: every stat on it times its weight for your spec, added up. The top 3 per slot are shown, and weights change with level.</p>
-    <p><b>Armor:</b> each class wears its best armor type: plate for Warriors and Paladins from 40 (mail before), mail for Hunters and Shamans from 40 (leather before), leather for Rogues and Druids, cloth for Mages, Priests and Warlocks. A slot drops to the next type only when nothing of the better type is usable yet. Backs, jewelry, trinkets and off-hands are open to everyone.</p>
-    <p><b>Weights come from a simulation for every spec.</b> For a typical character at levels 10, 20, 30, 40, 50 and 60, it adds a little of one stat and measures how much the spec gets better at its job:</p>
-    <ul>
-      <li><b>Damage specs:</b> damage per second from all their attacks, spells, damage over time and pets, through hit, crit (with the spec's crit bonus) and haste. Casters also get a share for how much damage their mana pays for between drinks. 10% goes to your own survival while leveling.</li>
-      <li><b>Healers:</b> 60% healing in one hard pull, 30% healing your mana buys over three pulls between drinks, 10% survival.</li>
-      <li><b>Tanks:</b> 60% how long you survive an elite one level above you, 40% threat.</li>
-    </ul>
-    <p>It uses WoW Forever's changes wherever Blizzard has published them: one Hit and one Crit stat for attacks and spells, bonus healing adding a third as much damage, Warrior crits giving 75% more Rage, Feral attacks using your weapon's DPS, Careful Aim turning Intellect into attack power, Life Tap scaling with Spirit, the 280% Ignite plus Ice Shards crit, Reverence and Illumination for Paladins, and more. Where Forever gives no number, it uses Classic's formulas, and a few values are its own guesses (for example how much the "substantially increased" Meditation and Reflection regen is). Treat close scores as ties. Code: <a href="forever_sim.txt" target="_blank" rel="noopener">all specs</a> · <a href="paladin_sim.txt" target="_blank" rel="noopener">Paladin detail</a>.</p>
-    <p>Not scored: equip and use effects (common on trinkets), set bonuses and resistances. Wowhead doesn't record the special effects in this table, so treat trinkets as a shortlist. Profession skill levels come from wowtbc.gg's profession guides where it has them. The character level for each profession rank uses the standard Classic rule (Journeyman 10, Expert 20, Artisan 35), which WoW Forever may change.</p>
-    <p id="weightsHead" style="margin-bottom:0"></p>
-    <div class="weights" id="weights"></div>
-  </details>
-
-  <footer>Item data: <a href="https://www.wowhead.com/forever/items" target="_blank" rel="noopener">Wowhead – WoW Forever items</a>. <span id="pulled"></span></footer>
+  <main id="panes"></main>
 </div>
-
 <script>
-(function(){
-  const $=id=>document.getElementById(id);
-  const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-  const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
-  const CLASS_ORDER=['Druid','Hunter','Mage','Paladin','Priest','Rogue','Shaman','Warlock','Warrior'];
-  const CLASS_BIT={Warrior:1,Paladin:2,Hunter:4,Rogue:8,Priest:16,Shaman:32,Mage:64,Warlock:128,Druid:256};
-  const ROLE_NAME={tank:'Tank',heal:'Healer',caster:'Caster DPS',melee:'Melee DPS',ranged:'Ranged DPS'};
-  const QUALITY=['poor','common','uncommon','rare','epic','legendary','artifact'];
-  const CHAR_LVL={Apprentice:5,Journeyman:10,Expert:20,Artisan:35};
-  let D=null;
+{
+  const tabs = [...document.querySelectorAll('[role=tab]')];
+  const panes = document.getElementById('panes');
+  const ids = tabs.map(b => b.id.slice(2));
+  let current = null;
 
-  // ---- what each class can use (Classic proficiencies) ----
-  const MELEE={
-    Warrior:{oneHand:['Axe','Mace','Sword','Dagger','Fist Weapon','Miscellaneous'],twoHand:['Axe','Mace','Sword','Polearm','Staff']},
-    Paladin:{oneHand:['Axe','Mace','Sword','Miscellaneous'],twoHand:['Axe','Mace','Sword','Polearm']},
-    Hunter:{oneHand:['Axe','Sword','Dagger','Fist Weapon','Miscellaneous'],twoHand:['Axe','Sword','Polearm','Staff']},
-    Rogue:{oneHand:['Sword','Mace','Dagger','Fist Weapon','Miscellaneous'],twoHand:[]},
-    Priest:{oneHand:['Mace','Dagger','Miscellaneous'],twoHand:['Staff']},
-    Shaman:{oneHand:['Axe','Mace','Dagger','Fist Weapon','Miscellaneous'],twoHand:['Axe','Mace','Staff']},
-    Mage:{oneHand:['Sword','Dagger','Miscellaneous'],twoHand:['Staff']},
-    Warlock:{oneHand:['Sword','Dagger','Miscellaneous'],twoHand:['Staff']},
-    Druid:{oneHand:['Mace','Dagger','Fist Weapon','Miscellaneous'],twoHand:['Mace','Staff']}
-  };
-  const RANGED_OK={Warrior:['Bow','Gun','Crossbow','Thrown'],Hunter:['Bow','Gun','Crossbow','Thrown'],Rogue:['Bow','Gun','Crossbow','Thrown'],Priest:['Wand'],Mage:['Wand'],Warlock:['Wand']};
-  const RELIC={Paladin:'Libram',Shaman:'Totem',Druid:'Idol'};
-  const SHIELD=new Set(['Warrior','Paladin','Shaman']);
-  const DUAL=new Set(['Warrior','Rogue','Hunter']);
-  function armorOK(cls,type,L){
-    if(!type||type==='Cloth'||type==='Miscellaneous') return true;
-    if(type==='Leather') return !['Priest','Mage','Warlock'].includes(cls);
-    if(type==='Mail') return cls==='Warrior'||cls==='Paladin'||((cls==='Hunter'||cls==='Shaman')&&L>=40);
-    if(type==='Plate') return (cls==='Warrior'||cls==='Paladin')&&L>=40;
-    return true;
-  }
-  // best armor type first; a slot falls back to the next type only if it has nothing of the better one
-  function armorTiers(cls,L){
-    if(cls==='Warrior'||cls==='Paladin') return L>=40?['Plate','Mail','Leather','Cloth']:['Mail','Leather','Cloth'];
-    if(cls==='Hunter'||cls==='Shaman') return L>=40?['Mail','Leather','Cloth']:['Leather','Cloth'];
-    if(cls==='Rogue'||cls==='Druid') return ['Leather','Cloth'];
-    return ['Cloth'];
-  }
-  const ARMOR_ROWS=new Set(['Head','Shoulder','Chest','Wrist','Hands','Waist','Legs','Feet']);
-  // which finder row an item can fill
-  function rowsFor(it,S,L){
-    const [name,slot,type]=it; const cls=S.cls;
-    const tankNo2H = S.role==='tank' && cls!=='Druid';
-    switch(slot){
-      case 'Head':case 'Shoulder':case 'Chest':case 'Wrist':case 'Hands':case 'Waist':case 'Legs':case 'Feet':
-        return armorOK(cls,type,L)?[slot]:[];
-      case 'Neck':case 'Back': return [slot];
-      case 'Finger': return ['Rings'];
-      case 'Trinket': return ['Trinkets'];
-      case 'Main Hand': return MELEE[cls].oneHand.includes(type)?['Weapon']:[];
-      case 'One-Hand': { if(!MELEE[cls].oneHand.includes(type)) return []; return DUAL.has(cls)?['Weapon','Off Hand']:['Weapon']; }
-      case 'Two-Hand': return (!tankNo2H && MELEE[cls].twoHand.includes(type))?['Weapon']:[];
-      case 'Off Hand (Weapon)': return DUAL.has(cls)&&MELEE[cls].oneHand.includes(type)?['Off Hand']:[];
-      case 'Off Hand (Shield)': return SHIELD.has(cls)?['Off Hand']:[];
-      case 'Held In Off-hand': return ['Off Hand'];
-      case 'Ranged': case 'Thrown': return (RANGED_OK[cls]||[]).includes(type)?['Ranged']:[];
-      case 'Relic': return RELIC[cls]===type?['Ranged']:[];
+  // Each tool loads the first time its tab is opened (the Build Calculator brings a Python runtime),
+  // then stays loaded, so switching tabs keeps your selections.
+  function pane(id) {
+    let f = document.getElementById('p-' + id);
+    if (!f) {
+      const b = document.getElementById('t-' + id);
+      f = document.createElement('iframe');
+      f.id = 'p-' + id; f.title = b.textContent; f.src = b.dataset.src;
+      f.setAttribute('role', 'tabpanel'); f.setAttribute('aria-labelledby', b.id);
+      panes.appendChild(f);
     }
-    return [];
-  }
-  const ROWS=['Head','Neck','Shoulder','Back','Chest','Wrist','Hands','Waist','Legs','Feet','Rings','Trinkets','Weapon','Off Hand','Ranged'];
-
-  function weightsAt(S,L){
-    const ks=Object.keys(S.wl).map(Number).sort((a,b)=>a-b);
-    if(L<=ks[0]) return S.wl[ks[0]]; if(L>=ks[ks.length-1]) return S.wl[ks[ks.length-1]];
-    let a=ks[0],b=ks[1]; for(let j=0;j<ks.length-1;j++){ if(L>=ks[j]&&L<=ks[j+1]){a=ks[j];b=ks[j+1];break;} }
-    const t=(L-a)/(b-a), wa=S.wl[a], wb=S.wl[b], out={};
-    new Set([...Object.keys(wa),...Object.keys(wb)]).forEach(k=>{out[k]=Math.round(((wa[k]||0)+t*((wb[k]||0)-(wa[k]||0)))*100)/100;});
-    return out;
-  }
-  function score(it,W){const st=it[11]; let s=0; for(const k in st) if(W[k]) s+=st[k]*W[k]; return s;}
-
-  function rankName(prof,skill){
-    const r=(D.ranks[prof]||[]); for(const [n,[a,b]] of r){ if(skill>a && skill<=b) return n; }
-    return r.length? (skill<=r[0][1][1]? r[0][0] : r[r.length-1][0]) : '';
-  }
-  function profBlock(it){
-    const crafted=/Crafted:/.test(it[5]); if(!crafted) return '';
-    const p=it[12];
-    if(!p) return '<div class="prof"><span class="k">Profession skill level: not listed yet.</span></div>';
-    const [prof,learn,skill,rank,charLvl,taught]=p;
-    const [o,y,g]=Array.isArray(skill)?skill:[skill];
-    const craftRank= o!=null? rankName(prof,o):null;
-    let h='<div class="prof">';
-    h+=`<div><span class="k">Learn at:</span> <b>${esc(prof)} ${learn}</b> (${esc(rank)}${charLvl?`, needs character level ${charLvl}+ to train`:''})</div>`;
-    if(o!=null) h+=`<div><span class="k">Skill-up range:</span> <span class="sk-o">${o}</span> / <span class="sk-y">${y}</span> / <span class="sk-g">${g}</span>${craftRank&&craftRank!==rank?` <span class="k">(orange starts in ${esc(craftRank)}, char level ${CHAR_LVL[craftRank]}+)</span>`:''}</div>`;
-    if(taught) h+=`<div><span class="k">Recipe:</span> ${esc(taught)}</div>`;
-    return h+'</div>';
+    return f;
   }
 
-  function cell(n,it){
-    if(!it) return `<td><span class="empty">${n===1?'Nothing usable at this level':'—'}</span></td>`;
-    const [name,slot,type,ilvl,req,src,stats,q,fac,mask,id]=it;
-    const bits=[`Req. level ${req}${(it[13]&1)?' (est.)':''}`,`ilvl ${ilvl}`];
-    if(type && !['Libram','Idol','Totem','Miscellaneous'].includes(type)) bits.push(type);
-    if(['Two-Hand','One-Hand','Main Hand','Off Hand (Weapon)','Thrown'].includes(slot)) bits.push(slot);
-    if(it[14]) bits.push('needs '+it[14]);
-    const ftag = fac? `<span class="tag ${fac===1?'A':'H'}">${fac===1?'Alliance':'Horde'}</span>`:'';
-    return `<td>
-      <div><span class="rank">${n}</span><a class="name r-${QUALITY[q]||'common'}" href="https://www.wowhead.com/forever/item=${id}" target="_blank" rel="noopener">${esc(name)}</a>${ftag}</div>
-      <div class="meta">${esc(bits.join(' · '))}</div>
-      ${stats?`<div class="stats">${esc(stats)}</div>`:''}
-      <div class="how"><span class="src">${esc(src)}</span>${profBlock(it)}</div>
-    </td>`;
-  }
-
-  function populateSpecs(){
-    const cls=$('cls').value;
-    const specs=Object.entries(D.specs).filter(([k,v])=>v.cls===cls).sort((a,b)=>a[1].spec.localeCompare(b[1].spec));
-    $('spec').innerHTML=specs.map(([k,v])=>`<option value="${k}">${esc(v.spec)}</option>`).join('');
-    const saved=store.get('wf-spec'); if(saved && specs.some(([k])=>k===saved)) $('spec').value=saved;
-  }
-
-  function render(){
-    const key=$('spec').value, S=D.specs[key]; if(!S) return;
-    const L=Math.max(10,Math.min(60,parseInt($('lvlNum').value)||30));
-    const fac=+$('fac').value, inclNoSrc=$('nosrc').checked;
-    store.set('wf-cls',S.cls); store.set('wf-spec',key); store.set('wf-lvl',L); store.set('wf-fac',fac);
-    const W=weightsAt(S,L), bit=CLASS_BIT[S.cls];
-    const pools={}; ROWS.forEach(r=>pools[r]=[]);
-    let usable=0;
-    for(const it of D.items){
-      if(it[4]>L) continue;
-      if(it[9] && !(it[9] & bit)) continue;
-      if(fac && it[8] && it[8]!==fac) continue;
-      if((it[13]&2) && !inclNoSrc) continue;
-      const rs=rowsFor(it,S,L); if(!rs.length) continue;
-      usable++; const sc=score(it,W);
-      for(const r of rs) pools[r].push([sc,it]);
+  function show(id, focus) {
+    if (!ids.includes(id)) id = ids[0];
+    if (id !== current) {
+      current = id;
+      for (const b of tabs) {
+        const on = b.id === 't-' + id;
+        b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1;
+        if (on) b.scrollIntoView({block: 'nearest', inline: 'nearest'});
+      }
+      const f = pane(id);
+      for (const p of panes.children) p.hidden = p !== f;
+      try { localStorage.setItem('toolset-tab', id); } catch (e) {}
+      if (location.hash !== '#' + id) history.replaceState(null, '', '#' + id);
     }
-    const tiers=armorTiers(S.cls,L), usedType={};
-    for(const r of ROWS){
-      if(!ARMOR_ROWS.has(r)) continue;
-      const t=tiers.find(t=>pools[r].some(x=>x[1][2]===t));
-      if(t){ pools[r]=pools[r].filter(x=>x[1][2]===t); usedType[r]=t; }
-    }
-    let rows='', twoHandTop=false;
-    for(const r of ROWS){
-      const top=pools[r].sort((a,b)=>b[0]-a[0]||b[1][3]-a[1][3]).slice(0,3).map(x=>x[1]);
-      if(r==='Weapon' && top[0] && top[0][1]==='Two-Hand') twoHandTop=true;
-      const label = r==='Ranged' ? (RELIC[S.cls]|| (RANGED_OK[S.cls]&&RANGED_OK[S.cls][0]==='Wand'?'Wand':'Ranged')) : r;
-      let note='';
-      if(ARMOR_ROWS.has(r) && usedType[r] && usedType[r]!==tiers[0]) note=`<div class="note">No ${tiers[0].toLowerCase()} for this slot at your level yet, so ${usedType[r].toLowerCase()} is shown.</div>`;
-      if(r==='Rings'||r==='Trinkets') note='<div class="note">You wear two: #1 and #2.</div>';
-      if(r==='Off Hand' && twoHandTop) note='<div class="note">Your #1 weapon is two-handed. Off-hand picks only apply if you use a one-hander.</div>';
-      if(r==='Weapon' && DUAL.has(S.cls)) note='<div class="note">One-handers here can also go in your off hand.</div>';
-      rows+=`<tr><td class="slot">${esc(label)}${note}</td>${cell(1,top[0])}${cell(2,top[1])}${cell(3,top[2])}</tr>`;
-    }
-    $('out').innerHTML=`<table><thead><tr><th>Slot</th><th>#1 Pick</th><th>#2 Pick</th><th>#3 Pick</th></tr></thead><tbody>${rows}</tbody></table>`;
-    $('summary').innerHTML=`<span><b>${esc(S.spec)} ${esc(S.cls)}</b> · level <b>${L}</b></span><span class="pill">Role: ${ROLE_NAME[S.role]||S.role}</span><span class="pill">Armor: ${tiers[0]}</span><span class="pill">${usable.toLocaleString()} usable items ranked</span>${fac?`<span class="pill">${fac===1?'Alliance':'Horde'} items only</span>`:''}`;
-    const PCT=new Set(['crit','spell_crit','hit','spell_hit','dodge','parry','block_rating','haste','expertise']);
-    const NAMES={weapon_dps:'weapon DPS',ranged_dps:'ranged weapon DPS',block:'block value',block_rating:'block chance',crit:'crit (attacks and spells)',hit:'hit (attacks and spells)',spell_healing:'+healing',spell_damage:'spell damage',mp5:'MP5',hp5:'HP5',attack_power:'attack power',ranged_attack_power:'ranged attack power',feral_attack_power:'feral attack power'};
-    $('weightsHead').textContent = `Weights for ${S.spec} ${S.cls} at level ${L}:`;
-    $('weights').innerHTML=Object.entries(W).filter(([k,v])=>v>=0.05).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<span class="pill">${esc(NAMES[k]||k.replace(/_/g,' '))}${PCT.has(k)?' (per 1%)':''} × ${v}</span>`).join('');
+    if (focus) document.getElementById('t-' + id).focus();
   }
 
-  function setLevel(v){v=Math.max(10,Math.min(60,parseInt(v)||10)); $('lvlNum').value=v; $('lvlRange').value=v; render();}
+  tabs.forEach((b, i) => {
+    b.addEventListener('click', () => show(ids[i]));
+    b.addEventListener('keydown', e => {
+      const k = {ArrowRight: 1, ArrowLeft: -1}[e.key];
+      if (k) { e.preventDefault(); show(ids[(i + k + ids.length) % ids.length], true); }
+      else if (e.key === 'Home') { e.preventDefault(); show(ids[0], true); }
+      else if (e.key === 'End') { e.preventDefault(); show(ids[ids.length - 1], true); }
+    });
+  });
 
-  fetch('data.json').then(r=>r.json()).then(d=>{
-    D=d;
-    const classes=CLASS_ORDER.filter(c=>Object.values(D.specs).some(s=>s.cls===c));
-    $('cls').innerHTML=classes.map(c=>`<option>${c}</option>`).join('');
-    const sc=store.get('wf-cls'); $('cls').value= classes.includes(sc)? sc : 'Paladin';
-    populateSpecs();
-    if(!store.get('wf-spec') && $('cls').value==='Paladin') $('spec').value='protection-paladin';
-    const sl=store.get('wf-lvl'); if(sl){ $('lvlNum').value=sl; $('lvlRange').value=sl; }
-    const sf=store.get('wf-fac'); if(sf!==null && ['0','1','2'].includes(sf)) $('fac').value=sf;
-    $('pulled').textContent=`Data pulled ${D.pulled}.`;
-    $('cls').addEventListener('change',()=>{populateSpecs();render();});
-    $('spec').addEventListener('change',render);
-    $('fac').addEventListener('change',render);
-    $('nosrc').addEventListener('change',render);
-    $('lvlRange').addEventListener('input',e=>setLevel(e.target.value));
-    $('lvlNum').addEventListener('change',e=>setLevel(e.target.value));
-    render();
-  }).catch(e=>{$('out').innerHTML='<p class="empty">Could not load the item data.</p>';});
-})();
+  window.addEventListener('hashchange', () => show(location.hash.slice(1)));
+  let start = location.hash.slice(1);
+  if (!ids.includes(start)) { try { start = localStorage.getItem('toolset-tab') || ''; } catch (e) { start = ''; } }
+  show(start);
+}
 </script>
 </body>
 </html>

@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Build Calculator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: an in-game character planner, plain and exact
+   IDEA: Wowhead's talent calculator and the character paper doll, joined to a damage meter
+   PICTURE: the three talent trees themselves, large, with the result panel beside them
+   COLOUR and TYPE: the DPS Charts' dark slate and gold, class colours as accents; Cinzel headings, Inter for data
+   LAYOUT: class and role bar, then talent trees with the sticky result on the right, then the gear slots */
+:root{color-scheme:dark;--bg:#0f1115;--panel:#171a21;--panel2:#1d212a;--line:#2a2f3a;--ink:#e6e3da;--muted:#9a9789;--gold:#d8b45a;--gold2:#f0d48a;--green:#4ec06a;--red:#e0645a;--acc:#d8b45a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+.wrap{max-width:1360px;margin:0 auto;padding:clamp(18px,3vw,36px) max(3vw,12px) 48px}
+h1{font-family:Cinzel,serif;font-weight:700;color:var(--gold2);font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 6px}
+h2{font-family:Cinzel,serif;font-weight:600;color:var(--gold);font-size:19px;margin:0 0 8px}
+.sub{color:var(--muted);margin:0 0 18px;max-width:80ch}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.bar{display:flex;flex-wrap:wrap;gap:14px 22px;align-items:center;margin-bottom:16px}
+.classes{display:flex;flex-wrap:wrap;gap:6px}
+.cbtn{display:flex;align-items:center;gap:7px;min-height:44px;padding:4px 12px 4px 4px;border-radius:10px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-weight:600}
+.cbtn i,.ticon,.iico{display:block;flex:none;background-repeat:no-repeat;background-color:#000;border-radius:6px}
+.cbtn i{width:34px;height:34px;background-image:url(talent-icons.jpg)}
+.cbtn[aria-pressed=true]{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc);background:var(--panel2)}
+.cbtn:focus-visible,.seg button:focus-visible,.tal:focus-visible,.slot:focus-visible,.btn:focus-visible{outline:2px solid var(--gold2);outline-offset:2px}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{min-height:44px;padding:0 18px;background:var(--panel);border:0;border-right:1px solid var(--line);cursor:pointer;font-weight:600}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true]{background:var(--gold);color:#141414}
+.seg button:disabled{color:#555;cursor:not-allowed}
+.lvl{display:flex;align-items:baseline;gap:10px}
+.lvl b{font:700 34px/1 Cinzel,serif;color:var(--gold2)}
+.lvl span{color:var(--muted)}
+.btn{min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);cursor:pointer;font-weight:600}
+.btn.go{background:var(--gold);color:#141414;border-color:var(--gold)}
+.btn.go:disabled{opacity:.55;cursor:wait}
+.main{display:block}
+.trees{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media(max-width:760px){.trees{grid-template-columns:minmax(0,1fr)}}
+.tree{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px}
+.thead{display:flex;justify-content:space-between;align-items:baseline;margin:0 4px 8px}
+.thead h3{margin:0;font:600 16px Cinzel,serif;color:var(--gold)}
+.thead span{color:var(--muted);font-variant-numeric:tabular-nums}
+.grid{position:relative;display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:58px;justify-items:center;align-items:center}
+.tal{position:relative;width:44px;height:44px;padding:0;border:2px solid #555;border-radius:7px;background:#000;cursor:pointer;z-index:1}
+.tal .ticon{width:40px;height:40px;background-image:url(talent-icons.jpg);border-radius:4px;filter:grayscale(1) brightness(.55)}
+.tal.open{border-color:var(--green)}.tal.open .ticon{filter:none}
+.tal.some{border-color:var(--green)}.tal.some .ticon{filter:none}
+.tal.max{border-color:var(--gold)}.tal.max .ticon{filter:none}
+.tal .rk{position:absolute;right:-7px;bottom:-7px;min-width:26px;padding:0 4px;border-radius:5px;background:#0b0c0f;border:1px solid #444;font:600 11px/16px Inter,sans-serif;color:#aaa;font-variant-numeric:tabular-nums}
+.tal.open .rk,.tal.some .rk{color:var(--green);border-color:#2d5a37}.tal.max .rk{color:var(--gold2);border-color:#6b5a2c}
+.arrow{position:absolute;background:#555;z-index:0}.arrow.on{background:var(--gold)}
+.tip{position:fixed;z-index:50;max-width:320px;padding:10px 12px;background:#0b0c0f;border:1px solid #4a4f5c;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.6);font-size:13px;pointer-events:none}
+.tip b{display:block;color:#fff;font-size:15px}.tip .r{color:var(--muted)}.tip .bad{color:var(--red)}.tip .nx{color:var(--muted);margin-top:6px}
+.tip p{margin:4px 0 0;color:#ffd96b}
+.treetools{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:10px 2px 0;color:var(--muted);font-size:13px}
+.res{margin-top:16px}
+.rhead{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:4px}.rhead h2{margin:0}
+#out{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:0 28px;align-items:start}
+#out>.blk{min-width:0}
+.big{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0 12px}
+.big.b3{grid-template-columns:repeat(3,1fr)}
+.big div{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.big small{display:block;color:var(--muted);font-size:13px}
+.big strong{font:700 clamp(24px,3vw,32px)/1.15 Cinzel,serif;color:var(--gold2);font-variant-numeric:tabular-nums}
+.rot{color:var(--muted);font-size:13px;margin:-4px 0 10px}
+.brk{margin:4px 0 14px}
+.brow{display:grid;grid-template-columns:minmax(0,1fr) 64px;gap:8px;align-items:center;font-size:13px;margin:3px 0}
+.brow .t{position:relative;padding:2px 6px;border-radius:4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.brow .t i{position:absolute;inset:0 auto 0 0;background:var(--acc);opacity:.28;border-radius:4px}
+.brow .v{text-align:right;font-variant-numeric:tabular-nums}
+.sheet{display:grid;grid-template-columns:1fr auto;gap:2px 12px;font-size:13px}
+.sheet dt{color:var(--muted)}.sheet dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.note{color:var(--muted);font-size:13px}
+.stale{color:#ffb35a;font-size:13px;min-height:20px}
+.gear{margin-top:16px}
+.slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:8px}
+.slot{display:flex;gap:10px;align-items:center;min-height:56px;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);cursor:pointer;text-align:left;width:100%}
+.slot .iico{width:40px;height:40px;border:2px solid #444;background-image:url(item-icons.jpg)}
+.slot .iico.none{background-image:none}
+.slot .k{display:block;color:var(--muted);font-size:12px}
+.slot .n{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slot .w{display:block;color:#ffb35a;font-size:12px}
+.slot[disabled]{opacity:.45;cursor:not-allowed}
+.q0{color:#9d9d9d}.q1{color:#fff}.q2{color:#1eff00}.q3{color:#0070dd}.q4{color:#a335ee}.q5{color:#ff8000}.q6{color:#e6cc80}
+.bq0{border-color:#9d9d9d!important}.bq2{border-color:#1eff00!important}.bq3{border-color:#0070dd!important}.bq4{border-color:#a335ee!important}.bq5{border-color:#ff8000!important}
+dialog{width:min(760px,96vw);max-height:88vh;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink)}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+.dh{display:flex;gap:8px;align-items:center;padding:12px 12px 8px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.dh h2{margin:0 auto 0 0}
+.dh input[type=search]{flex:1 1 260px;min-height:44px;padding:0 12px;font-size:16px;border-radius:8px;border:1px solid var(--line);background:#0f1115}
+.dh label{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--muted)}
+.list{overflow:auto;max-height:calc(88vh - 120px);padding:6px 8px 10px}
+.it{display:flex;gap:10px;align-items:center;width:100%;padding:6px;border:0;border-radius:8px;background:none;text-align:left;cursor:pointer}
+.it:hover,.it:focus-visible{background:var(--panel2);outline:none}
+.it .iico{width:36px;height:36px;border:2px solid #444;background-image:url(item-icons.jpg)}
+.it .meta{font-size:12px;color:var(--muted)}
+.it .meta .bad{color:var(--red)}
+.empty{color:var(--muted);padding:14px}
+.load{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
+.load i{width:10px;height:10px;border-radius:50%;background:#ffb35a}.load.ok i{background:var(--green)}.load.err i{background:var(--red)}
+details{margin-top:16px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 16px}
+summary{cursor:pointer;font-weight:600;color:var(--gold2);min-height:28px;display:flex;align-items:center}
+details li{color:#cfcabb;font-size:14px;margin:4px 0}
+.dbg p{color:var(--muted);font-size:14px;margin:6px 0 10px}
+.dbg textarea,.dbg input{width:100%;font:13px/1.4 ui-monospace,Consolas,monospace;font-size:16px;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:#0f1115;color:var(--ink)}
+.dbg textarea{min-height:84px;resize:vertical;word-break:break-all}
+.dbg .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 14px}
+.dbg .row input{flex:1 1 260px}
+.dbg .msg{font-size:13px;color:var(--muted)}
+@media(prefers-reduced-motion:no-preference){.big strong{transition:color .3s}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Build Calculator</h1>
+  <p class="sub">Pick a class, spend talents and fill your gear slots, then calculate. Your level is 9 plus the talents you spend (up to 51 points, level 60). Every build gets DPS; tanks also get TPS and healers HPS. Same models as the DPS Charts.</p>
+
+  <div class="bar">
+    <div class="classes" id="classes" role="group" aria-label="Class"></div>
+  </div>
+  <div class="bar">
+    <div class="seg" id="roles" role="group" aria-label="Role">
+      <button type="button" data-role="dps">DPS</button><button type="button" data-role="tank">Tank</button><button type="button" data-role="heal">Healer</button>
+    </div>
+    <div class="lvl"><b id="lvl">9</b><span id="pts">Level · 0 / 51 talents</span></div>
+    <button type="button" class="btn go" id="calc" disabled>Calculate</button>
+    <div class="load" id="load"><i></i><span>Loading the calculator engine…</span></div>
+  </div>
+
+  <div class="main">
+    <section aria-labelledby="h-tal">
+      <h2 id="h-tal">Talents</h2>
+      <div class="trees" id="trees"></div>
+      <div class="treetools"><span>Left-click a talent to add a rank, right-click to remove one.</span><button type="button" class="btn" id="reset">Reset talents</button></div>
+    </section>
+  </div>
+
+  <section class="gear card" aria-labelledby="h-gear">
+    <h2 id="h-gear">Gear</h2>
+    <p class="note" style="margin:-4px 0 10px">Click a slot to pick an item. Empty slots count as empty.</p>
+    <div class="slots" id="slots"></div>
+  </section>
+
+  <section class="res card" aria-labelledby="h-res" aria-live="polite">
+    <div class="rhead"><h2 id="h-res">Results</h2><button type="button" class="btn go" id="calc2" disabled>Calculate</button></div>
+    <div class="stale" id="stale"></div>
+    <div id="out"><p class="note">Choose your talents and gear, then press Calculate.</p></div>
+  </section>
+
+  <details>
+    <summary>How the calculation works</summary>
+    <ul>
+      <li>It runs the same models as the DPS Charts: Rage, Energy, mana and cooldowns are limited, self-buffs only. The enemies are elites of your level: one for single target (a 2-minute fight), four for AoE (a 30-second pull; DoTs only tick while it lasts and long cooldowns average out over a run of pulls). Burst AoE starts the pull with full mana, as if you drank before it. Sustained AoE is the same pull fought again and again without drinking: one mana bar, plus regeneration, lasts 2 minutes of pulls (Warlocks' Life Tap health too), so mana-hungry casters drop the most. (The DPS Charts use a raid boss 3 levels above for single target, so level-60 single-target numbers here are higher than the charts'.)</li>
+      <li>Your rotation is chosen for you. Every rotation your class has is tried, and the one with the most single-target damage wins. The panel names the stance or form and the abilities it actually used.</li>
+      <li>Only what your build knows is used: each spell at the highest rank you can have at your level, abilities a talent teaches only if you took that talent, and stances, forms, pets, poisons, totems and mana tools from the level they are learned (for example Defensive Stance at 10, Berserker Stance at 30, Bear Form at 10, Cat Form at 20, the Succubus at 20). Base stats, mana and the enemies' armor scale with level.</li>
+      <li>Casters may mix in a lower rank of their filler spell (Lightning Bolt, Shadow Bolt, Smite, Wrath, Starfire, Frostbolt) when mana is short. Under Forever's downranking rule a rank keeps its full spell power bonus for 17 levels after you learn it, then loses 5% per level.</li>
+      <li>Tanks play their role: the rotation is chosen for the most threat (a Paladin uses Seal of Fury once learned), and the DPS shown is that rotation's damage. Threat comes from the same models as the TPS chart. Healers: healing per second casting non-stop on one target (the tank), and the time until out of mana from full.</li>
+      <li>Item stats, talents and spell data come from Wowhead's WoW Forever data. Item icons and talent icons are Wowhead's.</li>
+    </ul>
+  </details>
+
+  <details class="dbg" id="dbg">
+    <summary>Build code (debugging)</summary>
+    <p>This code holds your class, role, talents and gear. Copy it and paste it into the chat so Claude can load the exact same build.</p>
+    <textarea id="code" readonly aria-label="Your build code"></textarea>
+    <div class="row"><button type="button" class="btn" id="copy">Copy code</button><span class="msg" id="copymsg" aria-live="polite"></span></div>
+    <label for="paste" class="msg">Load a build code</label>
+    <div class="row"><input id="paste" autocomplete="off" spellcheck="false" placeholder="Paste a build code"><button type="button" class="btn" id="loadcode">Load</button><span class="msg" id="loadmsg" aria-live="polite"></span></div>
+  </details>
+</div>
+
+<dialog id="pick" aria-labelledby="pick-h">
+  <div class="dh">
+    <h2 id="pick-h">Choose an item</h2>
+    <button type="button" class="btn" id="clear">Empty slot</button>
+    <button type="button" class="btn" id="close" aria-label="Close">Close</button>
+    <input type="search" id="q" placeholder="Search items" autocomplete="off">
+    <label><input type="checkbox" id="lvlonly" checked> Only my level and below</label>
+    <label><input type="checkbox" id="srconly" checked> Only items with a known source</label>
+  </div>
+  <div class="list" id="list"></div>
+</dialog>
+<div class="tip" id="tip" hidden></div>
+
+<script src="pyo/pyodide.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const CLASSES=['warrior','paladin','hunter','rogue','priest','shaman','mage','warlock','druid'];
+const COL={paladin:'#F48CBA',warrior:'#C69B6D',hunter:'#AAD372',shaman:'#0070DD',druid:'#FF7C0A',rogue:'#FFF468',mage:'#3FC7EB',priest:'#FFFFFF',warlock:'#8788EE'};
+const ROLES={warrior:['dps','tank'],paladin:['dps','tank','heal'],hunter:['dps'],rogue:['dps'],priest:['dps','heal'],shaman:['dps','tank','heal'],mage:['dps'],warlock:['dps'],druid:['dps','tank','heal']};
+const BIT={warrior:1,paladin:2,hunter:4,rogue:8,priest:16,shaman:32,mage:64,warlock:128,druid:256};
+const MELEE={warrior:{one:['Axe','Mace','Sword','Dagger','Fist Weapon','Miscellaneous'],two:['Axe','Mace','Sword','Polearm','Staff']},
+  paladin:{one:['Axe','Mace','Sword','Miscellaneous'],two:['Axe','Mace','Sword','Polearm']},hunter:{one:['Axe','Sword','Dagger','Fist Weapon','Miscellaneous'],two:['Axe','Sword','Polearm','Staff']},
+  rogue:{one:['Sword','Mace','Dagger','Fist Weapon','Miscellaneous'],two:[]},priest:{one:['Mace','Dagger','Miscellaneous'],two:['Staff']},
+  shaman:{one:['Axe','Mace','Dagger','Fist Weapon','Miscellaneous'],two:['Axe','Mace','Staff']},mage:{one:['Sword','Dagger','Miscellaneous'],two:['Staff']},
+  warlock:{one:['Sword','Dagger','Miscellaneous'],two:['Staff']},druid:{one:['Mace','Dagger','Fist Weapon','Miscellaneous'],two:['Mace','Staff']}};
+const RANGED={warrior:['Bow','Gun','Crossbow','Thrown'],hunter:['Bow','Gun','Crossbow','Thrown'],rogue:['Bow','Gun','Crossbow','Thrown'],priest:['Wand'],mage:['Wand'],warlock:['Wand']};
+const RELIC={paladin:'Libram',shaman:'Totem',druid:'Idol'};
+const SHIELD=new Set(['warrior','paladin','shaman']), DUAL=new Set(['warrior','rogue','hunter']);
+const SLOTS=['Head','Neck','Shoulder','Back','Chest','Wrist','Hands','Waist','Legs','Feet','Finger 1','Finger 2','Trinket 1','Trinket 2','Main Hand','Off Hand','Ranged'];
+const STATNAME={strength:'Str',agility:'Agi',stamina:'Sta',intellect:'Int',spirit:'Spi',attack_power:'AP',ranged_attack_power:'RAP',feral_attack_power:'Feral AP',spell_power:'SP',spell_damage:'Spell dmg',spell_healing:'Healing',crit:'Crit %',hit:'Hit %',haste:'Haste %',mp5:'MP5',armor:'Armor',defense:'Def',dodge:'Dodge %',block:'Block',expertise:'Exp',weapon_dps:'DPS',ranged_dps:'DPS'};
+let TD=null, ID=null, py=null, busy=false;
+let S=store.get('dpscalc')||{cls:'warrior',role:'dps',tal:{},gear:{}};
+for(const c of CLASSES){S.tal[c]=S.tal[c]||{};S.gear[c]=S.gear[c]||{};}
+let save=()=>store.set('dpscalc',S);
+const T=()=>S.tal[S.cls], Gr=()=>S.gear[S.cls], trees=()=>TD.classes[S.cls];
+const points=()=>Object.values(T()).reduce((a,b)=>a+b,0);
+const level=()=>Math.min(60,9+points());
+const tpos=i=>{const g=TD.grid;return `-${(i%g.cols)*g.size}px -${Math.floor(i/g.cols)*g.size}px`;};
+const ipos=(i,sz)=>{const g=ID.grid, f=sz/g.size;return `background-size:${g.cols*sz}px ${g.rows*sz}px;background-position:-${(i%g.cols)*sz}px -${Math.floor(i/g.cols)*sz}px`;};
+let dirty=true;
+const markDirty=()=>{dirty=true;$('stale').textContent=$('out').dataset.has?'Your selections changed since the last calculation.':'';};
+
+// ---------- class & role ----------
+function drawClasses(){
+  $('classes').innerHTML=CLASSES.map(c=>`<button type="button" class="cbtn" data-c="${c}" aria-pressed="${c===S.cls}" style="--acc:${COL[c]}"><i style="background-size:${TD.grid.cols*34}px ${TD.grid.rows*34}px;background-position:-${(TD.cls_icon[c]%TD.grid.cols)*34}px -${Math.floor(TD.cls_icon[c]/TD.grid.cols)*34}px"></i><span style="color:${COL[c]}">${c[0].toUpperCase()+c.slice(1)}</span></button>`).join('');
+}
+function drawRoles(){
+  const ok=ROLES[S.cls]; if(!ok.includes(S.role)) S.role='dps';
+  for(const b of $('roles').querySelectorAll('button')){const r=b.dataset.role;b.disabled=!ok.includes(r);b.setAttribute('aria-pressed',r===S.role);b.title=b.disabled?`${S.cls[0].toUpperCase()+S.cls.slice(1)}s can't take this role`:'';}
+  document.documentElement.style.setProperty('--acc',COL[S.cls]);
+}
+
+// ---------- talents ----------
+const rowPts=(tree,belowRow)=>tree.talents.reduce((a,t)=>a+(t.r<belowRow?(T()[t.n]||0):0),0);
+const treePts=tree=>tree.talents.reduce((a,t)=>a+(T()[t.n]||0),0);
+function canAdd(tree,t){
+  const cur=T()[t.n]||0; if(cur>=t.m||points()>=51) return false;
+  if(rowPts(tree,t.r)<5*t.r) return false;
+  if(t.p && (T()[t.p[0]]||0)<t.p[1]) return false;
+  return true;
+}
+function canRemove(tree,t){
+  const cur=T()[t.n]||0; if(!cur) return false;
+  T()[t.n]=cur-1;
+  let ok=true;
+  for(const u of tree.talents){ const ru=T()[u.n]||0; if(!ru) continue;
+    if(u.r>t.r && rowPts(tree,u.r)<5*u.r) ok=false;
+    if(u.p && u.p[0]===t.n && (T()[t.n]||0)<u.p[1]) ok=false; }
+  T()[t.n]=cur; return ok;
+}
+function drawTrees(){
+  const ts=trees();
+  $('trees').innerHTML=ts.map((tr,ti)=>{
+    const cells=tr.talents.map((t,k)=>{
+      const r=T()[t.n]||0, cls=r>=t.m?'max':r>0?'some':canAdd(tr,t)?'open':'';
+      return `<button type="button" class="tal ${cls}" data-t="${ti}" data-k="${k}" style="grid-row:${t.r+1};grid-column:${t.c+1}" aria-label="${esc(t.n)}, rank ${r} of ${t.m}"><span class="ticon" style="background-position:${tpos(t.i)}"></span><span class="rk">${r}/${t.m}</span></button>`;}).join('');
+    return `<div class="tree"><div class="thead"><h3>${esc(tr.name)}</h3><span>${treePts(tr)}</span></div><div class="grid" data-t="${ti}">${cells}</div></div>`;
+  }).join('');
+  // prerequisite arrows
+  for(const g of $('trees').querySelectorAll('.grid')){
+    const tr=ts[+g.dataset.t];
+    for(const t of tr.talents){ if(!t.p) continue; const pre=tr.talents.find(u=>u.n===t.p[0]); if(!pre) continue;
+      const a=document.createElement('div'); a.className='arrow'+((T()[pre.n]||0)>=t.p[1]?' on':'');
+      const cw=100/4;
+      if(pre.c===t.c){a.style.cssText=`left:calc(${(t.c+.5)*cw}% - 2px);width:4px;top:${pre.r*58+51}px;height:${(t.r-pre.r)*58-44}px`;}
+      else{const l=Math.min(pre.c,t.c), w=Math.abs(pre.c-t.c);a.style.cssText=`left:calc(${(l+.5)*cw}% + 22px);width:calc(${w*cw}% - 44px);top:${pre.r*58+27}px;height:4px`;}
+      g.appendChild(a);}
+  }
+  const p=points(); $('lvl').textContent=level(); $('pts').textContent=`Level · ${p} / 51 talents`;
+}
+function tipFor(el){
+  const tr=trees()[+el.dataset.t], t=tr.talents[+el.dataset.k], r=T()[t.n]||0;
+  let h=`<b>${esc(t.n)}</b><span class="r">Rank ${r}/${t.m}</span>`;
+  if(t.q && rowPts(tr,t.r)<5*t.r) h+=`<div class="bad">Requires ${t.q} points in ${esc(tr.name)}</div>`;
+  if(t.p && (T()[t.p[0]]||0)<t.p[1]) h+=`<div class="bad">Requires ${t.p[1]} point${t.p[1]>1?'s':''} in ${esc(t.p[0])}</div>`;
+  if(r>0) h+=`<p>${esc(t.d[r-1]||'')}</p>`;
+  if(r<t.m) h+=`<div class="nx">${r?'Next rank:':''}</div><p>${esc(t.d[r]||t.d[0]||'')}</p>`;
+  return h;
+}
+function showTip(el){const tip=$('tip');tip.innerHTML=tipFor(el);tip.hidden=false;const b=el.getBoundingClientRect();
+  let x=b.right+10, y=b.top; if(x+330>innerWidth) x=Math.max(8,b.left-tip.offsetWidth-10); if(y+tip.offsetHeight>innerHeight) y=Math.max(8,innerHeight-tip.offsetHeight-8);
+  tip.style.left=x+'px'; tip.style.top=y+'px';}
+$('trees').addEventListener('click',e=>{const el=e.target.closest('.tal');if(!el)return;const tr=trees()[+el.dataset.t],t=tr.talents[+el.dataset.k];
+  if(canAdd(tr,t)){T()[t.n]=(T()[t.n]||0)+1;save();drawTrees();markDirty();const n=$('trees').querySelector(`.tal[data-t="${el.dataset.t}"][data-k="${el.dataset.k}"]`);n.focus();showTip(n);}});
+$('trees').addEventListener('contextmenu',e=>{const el=e.target.closest('.tal');if(!el)return;e.preventDefault();const tr=trees()[+el.dataset.t],t=tr.talents[+el.dataset.k];
+  if(canRemove(tr,t)){T()[t.n]--; if(!T()[t.n]) delete T()[t.n];save();drawTrees();markDirty();const n=$('trees').querySelector(`.tal[data-t="${el.dataset.t}"][data-k="${el.dataset.k}"]`);n.focus();showTip(n);}});
+$('trees').addEventListener('keydown',e=>{const el=e.target.closest('.tal');if(!el)return;if(e.key==='Backspace'||e.key==='Delete'||e.key==='-'){e.preventDefault();el.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));}});
+$('trees').addEventListener('mouseover',e=>{const el=e.target.closest('.tal');if(el)showTip(el);});
+$('trees').addEventListener('focusin',e=>{const el=e.target.closest('.tal');if(el)showTip(el);});
+$('trees').addEventListener('mouseout',e=>{if(e.target.closest('.tal'))$('tip').hidden=true;});
+$('trees').addEventListener('focusout',()=>{$('tip').hidden=true;});
+$('reset').addEventListener('click',()=>{S.tal[S.cls]={};save();drawTrees();markDirty();});
+
+// ---------- gear ----------
+const byId=new Map();
+function armorOK(c,type,L){
+  if(!type||type==='Cloth'||type==='Miscellaneous') return true;
+  if(type==='Leather') return !['priest','mage','warlock'].includes(c);
+  if(type==='Mail') return c==='warrior'||c==='paladin'||((c==='hunter'||c==='shaman')&&L>=40);
+  if(type==='Plate') return (c==='warrior'||c==='paladin')&&L>=40;
+  return true;
+}
+function fits(it,slot,c){
+  const [id,name,es,type]=it;
+  if(it[6] && !(it[6]&BIT[c])) return false;
+  const arm=['Head','Shoulder','Chest','Wrist','Hands','Waist','Legs','Feet'];
+  if(arm.includes(slot)) return es===slot && armorOK(c,type,60);
+  if(slot==='Neck'||slot==='Back') return es===slot;
+  if(slot.startsWith('Finger')) return es==='Finger';
+  if(slot.startsWith('Trinket')) return es==='Trinket';
+  if(slot==='Main Hand') return (es==='Main Hand'||es==='One-Hand')?MELEE[c].one.includes(type):es==='Two-Hand'?MELEE[c].two.includes(type):false;
+  if(slot==='Off Hand'){
+    if(es==='Off Hand (Shield)') return SHIELD.has(c);
+    if(es==='Held In Off-hand') return true;
+    if(es==='One-Hand'||es==='Off Hand (Weapon)') return DUAL.has(c)&&MELEE[c].one.includes(type);
+    return false; }
+  if(slot==='Ranged'){ if(es==='Relic') return RELIC[c]===type; if(es==='Ranged'||es==='Thrown') return (RANGED[c]||[]).includes(type); return false; }
+  return false;
+}
+const statLine=st=>Object.entries(st).filter(([k])=>STATNAME[k]).map(([k,v])=>`${STATNAME[k]} ${v}`).join(', ');
+const twoHanded=()=>{const it=byId.get(Gr()['Main Hand']);return it&&it[2]==='Two-Hand';};
+function drawSlots(){
+  const L=level();
+  $('slots').innerHTML=SLOTS.map(sl=>{
+    const it=byId.get(Gr()[sl]); const off=sl==='Off Hand'&&twoHanded();
+    if(off) return `<button type="button" class="slot" disabled data-s="${sl}"><span class="iico none"></span><span><span class="k">${sl}</span><span class="n" style="color:var(--muted)">Not used with a two-handed weapon</span></span></button>`;
+    if(!it) return `<button type="button" class="slot" data-s="${sl}"><span class="iico none"></span><span><span class="k">${sl}</span><span class="n" style="color:var(--muted)">Empty</span></span></button>`;
+    const warn=it[4]>L?`<span class="w">Needs level ${it[4]} (you are ${L})</span>`:(!fits(it,sl,S.cls)?'<span class="w">Your class can\'t use this</span>':'');
+    return `<button type="button" class="slot" data-s="${sl}"><span class="iico bq${it[5]}" style="${it[11]>=0?ipos(it[11],36):''}"></span><span style="min-width:0"><span class="k">${sl}</span><span class="n q${it[5]}">${esc(it[1])}</span>${warn||`<span class="k">${esc(statLine(it[8]))}</span>`}</span></button>`;
+  }).join('');
+}
+let cur=null;
+function openPick(sl){cur=sl;$('pick-h').textContent=sl;$('q').value='';drawList();$('pick').showModal();$('q').focus();}
+function drawList(){
+  const q=$('q').value.trim().toLowerCase(), L=level(), lv=$('lvlonly').checked, src=$('srconly').checked;
+  const words=q.split(/\s+/).filter(Boolean);
+  const res=[];
+  for(const it of ID.items){
+    if(!fits(it,cur,S.cls)) continue;
+    if(lv && it[4]>L) continue;
+    if(src && (it[13]&2)) continue;
+    if(words.length){const hay=(it[1]+' '+it[12]).toLowerCase(); if(!words.every(w=>hay.includes(w))) continue;}
+    res.push(it);
+  }
+  res.sort((a,b)=>b[10]-a[10]||b[5]-a[5]||a[1].localeCompare(b[1]));
+  const shown=res.slice(0,200);
+  $('list').innerHTML=shown.length?shown.map(it=>`<button type="button" class="it" data-id="${it[0]}"><span class="iico bq${it[5]}" style="${it[11]>=0?ipos(it[11],32):''}"></span><span style="min-width:0"><span class="q${it[5]}" style="font-weight:600">${esc(it[1])}</span><span class="meta"> · <span class="${it[4]>L?'bad':''}">level ${it[4]}</span> · ilvl ${it[10]}${it[3]&&!['Miscellaneous'].includes(it[3])?' · '+esc(it[3]):''}${it[7]?' · '+(it[7]===1?'Alliance':'Horde'):''}</span><div class="meta">${esc(it[12])}</div></span></button>`).join('')+(res.length>200?`<p class="empty">Showing 200 of ${res.length}. Search to narrow it down.</p>`:'')
+    :`<p class="empty">No items match.${lv?' Try unticking "Only my level and below".':''}</p>`;
+}
+$('slots').addEventListener('click',e=>{const b=e.target.closest('.slot');if(b&&!b.disabled)openPick(b.dataset.s);});
+$('q').addEventListener('input',drawList);$('lvlonly').addEventListener('change',drawList);$('srconly').addEventListener('change',drawList);
+$('list').addEventListener('click',e=>{const b=e.target.closest('.it');if(!b)return;Gr()[cur]=+b.dataset.id;
+  if(cur==='Main Hand'&&twoHanded()) delete Gr()['Off Hand'];save();$('pick').close();drawSlots();markDirty();});
+$('clear').addEventListener('click',()=>{delete Gr()[cur];save();$('pick').close();drawSlots();markDirty();});
+$('close').addEventListener('click',()=>$('pick').close());
+
+// ---------- results ----------
+const n0=v=>Math.round(v).toLocaleString();
+function bars(det){
+  const rows=Object.entries(det||{}).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]); if(!rows.length) return '';
+  const m=rows[0][1];
+  return `<div class="brk">${rows.map(([k,v])=>`<div class="brow"><span class="t"><i style="width:${(v/m*100).toFixed(1)}%"></i>${esc(k)}</span><span class="v">${n0(v)}</span></div>`).join('')}</div>`;
+}
+function render(r){
+  let h='<div class="blk">';
+  const d=r.dps;
+  if(d){h+=`<div class="big b3"><div><small>Single-target DPS</small><strong>${n0(d.st)}</strong></div><div><small>Burst AoE DPS</small><strong>${n0(d.aoe)}</strong></div><div><small>Sustained AoE DPS</small><strong>${n0(d.aoe_sus)}</strong></div></div><p class="rot">Rotation: ${esc(d.rotation)}${d.note?'<br>'+esc(d.note):''}</p>${bars(d.st_detail)}`;}
+  else h+='<p class="note">No damage rotation is possible with these selections.</p>';
+  if(r.tps){h+=`</div><div class="blk"><h2>Threat</h2><div class="big"><div><small>Single-target TPS</small><strong>${n0(r.tps.st)}</strong></div><div><small>AoE TPS</small><strong>${n0(r.tps.aoe)}</strong></div></div>${r.tps.note?'<p class="rot">'+esc(r.tps.note)+'</p>':''}${bars(r.tps.st_detail)}`;}
+  if(r.hps){h+='</div><div class="blk">';const o=r.hps.oom_s==null?'30+ min':(r.hps.oom_s>=90?(r.hps.oom_s/60).toFixed(1)+' min':Math.round(r.hps.oom_s)+' s');
+    h+=`<h2>Healing</h2><div class="big"><div><small>Single-target HPS</small><strong>${n0(r.hps.hps)}</strong></div><div><small>Time until out of mana</small><strong>${o}</strong></div></div><p class="rot">${n0(r.hps.mana)} mana, spending ${n0(r.hps.spend)} a second at full output</p>${bars(r.hps.detail)}`;}
+  h+=`</div><div class="blk"><h2>Stats</h2><dl class="sheet">${r.sheet.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${typeof v==='number'?(Number.isInteger(v)?v:v.toFixed(1)):esc(v)}</dd>`).join('')}</dl></div>`;
+  $('out').innerHTML=h;$('out').dataset.has='1';$('stale').textContent='';
+}
+async function calculate(){
+  if(!py||busy) return; busy=true; for(const b of [$('calc'),$('calc2')]){b.disabled=true;b.textContent='Calculating…';}
+  try{
+    const gear=[]; for(const sl of SLOTS){const it=byId.get(Gr()[sl]); if(!it) continue; if(sl==='Off Hand'&&twoHanded()) continue;
+      gear.push({slot:sl.replace(/ \d$/,''),equip:it[2],type:it[3],stats:it[8],speed:it[9]});}
+    const payload=JSON.stringify({cls:S.cls[0].toUpperCase()+S.cls.slice(1),talents:T(),gear,role:S.role});
+    py.globals.set('payload',payload);
+    await new Promise(r=>setTimeout(r,20));
+    const out=py.runPython('engine.calculate(payload)');
+    render(JSON.parse(out)); dirty=false;
+  }catch(e){$('out').innerHTML=`<p class="note" style="color:var(--red)">The calculation failed: ${esc(String(e).split('\n').slice(-2).join(' '))}</p>`;}
+  busy=false; for(const b of [$('calc'),$('calc2')]){b.disabled=false;b.textContent='Calculate';}
+  $('h-res').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
+}
+$('calc').addEventListener('click',calculate);$('calc2').addEventListener('click',calculate);
+
+// ---------- wiring ----------
+$('classes').addEventListener('click',e=>{const b=e.target.closest('.cbtn');if(!b)return;S.cls=b.dataset.c;save();drawClasses();drawRoles();drawTrees();drawSlots();
+  $('out').innerHTML='<p class="note">Choose your talents and gear, then press Calculate.</p>';delete $('out').dataset.has;$('stale').textContent='';});
+$('roles').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;S.role=b.dataset.role;save();drawRoles();markDirty();});
+
+// ---------- build code (debugging) ----------
+const b64e=str=>btoa(unescape(encodeURIComponent(str))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const b64d=str=>{str=str.replace(/-/g,'+').replace(/_/g,'/');while(str.length%4)str+='=';return decodeURIComponent(escape(atob(str)));};
+function buildCode(){return 'FTS1.'+b64e(JSON.stringify({c:S.cls,r:S.role,t:T(),g:Gr()}));}
+const showCode=()=>{$('code').value=buildCode();};
+$('dbg').addEventListener('toggle',()=>{if($('dbg').open)showCode();});
+const _save=save; save=()=>{_save();if($('dbg').open)showCode();};
+$('copy').addEventListener('click',async()=>{showCode();
+  try{await navigator.clipboard.writeText($('code').value);$('copymsg').textContent='Copied';}
+  catch(e){$('code').focus();$('code').select();$('copymsg').textContent='Press Ctrl+C to copy the selected code';}});
+$('loadcode').addEventListener('click',()=>{
+  try{
+    const raw=$('paste').value.trim(); if(!raw.startsWith('FTS1.'))throw new Error('not a build code');
+    const d=JSON.parse(b64d(raw.slice(5)));
+    if(!CLASSES.includes(d.c)||!ROLES[d.c].includes(d.r)||typeof d.t!=='object'||typeof d.g!=='object')throw new Error('bad code');
+    S.cls=d.c;S.role=d.r;S.tal[d.c]=d.t||{};S.gear[d.c]=d.g||{};save();
+    drawClasses();drawRoles();drawTrees();drawSlots();markDirty();
+    $('loadmsg').textContent='Build loaded';$('paste').value='';
+  }catch(e){$('loadmsg').textContent='That is not a valid build code';}
+});
+
+async function boot(){
+  try{
+    const [td,items]=await Promise.all([fetch('talents.json').then(r=>r.json()),fetch('items.json').then(r=>r.json())]);
+    TD=td; ID={grid:{size:36,cols:40,rows:36},items}; for(const it of ID.items) byId.set(it[0],it);
+    drawClasses();drawRoles();drawTrees();drawSlots();
+  }catch(e){$('out').innerHTML='<p class="note" style="color:var(--red)">Could not load the talent and item data.</p>';return;}
+  try{
+    if(typeof loadPyodide!=='function') throw new Error('Python runtime script was blocked');
+    const base=new URL('pyo/',location.href).href;
+    // The viewer will not serve .zip files, so the Python standard library ships as base64 text
+    const realFetch=window.fetch;
+    window.fetch=function(u,o){const s=String(u&&u.url||u);
+      if(!s.endsWith('python_stdlib.zip'))return realFetch.call(window,u,o);
+      return realFetch.call(window,'pyo/python_stdlib.zip.b64.txt').then(r=>{if(!r.ok)throw new Error('standard library missing');return r.text();})
+        .then(t=>{const bin=atob(t.trim()),n=bin.length,a=new Uint8Array(n);for(let i=0;i<n;i++)a[i]=bin.charCodeAt(i);
+          return new Response(a,{status:200,headers:{'content-type':'application/zip'}});});};
+    py=await Promise.race([loadPyodide({indexURL:base}),new Promise((_,rej)=>setTimeout(()=>rej(new Error('timed out after 90 s')),90000))]);
+    window.fetch=realFetch;
+    const files=['model.py','ret60.py','tank60.py','heal.py','lp.py','engine.py','ranks.json','learn.json','rankcast.json'];
+    py.FS.mkdirTree('/calc');
+    for(const f of files){const t=await fetch('py/'+f+(f.endsWith('.py')?'.txt':'')).then(r=>{if(!r.ok)throw new Error(f);return r.text();});py.FS.writeFile('/calc/'+f,t);}
+    py.runPython("import sys; sys.path.insert(0,'/calc'); import engine");
+    $('load').className='load ok'; $('load').querySelector('span').textContent='Calculator ready';
+    $('calc').disabled=false; $('calc2').disabled=false;
+  }catch(e){py=null;console.error(e);$('load').className='load err';$('load').querySelector('span').textContent='The calculator engine could not load ('+String(e&&e.message||e).slice(0,120)+')';}
+}
+boot();
+}
+</script>
+</body>
+</html>

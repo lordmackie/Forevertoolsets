@@ -1,0 +1,59 @@
+"""Tiny linear-program solver (maximise c.x subject to A x <= b, lo <= x <= hi) for the rotation planners.
+
+Same interface as the parts of scipy.optimize.linprog the models use (it minimises c), so the calculator can run in the
+browser without scipy. Problems here have at most ~20 variables and a handful of constraints, so a dense tableau simplex
+with Bland's rule is plenty. Lower bounds are shifted out; upper bounds become rows.
+"""
+
+
+class Result:
+    def __init__(self, x, fun, success):
+        self.x, self.fun, self.success = x, fun, success
+
+
+def linprog(c, A_ub=None, b_ub=None, bounds=None, method=None):
+    n = len(c)
+    bounds = bounds or [(0, None)] * n
+    lo = [float(b[0] or 0.0) for b in bounds]
+    hi = [b[1] for b in bounds]
+    A = [list(map(float, row)) for row in (A_ub or [])]
+    b = [float(v) for v in (b_ub or [])]
+    # shift x = lo + y, y >= 0
+    for i, row in enumerate(A):
+        b[i] -= sum(row[j] * lo[j] for j in range(n))
+    for j in range(n):
+        if hi[j] is not None:
+            row = [0.0] * n; row[j] = 1.0
+            A.append(row); b.append(float(hi[j]) - lo[j])
+    m = len(A)
+    if any(v < -1e-9 for v in b):
+        return Result([float(v) for v in lo], float(sum(c[j] * lo[j] for j in range(n))), False)
+    # tableau: maximise -c.y  ->  rows A y + s = b
+    T = [A[i] + [1.0 if k == i else 0.0 for k in range(m)] + [max(0.0, b[i])] for i in range(m)]
+    z = [ci for ci in c] + [0.0] * m + [0.0]                 # reduced costs for minimising c.y
+    basis = [n + i for i in range(m)]
+    for _ in range(500):
+        col = next((j for j in range(n + m) if z[j] < -1e-12), None)       # Bland: first improving column
+        if col is None: break
+        best, row = None, None
+        for i in range(m):
+            a = T[i][col]
+            if a > 1e-12:
+                r = T[i][-1] / a
+                if best is None or r < best - 1e-12 or (abs(r - best) <= 1e-12 and basis[i] < basis[row]):
+                    best, row = r, i
+        if row is None:
+            return Result([float(v) for v in lo], float('-inf'), False)      # unbounded (cannot happen with caps)
+        p = T[row][col]
+        T[row] = [v / p for v in T[row]]
+        for i in range(m):
+            if i != row and T[i][col] != 0:
+                f = T[i][col]
+                T[i] = [vi - f * vr for vi, vr in zip(T[i], T[row])]
+        f = z[col]
+        z = [vz - f * vr for vz, vr in zip(z, T[row])]
+        basis[row] = col
+    y = [0.0] * (n + m)
+    for i, bi in enumerate(basis): y[bi] = T[i][-1]
+    x = [lo[j] + y[j] for j in range(n)]
+    return Result(x, float(sum(c[j] * x[j] for j in range(n))), True)

@@ -1,0 +1,346 @@
+"""
+Level-60 Protection Paladin tank model (WoW Forever).
+
+Spell and talent values: Wowhead's live WoW Forever data (Forever Tool Set project lists).
+Where Wowhead doesn't give a number, Classic formulas are used (project rule).
+Threat multipliers are additive (user rule): Righteous Fury +33% all and +90% more for Holy,
+Holy Shield +20%, Iron Creed +30% on Holy Strike -> e.g. Holy Strike's Holy part = 1 + .33 + .90 + .30.
+
+Single target: level-63 raid boss, tank in front (boss can parry), 180 s, boss swings every 2.0 s
+for 5,000 before armor. AoE: four level-60 elites, each swinging every 2.0 s for 2,000 before armor.
+"""
+DOT_CRIT = False      # Forever: periodic damage can crit; off by default so the Ret/tank doc numbers stay as published
+import json, math, re, copy
+
+BASE = dict(strength=105, agility=65, stamina=100, intellect=70, spirit=82)   # Human paladin, level 60
+BASE_HP, BASE_MANA = 1381, 1512
+KINGS = 1.10
+DEVOTION = 735                     # Devotion Aura rank 7
+
+# live Forever spell values (max rank)
+HOLY_STRIKE = dict(pct=0.50, flat=109, coef=0.429, cd=10, mana=20)
+HOLY_SHIELD = dict(dmg=221, coef=0.05, cd=10, charges=4, block=30, mana=240)
+CONSEC = dict(dmg=96 + 216, coef=0.333, cd=8, mana=565)        # 96 + 216 to the first 4 enemies, over 8 s
+SEALS = {   # per-swing proc, judgement, mana
+    'righteousness': dict(swing=(2068 / 87 + 2068 / 25) / 2, swing_coef=(0.0765 + 0.12) / 2, speed_scaled=True,
+                          judge=195, judge_coef=0.5, mana=200),
+    'fury': dict(swing=35, swing_coef=0.05, speed_scaled=False, judge=175, judge_coef=0.429, mana=200, absorb=0.5),
+}
+JUDGE_MANA = 0.06 * BASE_MANA
+
+TARGETS = {
+    'boss': dict(level=63, armor=3731, swing=5000, speed=2.0, miss=9, dodge=6.5, parry=14, glance=0.40,
+                 glance_mult=0.65, crit_sup=1.8, spell_miss=17, skill_diff=15),
+    'elite': dict(level=60, armor=3400, swing=2000, speed=2.0, miss=5, dodge=5, parry=5, glance=0.10,
+                  glance_mult=0.95, crit_sup=0, spell_miss=4, skill_diff=0),
+}
+
+
+def talents_effects(t):
+    g = t.get
+    return dict(
+        redoubt=6 * g('Redoubt', 0), shield_spec_bv=0.15 * g('Shield Specialization', 0),
+        shield_spec_mana=0.5 * g('Shield Specialization', 0), toughness=0.02 * g('Toughness', 0),
+        swift=g("Swift Judgement", 0) > 0 and g("Templar's Bulwark", 0) > 0,
+        irf=0.03 * g('Improved Righteous Fury', 0), defense=4 * g('Anticipation', 0),
+        holy_shield=g('Holy Shield', 0) > 0, reckoning=0.08 * g('Reckoning', 0),
+        iron_creed=0.10 * g('Iron Creed', 0), iron_creed_dr=0.02 * g('Iron Creed', 0),
+        shieldsworn=g('Shieldsworn', 0) > 0, hit=g('Precision', 0), parry=g('Deflection', 0),
+        crit=2 * g('Conviction', 0), str_mult=0.02 * g('Divine Strength', 0), int_mult=0.02 * g('Divine Intellect', 0),
+        seal_mult=0.03 * g('Improved Seals', 0), judge_cd=10 - g('Improved Judgement', 0),
+        mana_instant=1 - 0.02 * g('Benediction', 0), holy_cost=1 - 0.2 * g('Holy Conduit', 0),
+        spell_hit=4 * g('Divine Precision', 0), reverence=0.15 * g('Reverence', 0),
+        sanct=g('Sanctified Judgement', 0) / 3, consec_ground=0.05 * g('Consecrated Ground', 0),
+        two_hand=0,
+    )
+
+
+def char_stats(gear, tal):
+    s = {k: 0.0 for k in ('strength', 'agility', 'stamina', 'intellect', 'spirit', 'attack_power', 'crit', 'hit',
+                          'haste', 'expertise', 'spell_power', 'spell_damage', 'holy_damage', 'spell_healing', 'mp5',
+                          'armor', 'weapon_dps', 'defense', 'dodge', 'parry', 'block', 'block_rating', 'hp5')}
+    for k, v in BASE.items(): s[k] += v
+    for k, v in gear.items():
+        if k in s: s[k] += v
+    for k in ('strength', 'agility', 'stamina', 'intellect', 'spirit'): s[k] *= KINGS
+    s['strength'] *= 1 + tal['str_mult']; s['intellect'] *= 1 + tal['int_mult']
+    s['hp'] = BASE_HP + 20 + (s['stamina'] - 20) * 10
+    s['mana'] = BASE_MANA + 15 * s['intellect']
+    s['armor_total'] = s['armor'] * (1 + tal['toughness']) + 2 * s['agility'] + DEVOTION
+    s['defense_skill'] = 5 * LEVEL + s['defense'] + tal['defense']
+    s['ap'] = 3 * LEVEL - 20 + 2 * s['strength'] + s['attack_power']
+    s['sp'] = s['spell_power'] + s['spell_damage'] + s['holy_damage'] + s['spell_healing'] / 3
+    lv = max(0.2, LEVEL / 60)                    # Agility / Intellect per 1% crit scale with level
+    s['mcrit'] = (0.65 + s['agility'] / (20 * lv) + s['crit'] + tal['crit']) / 100
+    s['scrit'] = (3.3 + s['intellect'] / (54 * lv) + s['crit'] + tal['crit']) / 100
+    s['block_value'] = (s['block'] + s['strength'] / 20) * (1 + tal['shield_spec_bv'])
+    return s
+
+
+def defense_table(s, tal, tgt, hs_uptime, redoubt_uptime):
+    """Attack table of the mob hitting the tank (one roll). Returns fractions and damage-taken numbers."""
+    d = (s['defense_skill'] - 5 * LEVEL) * 0.04 - tgt['skill_diff'] * 0.04
+    miss = 5 + d
+    dodge = 0.65 + s['agility'] / 20 + s['dodge'] + d
+    parry = 5 + s['parry'] + tal['parry'] + d
+    block = 5 + s['block_rating'] + d + hs_uptime * HOLY_SHIELD['block'] + redoubt_uptime * tal['redoubt']
+    crit = max(0.0, 5 + tgt['skill_diff'] * 0.04 - (s['defense_skill'] - 5 * LEVEL) * 0.04)
+    crush = 15.0 if tgt['level'] - LEVEL >= 3 else 0.0
+    order = [('miss', miss), ('dodge', dodge), ('parry', parry), ('block', block), ('crit', crit), ('crush', crush)]
+    left, t = 100.0, {}
+    for k, v in order:
+        v = max(0.0, min(v, left)); t[k] = v / 100; left -= v
+    t['hit'] = left / 100
+    t['avoid_block_sum'] = miss + dodge + parry + block      # 102.4% pushes crushing blows off the table
+    return t
+
+
+def dr_armor(armor, attacker_level):
+    return min(0.75, armor / (armor + 400 + 85 * attacker_level))
+
+
+JOTC = 161 * 1.15          # Judgement of the Crusader: up to +161 Holy damage taken (+15% Improved SotC, baseline in Forever),
+                           # scaled by each ability's spell power coefficient (Classic rule), i.e. like +185 spell power
+
+
+def tank(gear, w, tal, seal='righteousness', fight=180.0, scenario='boss', n=1, detail=False, force_consec=False, jotc=False):
+    """w: weapon dict (speed, avg damage). Returns per-second numbers for the scenario."""
+    tgt = TARGETS[scenario]
+    s = char_stats(gear, tal)
+    sp = s['sp']
+    # ---- incoming swings, Holy Shield, Redoubt ----
+    swings_in = n / tgt['speed']
+    # first pass block chance with Holy Shield up (it lasts 10 s on a 10 s cooldown; capped by 4 charges)
+    hs_up = 1.0 if tal['holy_shield'] else 0.0
+    red_up = 0.0
+    for _ in range(4):
+        tb = defense_table(s, tal, tgt, hs_up, red_up)
+        landed = swings_in * (1 - tb['miss'] - tb['dodge'] - tb['parry'])
+        blocks = swings_in * tb['block']
+        hs_blocks_wanted = swings_in * min(tb['block'], 1)
+        hs_cap = HOLY_SHIELD['charges'] / HOLY_SHIELD['cd']
+        if tal['holy_shield'] and hs_blocks_wanted > hs_cap:
+            hs_up = hs_cap / hs_blocks_wanted          # charges run out early in the 10 s window
+        # Redoubt: 10% of damaging hits proc it, lasts 10 s or 5 blocks
+        procs = 0.10 * landed
+        red_up = min(1.0, procs * min(10.0, 5 / max(blocks, 1e-6))) if tal['redoubt'] else 0.0
+    tb = defense_table(s, tal, tgt, hs_up, red_up)
+    blocks = swings_in * tb['block']
+    hs_blocks = min(blocks, HOLY_SHIELD['charges'] / HOLY_SHIELD['cd']) if tal['holy_shield'] else 0.0
+    # ---- damage taken ----
+    raw = tgt['swing'] * (1 - dr_armor(s['armor_total'], tgt['level']))
+    ic_up = 1.0 if tal['shieldsworn'] else 0.6          # Holy Strike every 6 s (Shieldsworn) or 10 s; buff lasts 6 s
+    red = tal['irf'] + tal['iron_creed_dr'] * ic_up      # additive
+    per_swing = raw * (tb['hit'] + 2 * tb['crit'] + 1.5 * tb['crush']) + tb['block'] * max(0.0, raw - s['block_value'])
+    dtps = swings_in * per_swing * (1 - red)
+
+    # ---- our attacks (vs the primary target) ----
+    hit = s['hit'] + tal['hit']
+    miss = max(0.0, tgt['miss'] - hit) / 100
+    dodge = max(0.0, tgt['dodge'] - s['expertise']) / 100
+    parry = tgt['parry'] / 100
+    glance = tgt['glance']
+    crit_w = max(0.0, min(s['mcrit'] - tgt['crit_sup'] / 100, 1 - miss - dodge - parry - glance))
+    hit_w = 1 - miss - dodge - parry - glance - crit_w
+    crit_y = max(0.0, min(s['mcrit'] - tgt['crit_sup'] / 100, 1 - miss - dodge - parry))
+    hit_y = 1 - miss - dodge - parry - crit_y
+    spell_hit = 1 - max(0.01, (tgt['spell_miss'] - hit - tal['spell_hit']) / 100)
+    arm = 1 - dr_armor(tgt['armor'], LEVEL)
+    speed = w['speed'] / (1 + s['haste'] / 100)
+    wdmg = w['dps'] * w['speed'] + s['ap'] / 14 * w['speed']
+
+    rf_all, rf_holy = (0.33, 0.90) if RF_ON else (0.0, 0.0)
+    T_phys, T_holy = 1 + rf_all, 1 + rf_all + rf_holy
+    br, th = {}, {}
+
+    def add(name, dmg, mult, targets=1):
+        br[name] = br.get(name, 0) + dmg
+        th[name] = th.get(name, 0) + dmg * mult
+
+    # white swings + Reckoning extra attacks
+    r_ = blocks * tal['reckoning']
+    extra = r_ / (1 + r_ * 1.5)          # can't proc from blocks more than once per 1.5 s
+    white_rate = 1 / speed + extra
+    land_w = 1 - miss - dodge - parry
+    add('Auto-attack', white_rate * wdmg * (hit_w + 2 * crit_w + glance * tgt['glance_mult']) * arm, T_phys)
+    # seal procs on landed melee
+    S = SEALS[seal]
+    seal_mult = 1 + tal['seal_mult']
+    jc = JOTC if jotc else 0.0
+    per = (S['swing'] * (w['speed'] / 3.0 if S['speed_scaled'] else 1) + S['swing_coef'] * (sp + jc)) * seal_mult
+    hs_rate = 1 / (HOLY_STRIKE['cd'] - (4 if tal['shieldsworn'] else 0)) if HS_ON else 0.0
+    seal_dps = (white_rate * land_w + hs_rate * (1 - miss - dodge - parry)) * per
+    add('Seal of ' + seal.capitalize(), seal_dps, T_holy)
+    # Holy Strike
+    hs_phys = HOLY_STRIKE['pct'] * wdmg * arm * (hit_y + 2 * crit_y)
+    hs_holy = (HOLY_STRIKE['flat'] + HOLY_STRIKE['coef'] * (sp + jc)) * (hit_y + 2 * crit_y)
+    add('Holy Strike (weapon part)', hs_rate * hs_phys, T_phys + tal['iron_creed'])
+    add('Holy Strike (Holy part)', hs_rate * hs_holy, T_holy + tal['iron_creed'])
+    # Holy Shield: blocked attacks + Shieldsworn Holy Strikes
+    hsd = (HOLY_SHIELD['dmg'] + HOLY_SHIELD['coef'] * (sp + jc)) * spell_hit * (1 + 0.5 * s['scrit'])
+    hsd_add = (HOLY_SHIELD['dmg'] + HOLY_SHIELD['coef'] * sp) * spell_hit * (1 + 0.5 * s['scrit'])   # adds don't have the debuff
+    if tal['holy_shield']:
+        add('Holy Shield', hs_blocks * hsd, T_holy + 0.20)
+        if tal['shieldsworn']:
+            add('Holy Shield (from Holy Strike)', hs_rate * (1 - miss - dodge - parry) * hsd, T_holy + 0.20)
+    # Judgement (+ Swift Judgement)
+    jrate = (1 / tal['judge_cd'] + (1 / 60 if tal['swift'] else 0)) if J_ON else 0.0
+    jd = (S['judge'] + S['judge_coef'] * (sp + jc)) * seal_mult * spell_hit * (1 + 0.5 * s['scrit'])
+    add('Judgement', jrate * jd, T_holy)
+    # mana: everything except Consecration is cast on cooldown; Consecration gets whatever mana is left
+    spend = (HOLY_SHIELD['mana'] / HOLY_SHIELD['cd'] + HOLY_STRIKE['mana'] * hs_rate + S['mana'] / 30) * tal['mana_instant'] \
+        + JUDGE_MANA * jrate * tal['mana_instant'] - jrate * tal['sanct'] * 0.6 * S['mana']
+    p_block_3s = 1 - math.exp(-blocks * 3)
+    # Shield Specialization: 4% of max mana on a block (3 s cooldown); with Shieldsworn every landed Holy Strike also triggers it,
+    # without using that cooldown (talent tooltip)
+    ss_hs = tal['shield_spec_mana'] * hs_rate * (1 - miss - dodge - parry) * 0.04 * s['mana'] if tal['shieldsworn'] else 0.0
+    gain = tal['shield_spec_mana'] * p_block_3s * 0.04 * s['mana'] / 3 + ss_hs + s['mp5'] / 5 + tal['reverence'] * (15 + s['spirit'] / 5) / 2
+    consec_cost = CONSEC['mana'] * tal['holy_cost'] * tal['mana_instant'] / CONSEC['cd']
+    if jotc: spend += 160 * tal['mana_instant'] / fight
+    budget = s['mana'] * POOL_SCALE / fight + gain - spend
+    consec_frac = 0.0 if consec_cost <= 0 or CONSEC['dmg'] <= 0 else (1.0 if force_consec else max(0.0, min(1.0, budget / consec_cost)))
+    spend += consec_cost * consec_frac
+    # Consecration (first 4 enemies)
+    cd = (CONSEC['dmg'] + CONSEC['coef'] * sp) * spell_hit * (1 + tal['consec_ground']) / CONSEC['cd'] * consec_frac * ((1 + 0.5 * s['scrit']) if DOT_CRIT else 1)
+    add('Consecration', cd * min(n, 4), T_holy)
+    # absorb from Seal of Fury
+    if seal == 'fury':
+        dtps -= min(dtps, S['absorb'] * seal_dps)
+
+    dps = sum(br.values()); tps = sum(th.values())
+    out = dict(consec_frac=consec_frac, mana_left=(s['mana'] * POOL_SCALE + (gain - spend) * fight), dps=dps, tps=tps, dtps=dtps, ttl=s['hp'] / max(dtps, 1e-9), mana_net=gain - spend,
+               crit_immune=tb['crit'] == 0, crush=tb['crush'], table=tb, stats=s, hs_up=hs_up, redoubt_up=red_up)
+    if scenario == 'elite' and n > 1:
+        # threat on each add (not the primary target): Consecration + its share of Holy Shield blocks
+        add_t = (cd * T_holy) + (hs_blocks * hsd_add * (T_holy + 0.20) / n if tal['holy_shield'] else 0)
+        out['tps_per_add'] = add_t
+        out['tps_primary'] = tps - add_t * (n - 1)
+    if detail:
+        out['breakdown'] = br; out['threat'] = th
+    return out
+
+
+# ---------------- gear ----------------
+ARMOR_SLOTS = ['Head', 'Shoulder', 'Chest', 'Wrist', 'Hands', 'Waist', 'Legs', 'Feet']
+OTHER = {'Neck': 'Neck', 'Back': 'Back', 'Finger': 'Ring', 'Trinket': 'Trinket'}
+SLOTS = ARMOR_SLOTS + ['Neck', 'Back', 'Ring', 'Ring2', 'Trinket', 'Trinket2', 'Weapon', 'Shield', 'Libram']
+
+
+def load_items(path, faction=0):
+    D = json.load(open(path))
+    pool = {k: [] for k in ARMOR_SLOTS + ['Neck', 'Back', 'Ring', 'Trinket', 'Weapon', 'Shield', 'Libram']}
+    for it in D['items']:
+        name, slot, typ, ilvl, req, src, stxt, q, fac, mask, iid, st, prof, flags, skillreq = it[:15]
+        if req > 60 or (flags & 2) or (mask and not mask & 2) or skillreq: continue
+        if faction and fac and fac != faction: continue
+        rec = dict(name=name, slot=slot, type=typ, ilvl=ilvl, req=req, src=src, stats=st, text=stxt, id=iid, fac=fac)
+        if slot in ARMOR_SLOTS and typ == 'Plate':
+            pool[slot].append(rec)
+        elif slot in OTHER:
+            pool[OTHER[slot]].append(rec)
+        elif slot == 'Relic' and typ == 'Libram':
+            pool['Libram'].append(rec)
+        elif slot == 'Off Hand (Shield)':
+            pool['Shield'].append(rec)
+        elif slot in ('One-Hand', 'Main Hand') and typ in ('Axe', 'Mace', 'Sword'):
+            m = re.search(r'speed ([\d.]+)', stxt)
+            rec['speed'] = float(m.group(1)) if m else 2.6
+            rec['dps'] = st.get('weapon_dps', 0)
+            pool['Weapon'].append(rec)
+    return pool
+
+
+def total_stats(sel):
+    out = {}
+    for k, it in sel.items():
+        if not it: continue
+        for s, v in it['stats'].items():
+            if k == 'Weapon' and s == 'weapon_dps': continue
+            out[s] = out.get(s, 0) + v
+    return out
+
+
+NO_WEAPON = dict(name='(none)', speed=2.0, dps=1.0, stats={})
+
+
+def score(sel, tal, seal='righteousness', w_surv=0.6):
+    """Tank score: 60% survival (seconds to live vs the boss, no healing), 40% single-target threat.
+    Not crit-immune (defense below 440) is heavily penalised."""
+    r = tank(total_stats(sel), sel.get('Weapon') or NO_WEAPON, tal, seal)
+    v = w_surv * math.log(r['ttl']) + (1 - w_surv) * math.log(max(r['tps'], 1))
+    if not r['crit_immune']:
+        v -= 0.5 + 0.05 * r['table']['crit'] * 100
+    return v, r
+
+
+def optimise(pool, tal, seal='righteousness', rounds=8, w_surv=0.6):
+    sel = {s: None for s in SLOTS}
+    for _ in range(rounds):
+        changed = False
+        for s in SLOTS:
+            cands = pool['Ring' if s.startswith('Ring') else 'Trinket' if s.startswith('Trinket') else s]
+            other = {'Ring': 'Ring2', 'Ring2': 'Ring', 'Trinket': 'Trinket2', 'Trinket2': 'Trinket'}.get(s)
+            best, bestv = sel[s], score(sel, tal, seal, w_surv)[0] if sel[s] else -1e9
+            for c in cands:
+                if other and sel.get(other) and sel[other]['name'] == c['name']: continue
+                trial = dict(sel); trial[s] = c
+                v = score(trial, tal, seal, w_surv)[0]
+                if v > bestv + 1e-9: best, bestv = c, v
+            if best is not sel[s]: sel[s] = best; changed = True
+        if not changed: break
+    return sel, score(sel, tal, seal, w_surv)
+
+
+PROT_CORE = {'Redoubt': 5, 'Precision': 3, 'Sacred Duty': 2, 'Shield Specialization': 2, 'Toughness': 5,
+             "Templar's Bulwark": 1, 'Swift Judgement': 1, 'Improved Righteous Fury': 3, 'Anticipation': 5,
+             'Holy Shield': 1, 'Reckoning': 5, 'Iron Creed': 3, 'Shieldsworn': 1}      # 37 points
+OPTIONS = {
+    'A: Ret 14 (Deflection 5, Benediction 5, Improved Judgement 2, Conviction 2)':
+        dict(PROT_CORE, Deflection=5, Benediction=5, **{'Improved Judgement': 2, 'Conviction': 2}),
+    'B: Holy 14 (Divine Strength 5, Improved Seals 5, Reverence 2, Holy Conduit 2)':
+        dict(PROT_CORE, **{'Divine Strength': 5, 'Improved Seals': 5, 'Reverence': 2, 'Holy Conduit': 2}),
+    'C: Ret 5 + Holy 9 (Deflection 5, Divine Strength 4, Improved Seals 5)':
+        dict(PROT_CORE, Deflection=5, **{'Divine Strength': 4, 'Improved Seals': 5}),
+    'D: Ret 8 + Holy 6 (Deflection 5, Conviction 3, Divine Strength 5, Spiritual Focus 1)':
+        dict(PROT_CORE, Deflection=5, Conviction=3, **{'Divine Strength': 5, 'Spiritual Focus': 1}),
+    'E: Prot 51 (core + Divine Intellect 5, Guardian\'s Favor 2, Imp. Hammer of Justice 3, Stoicism 2) + Ret 2':
+        dict(PROT_CORE, **{'Divine Intellect': 5, "Guardian's Favor": 2, 'Improved Hammer of Justice': 3, 'Stoicism': 2}, Deflection=2),
+}
+
+
+# ---------------- calculator: level scaling ----------------
+LEVEL = 60
+_ORIG = None
+POOL_SCALE = 1.0   # sustained AoE: the share of the mana bar one pull may use (set by the class model)
+HS_ON = J_ON = RF_ON = True     # Holy Strike (6), Judgement (4), Righteous Fury (10) learned yet
+MODE = 'elite'     # set by model.py: 'elite' makes the single target an elite of your level
+
+
+def apply_level(level, R, lin):
+    global _ORIG, LEVEL, BASE_HP, BASE_MANA, DEVOTION, JUDGE_MANA, JOTC, KINGS, HS_ON, J_ON, RF_ON
+    if _ORIG is None:
+        _ORIG = copy.deepcopy(dict(BASE=BASE, HOLY_STRIKE=HOLY_STRIKE, HOLY_SHIELD=HOLY_SHIELD, CONSEC=CONSEC, SEALS=SEALS,
+                                   BASE_HP=BASE_HP, BASE_MANA=BASE_MANA, DEVOTION=DEVOTION, TARGETS=TARGETS,
+                                   JOTC=JOTC, KINGS=KINGS))
+    O = _ORIG
+    LEVEL = level
+    for k_ in TARGETS: TARGETS[k_].clear(); TARGETS[k_].update(O['TARGETS'][k_])
+    p = lambda n, m='amt', talent=False: R(n, m, 'paladin', talent)
+    HS_ON, J_ON, RF_ON = p('Holy Strike', 'avail') > 0, p('Judgement', 'avail') > 0, p('Righteous Fury', 'avail') > 0
+    for k, v in O['BASE'].items(): BASE[k] = 20 + (v - 20) * (level - 1) / 59
+    HOLY_STRIKE.update(flat=O['HOLY_STRIKE']['flat'] * p('Holy Strike'), mana=O['HOLY_STRIKE']['mana'] * p('Holy Strike', 'cost'))
+    HOLY_SHIELD.update(dmg=O['HOLY_SHIELD']['dmg'] * p('Holy Shield', talent=True), mana=O['HOLY_SHIELD']['mana'] * p('Holy Shield', 'cost'))
+    CONSEC.update(dmg=O['CONSEC']['dmg'] * p('Consecration') * (p('Consecration', 'avail') > 0), mana=O['CONSEC']['mana'] * p('Consecration', 'cost'))
+    r_sor, r_sof = p('Seal of Righteousness', 'cost'), p('Seal of Fury', 'cost') * (p('Seal of Fury', 'avail') > 0)
+    SEALS['righteousness'].update(swing=O['SEALS']['righteousness']['swing'] * r_sor, judge=O['SEALS']['righteousness']['judge'] * r_sor,
+                                  mana=O['SEALS']['righteousness']['mana'] * r_sor)
+    SEALS['fury'].update(swing=O['SEALS']['fury']['swing'] * r_sof, judge=O['SEALS']['fury']['judge'] * r_sof,
+                         mana=O['SEALS']['fury']['mana'] * max(r_sof, 0.01))
+    BASE_HP, BASE_MANA = O['BASE_HP'] * lin(), O['BASE_MANA'] * lin()
+    DEVOTION = O['DEVOTION'] * p('Devotion Aura')
+    JUDGE_MANA = 0.06 * BASE_MANA
+    JOTC = O['JOTC'] * p('Seal of the Crusader') * (p('Seal of the Crusader', 'avail') > 0)
+    KINGS = O['KINGS'] if p('Blessing of Kings', 'avail') > 0 else 1.0
+    TARGETS['boss'].update(level=level + 3, armor=3731 * (level + 3) / 63, swing=5000 * lin(1.5))
+    TARGETS['elite'].update(level=level, armor=3400 * level / 60, swing=2000 * lin(1.5))
+    if MODE != 'chart': TARGETS['boss'].update(TARGETS['elite'])
