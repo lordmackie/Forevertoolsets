@@ -1,0 +1,500 @@
+-- Forever Toolset model: Lua port of the shared part of site/calc/py/model.py.
+-- It mirrors the Python function by function (same names, same operand order) so the two can be compared side by
+-- side; tools/golden checks they give the same numbers. Python module globals are fields of M (M.LV, M.FIGHT, ...).
+local _, ns = ...
+local Py = ns.Py
+local truthy, b2n, iff, psum, get = Py.truthy, Py.b, Py.iff, Py.sum, Py.get
+local max, min, ceil = math.max, math.min, math.ceil
+local D = ns.ModelData
+
+local M = {}
+ns.Model = M
+M.FN = {}        -- class name -> model function (filled by the class files, wrapped by M.with_fight)
+
+M.FIGHT = 120.0
+M.RESHIFT = { false }   -- a Cat Form build that shifts out to cast: one Cat Form shift back per pull is charged
+M.ST_FIGHT, M.AOE_FIGHT = 120.0, 30.0
+M.SUSTAIN, M.SUSTAIN_WINDOW = false, 120.0
+
+function M.pool_scale()
+  if M.SUSTAIN and M.FIGHT < M.ST_FIGHT then return M.FIGHT / M.SUSTAIN_WINDOW end
+  return 1.0
+end
+
+M.B, M.G = {}, {}       -- filled by the engine: B[key] = {class, talents}, G[key] = gear profile
+M.RANKS = D.RANKS
+M.LV = 60
+M.CLS = { "warrior" }
+M.TGT = {}
+M.MODE = "elite"
+
+function M.set_level(level)
+  M.LV = level
+  local LV = level
+  M.RAGE_C = 0.0091107836 * LV * LV + 3.225598133 * LV + 4.2652911
+  local T = M.TGT
+  for k in pairs(T) do T[k] = nil end
+  T.boss = { miss = 9, dodge = 6.5, parry = 14, glance = 0.40, gm = 0.65, sup = 1.8, smiss = 17, armor = 3731 * (LV + 3) / 63, n = 1 }
+  T.aoe = { miss = 5, dodge = 5, parry = 5, glance = 0.10, gm = 0.95, sup = 0, smiss = 4, armor = 3400 * LV / 60, n = 4 }
+  T.elite1 = Py.copy(T.aoe, { n = 1 })
+  if M.MODE ~= "chart" then T.boss = Py.copy(T.elite1) end
+  M.INC1 = iff(M.MODE == "chart", 2500, 1000)
+end
+
+local function set(list) local s = {} for _, x in ipairs(list) do s[x] = true end return s end
+M.TALENT_SPELLS = {
+  warrior = set({ "Bloodthirst", "Mortal Strike", "Shield Slam" }),
+  paladin = set({ "Holy Shield", "Holy Shock", "Light's Vigil", "Seal of Command" }),
+  hunter = set({ "Counterattack", "Sniper Shot", "Summon Hawk", "Trueshot Aura" }),
+  rogue = set({ "Death Mark", "Mutilate" }),
+  priest = set({ "Blackout", "Holy Nova", "Mind Flay", "Penance", "Prayer of Mending" }),
+  shaman = set({ "Mana Tide Totem", "Riptide" }),
+  mage = set({ "Arcane Blast", "Arcane Wrath", "Blast Wave", "Ice Barrier", "Ice Lance", "Pyroblast" }),
+  warlock = set({ "Conflagrate", "Incinerate", "Shadowburn", "Siphon Life" }),
+  druid = set({ "Insect Swarm", "Lacerate", "Primal Bite", "Wild Growth" }),
+}
+M.CUR_TAL = { {} }
+M.TANK_DMG = {}
+M.LEARN = D.LEARN
+M.LEARN.rogue["Instant Poison"] = 20
+
+function M.K(spell, cls) return M.R(spell, "avail", cls) > 0 end
+
+function M.has_talent_spell(spell, cls)
+  local c = cls or M.CLS[1]
+  local ts = M.TALENT_SPELLS[c]
+  return not (ts and ts[spell]) or truthy(M.CUR_TAL[1][spell])
+end
+
+-- the highest rank in a list: by level, then amount (first one wins ties, like Python's max)
+local function best_rank(rs)
+  local b
+  for _, r in ipairs(rs) do
+    if not b or r[1] > b[1] or (r[1] == b[1] and (r[2] or 0) > (b[2] or 0)) then b = r end
+  end
+  return b
+end
+
+function M.R(spell, mode, cls, talent)
+  mode = mode or "amt"
+  if not M.has_talent_spell(spell, cls) then return 0.0 end
+  local c = cls or M.CLS[1]
+  local rows = (M.RANKS[c] or {})[spell]
+  if not rows or #rows == 0 then
+    local lv = (M.LEARN[c] or {})[spell]
+    if lv ~= nil and lv > M.LV then return 0.0 end
+    return 1.0
+  end
+  local known = {}
+  for _, r in ipairs(rows) do if r[1] <= M.LV then known[#known + 1] = r end end
+  if #known == 0 then
+    if not talent then return 0.0 end
+    known = { rows[1] }
+  end
+  if mode == "avail" then return 1.0 end
+  local top, pick = best_rank(rows), best_rank(known)
+  local i = iff(mode == "amt", 2, 3)
+  if not truthy(top[i]) or not truthy(pick[i]) then return 1.0 end
+  return pick[i] / top[i]
+end
+
+function M.lin(power) return (M.LV / 60.0) ^ (power or 1.0) end
+
+M.set_level(60)
+M.BASE = { Paladin = { 105, 65, 100, 70, 82 }, Warrior = { 120, 80, 110, 30, 45 }, Rogue = { 80, 130, 75, 35, 50 },
+  Hunter = { 55, 130, 90, 65, 70 }, Shaman = { 95, 55, 105, 85, 95 }, Mage = { 30, 35, 45, 125, 120 },
+  Priest = { 35, 40, 50, 120, 125 }, Warlock = { 45, 50, 65, 110, 115 }, Druid = { 65, 55, 70, 100, 110 } }
+M.AGI_CRIT = { Warrior = 20, Rogue = 29, Hunter = 53, Shaman = 20, Druid = 20 }
+M.MELEE_BASE_CRIT = { Shaman = 1.7, Druid = 0.9 }
+M.SPELL_CRIT = { Mage = { 0.2, 59.5 }, Priest = { 0.8, 59.2 }, Warlock = { 1.7, 60.6 }, Druid = { 1.8, 60 }, Shaman = { 2.3, 59.2 } }
+M.AMMO_DPS = 17.5
+
+function M.lp_alloc(items, budget, gcd_budget)
+  gcd_budget = gcd_budget or 1.0
+  local c, A1, A2, bnd = {}, {}, {}, {}
+  for k, it in ipairs(items) do
+    c[k] = -it.val; A1[k] = it.cost; A2[k] = it.gcd
+    bnd[k] = { it.lo or 0.0, iff(it.cap == nil, false, it.cap) }
+  end
+  local res = ns.linprog(c, { A1, A2 }, { max(0.0, budget), gcd_budget }, bnd)
+  local out = {}
+  for k, it in ipairs(items) do out[it.name] = iff(res.success, res.x[k], 0.0) end
+  return out
+end
+
+function M.cdfrac(cd)
+  if M.FIGHT >= M.ST_FIGHT then return 1.0 end
+  return min(1.0, M.FIGHT / cd)
+end
+
+function M.up(dur, cd)
+  if M.FIGHT < M.ST_FIGHT and cd > M.FIGHT then return min(1.0, dur / cd) end
+  return min(1.0, dur * ceil(M.FIGHT / cd) / M.FIGHT)
+end
+
+function M.armor_mult(t, ignore)
+  local a = t.armor * (1 - (ignore or 0.0))
+  return 1 - a / (a + 400 + 85 * M.LV)
+end
+
+-- ---------------- character ----------------
+local STAT_KEYS = { "strength", "agility", "stamina", "intellect", "spirit", "attack_power", "ranged_attack_power",
+  "feral_attack_power", "crit", "hit", "haste", "expertise", "spell_power", "spell_damage", "spell_healing", "fire_damage",
+  "frost_damage", "shadow_damage", "nature_damage", "arcane_damage", "holy_damage", "mp5", "block", "weapon_dps", "ranged_dps" }
+local BASE_KEYS = { "strength", "agility", "stamina", "intellect", "spirit" }
+
+function M.char(key, extra)
+  local cls, tal = Py.capitalize(M.B[key][1]), M.B[key][2]
+  M.CLS[1] = cls:lower()
+  local g = M.G[key]
+  local s = {}
+  for _, k in ipairs(STAT_KEYS) do s[k] = 0.0 end
+  for i, k in ipairs(BASE_KEYS) do
+    local v = M.BASE[cls][i]
+    s[k] = s[k] + (20 + (v - 20) * (M.LV - 1) / 59)
+  end
+  for k, v in pairs(g.stats) do if s[k] ~= nil then s[k] = s[k] + v end end
+  for k, v in pairs(extra or {}) do s[k] = (s[k] or 0) + v end
+  s.cls = cls; s.tal = tal; s.g = g
+  return s
+end
+
+-- tal.get: T(name) is nil when the talent isn't taken; T(name, 0) gives the default
+function M.Tget(tal) return function(name, d) local v = tal[name] if v == nil then return d end return v end end
+
+function M.spell_power(s, school)
+  local sp = s.spell_power + s.spell_damage + s.spell_healing / 3
+  if school then sp = sp + (s[school .. "_damage"] or 0) end
+  return sp
+end
+
+function M.melee_crit(s, bonus)
+  local per = (M.AGI_CRIT[s.cls] or 20) * max(0.2, M.LV / 60)
+  return ((M.MELEE_BASE_CRIT[s.cls] or 0) + s.agility / per + s.crit + (bonus or 0.0)) / 100
+end
+
+function M.spell_crit(s, bonus)
+  local sc = M.SPELL_CRIT[s.cls] or { 1.0, 60 }
+  return (sc[1] + s.intellect / (sc[2] * max(0.2, M.LV / 60)) + s.crit + (bonus or 0.0)) / 100
+end
+
+-- Melee attack table (Python class Melee)
+local Melee = {}
+Melee.__index = Melee
+M.Melee = Melee
+function Melee.new(t, hit, exp, crit, dual, front)
+  local self = setmetatable({}, Melee)
+  self.miss_w = max(0, t.miss + iff(dual, 19, 0) - hit) / 100
+  self.miss_y = max(0, t.miss - hit) / 100
+  self.dodge = max(0, t.dodge - exp) / 100
+  self.parry = iff(front, max(0, t.parry - exp) / 100, 0.0)
+  self.glance, self.gm = t.glance, t.gm
+  self.crit = max(0.0, crit - t.sup / 100)
+  self.land_y = 1 - self.miss_y - self.dodge - self.parry
+  self.land_w = 1 - self.miss_w - self.dodge - self.parry
+  return self
+end
+function Melee:white(cm, crit)
+  cm = cm or 2.0
+  local c = iff(crit == nil, self.crit, crit ~= nil and max(0.0, crit))
+  c = min(c, 1 - self.miss_w - self.dodge - self.parry - self.glance)
+  local h = 1 - self.miss_w - self.dodge - self.parry - self.glance - c
+  return h + self.glance * self.gm + c * cm, c
+end
+function Melee:yellow(cm, crit, cant_dodge)
+  cm = cm or 2.0
+  local c = iff(crit == nil, self.crit, crit ~= nil and max(0.0, crit))
+  local land = self.land_y + iff(cant_dodge, self.dodge + self.parry, 0)
+  return land * (1 + min(c, 1) * (cm - 1))
+end
+
+function M.spell_mult(t, hit, crit, cm)
+  cm = cm or 1.5
+  local p = 1 - max(0.01, (t.smiss - hit) / 100)
+  return p * (1 + min(crit, 1) * (cm - 1)), p
+end
+
+-- ---------------- casters: mana ----------------
+M.COST = {
+  ["Fireball"] = 410, ["Frostfire Bolt"] = 370, ["Fire Blast"] = 340, ["Pyroblast"] = 440, ["Scorch"] = 150, ["Blast Wave"] = 545,
+  ["Flamestrike"] = 990, ["Arcane Explosion"] = 390, ["Frostbolt"] = 290, ["Ice Lance"] = 160, ["Cone of Cold"] = 555, ["Blizzard"] = 1400,
+  ["Arcane Missiles"] = 655, ["Arcane Wrath"] = 395, ["Arcane Blast"] = 0.15 * 1213,
+  ["Shadow Word: Pain"] = 470, ["Shadow Word: Pain x4"] = 4 * 470, ["Devouring Plague"] = 985, ["Mind Blast"] = 350, ["Shadow Word: Death"] = 340,
+  ["Mind Flay"] = 205, ["Penance"] = 385, ["Holy Fire"] = 255, ["Smite"] = 280, ["Holy Nova"] = 750,
+  ["Corruption"] = 340, ["Bane of Agony"] = 215, ["Bane of Doom"] = 300, ["Siphon Life"] = 365, ["Wrack"] = 200, ["Shadow Bolt"] = 380,
+  ["Searing Pain (Demonic Brand)"] = 168, ["Immolate"] = 380, ["Conflagrate"] = 255, ["Shadowburn"] = 365, ["Incinerate"] = 325,
+  ["Hellfire"] = 1300, ["Rain of Fire"] = 1185,
+  ["Flame Shock"] = 410, ["Earth Shock"] = 450, ["Chain Lightning"] = 495, ["Lightning Bolt"] = 220, ["Magma Totem"] = 650, ["Fire Nova"] = 375,
+  ["Moonfire"] = 375, ["Moonfire x4"] = 4 * 375, ["Insect Swarm"] = 160, ["Insect Swarm x4"] = 4 * 160, ["Starfire"] = 340, ["Wrath"] = 120,
+  ["Wrath + 2 Starfire (Eclipse)"] = 120 + 2 * 340, ["Hurricane"] = 1495 }
+M.BASE_MANA = { Mage = 1213, Priest = 1436, Warlock = 1093, Druid = 1244, Shaman = 1240, Hunter = 1342 }
+M.REGEN = { Mage = { 13, 4 }, Priest = { 13, 4 }, Warlock = { 15, 5 }, Druid = { 15, 5 }, Shaman = { 15, 5 }, Hunter = { 15, 5 } }
+
+function M.cost_mult(key, T, crit)
+  crit = crit or 0.0
+  local cls = M.B[key] and Py.capitalize(M.B[key][1]) or ""
+  if cls == "Mage" then
+    return (1 - 0.02 * T("Arcane Concentration", 0)) * (1 - 0.1 * T("Master of Elements", 0) * crit)
+      * iff(key == "frost-mage", 1 - 0.05 * T("Frost Channeling", 0), 1) * (1 + 0.30 * M.up(15, 180) * b2n(T("Arcane Power")))
+  end
+  if cls == "Priest" then
+    if key == "shadow-priest" then return iff(truthy(T("Shadowform")), 0.5, 1) * (1 - 0.017 * T("Mental Agility", 0)) end
+    return 1 - 0.033 * T("Mental Agility", 0)
+  end
+  if cls == "Warlock" then return 1 - 0.025 * T("Cataclysm", 0) end
+  if cls == "Shaman" then return (1 - 0.02 * T("Convection", 0)) * iff(truthy(T("Elemental Focus")), 0.9, 1.0) end
+  if cls == "Druid" then return (1 - 0.0833 * T("Moonglow", 0)) * (1 - 0.006 * T("Improved Wrath", 0)) * iff(M.LV >= 20, 0.95, 1.0) end
+  return 1.0
+end
+
+function M.mana_gem()
+  for _, g in ipairs({ { "Ruby", 1100 }, { "Citrine", 850 }, { "Jade", 600 }, { "Agate", 400 } }) do
+    if M.K("Conjure Mana " .. g[1], "mage") then return g[2] end
+  end
+  return 0.0
+end
+
+local function regen_frac(cls, T, hunter)
+  if cls == "Mage" then return 0.5 + T("Arcane Meditation", 0) / 6 end
+  if cls == "Priest" then return T("Meditation", 0) / 6 end
+  if cls == "Druid" then return T("Reflection", 0) / 6 end
+  if cls == "Shaman" then return T("Mindfulness", 0) / 6 + iff(truthy(T("Improved Stormstrike")), 0.5, 0) end
+  if hunter and cls == "Hunter" then
+    return 0.5 * T("Resourcefulness", 0) / 2 + (0.5 * T("Rapid Recuperation", 0) / 2 * iff(T("Rapid Killing") == 2, 2, 1))
+  end
+  return 0.0
+end
+
+function M.mana_limit(key, s, dps, mps, haste, extra_time)
+  local cls, T = s.cls, M.Tget(s.tal)
+  local base, rg = M.BASE_MANA[cls] * M.lin(), M.REGEN[cls]
+  local pool = (base + 15 * s.intellect) * M.pool_scale()
+  local tick = (rg[1] + s.spirit / rg[2]) / 2
+  local frac = min(1.0, regen_frac(cls, T, false))
+  local FIGHT = M.FIGHT
+  local avail = pool + (s.mp5 / 5 + tick * frac) * FIGHT
+  local need = mps * FIGHT
+  local lost = 0.0
+  if cls == "Mage" and need > avail then
+    avail = avail + M.mana_gem() * M.cdfrac(120)
+    if need > avail and M.K("Evocation", "mage") then
+      avail = avail + tick * 16 * 8 * M.cdfrac(480); lost = lost + 8 * M.cdfrac(480)
+    end
+  end
+  if cls == "Druid" and M.K("Innervate", "druid") then avail = avail + tick * (5 - frac) * 20 * M.cdfrac(360) end
+  if cls == "Shaman" then
+    avail = avail + (352 * M.cdfrac(300) * b2n(T("Mana Tide Totem")) + 0.02 * pool * FIGHT / 6 * b2n(T("Water Shield")))
+  end
+  if cls == "Warlock" and need > avail and M.K("Life Tap", "warlock") then
+    local tap = (430 + s.spirit) * (1 + 0.1 * T("Improved Life Tap", 0))
+    local taps = (need - avail) / tap
+    lost = taps * max(1.0, 1.5 / haste)
+    return dps * max(0.0, 1 - lost / FIGHT), string.format("Life Tap %.0fx", taps)
+  end
+  if need <= avail then return dps * (1 - lost / FIGHT), "mana ok" end
+  local f = avail / need
+  local wand = 0.0
+  local w = s.g.wand or {}
+  if truthy(w.dps) then wand = w.dps * (1 + 0.125 * T("Wand Specialization", 0)) * 0.9 end
+  local act = (FIGHT - lost) / FIGHT
+  return act * (f * dps + (1 - f) * wand), string.format("mana for %.0f%% of the fight", f * 100)
+end
+
+function M.mana_budget(key, s, haste)
+  local cls, T = s.cls, M.Tget(s.tal)
+  local base, rg = M.BASE_MANA[cls] * M.lin(), M.REGEN[cls]
+  local pool = (base + 15 * s.intellect) * M.pool_scale()
+  local tick = (rg[1] + s.spirit / rg[2]) / 2
+  local frac = min(1.0, regen_frac(cls, T, true))
+  local FIGHT = M.FIGHT
+  local avail = pool + (s.mp5 / 5 + tick * frac) * FIGHT
+  local acts = {}      -- {name, mana gained per use, seconds per use, max uses per second, health spent per use}
+  local hp_budget = nil
+  if cls == "Mage" then
+    avail = avail + M.mana_gem() * M.cdfrac(120)
+    if M.K("Evocation", "mage") then acts[#acts + 1] = { "Evocation", tick * 16 * 8, 8.0, M.cdfrac(480) / FIGHT, 0.0 } end
+  end
+  if cls == "Druid" and M.K("Innervate", "druid") then avail = avail + tick * (5 - frac) * 20 * M.cdfrac(360) end
+  if cls == "Shaman" then
+    avail = avail + (352 * M.cdfrac(300) * b2n(T("Mana Tide Totem")) + 0.02 * pool * FIGHT / 6 * b2n(T("Water Shield")))
+  end
+  if cls == "Warlock" then
+    local hp = 1414 * M.lin() + 10 * s.stamina
+    hp_budget = (0.9 * hp * M.pool_scale() + 15 / 5 * FIGHT) / FIGHT
+    if M.K("Life Tap", "warlock") then
+      acts[#acts + 1] = { "Life Tap", (430 * M.R("Life Tap", nil, "warlock") + s.spirit) * (1 + 0.1 * T("Improved Life Tap", 0)),
+        max(1.0, 1.5 / haste), 10.0, 430 + s.spirit }
+    end
+  end
+  local wand = 0.0
+  local w = s.g.wand or {}
+  if truthy(w.dps) and (cls == "Mage" or cls == "Priest" or cls == "Warlock") then
+    wand = w.dps * (1 + 0.125 * T("Wand Specialization", 0)) * 0.9
+  end
+  if cls == "Shaman" or cls == "Druid" then
+    local mh = s.g.mh
+    local ap = iff(cls == "Shaman", 3 * M.LV - 20 + 2 * s.strength, 2 * s.strength - 20)
+    wand = (mh.dps + ap / 14) * M.armor_mult(M.TGT.boss) * 0.75 * (1 + M.melee_crit(s))
+  end
+  return avail / FIGHT, acts, wand, hp_budget
+end
+
+function M.spell_base(name)
+  for _, sep in ipairs({ " (", " x", " cycle", " +" }) do
+    if Py.contains(name, sep) then name = Py.split0(name, sep) end
+  end
+  return name
+end
+
+function M.cost_r(name)
+  local c = M.R(M.spell_base(name), "cost")
+  if c > 0 then return c end
+  local a = M.R(M.spell_base(name), "avail")
+  if truthy(a) then return a end
+  return 1.0
+end
+
+function M.lv_cost(parts)      -- {{spell, level-60 cost, casts}, ...}
+  local xs = {}
+  for i, p in ipairs(parts) do xs[i] = p[2] * p[3] * M.cost_r(p[1]) end
+  return psum(xs)
+end
+
+function M.mk(name, mode, dmg, ct, kw)
+  local d = { name = name, mode = mode, dmg = dmg, ct = ct }
+  for k, v in pairs(kw or {}) do d[k] = v end
+  return d
+end
+
+local function entry_cost(e)
+  if e.cost ~= nil then return e.cost end
+  return M.COST[e.name] or M.COST[M.spell_base(e.name)] or 0
+end
+
+function M.downranks(e, cls, spell, base, coef_sp, mult, level)
+  local rows = {}
+  for _, r in ipairs((D.RANKCAST[cls] or {})[spell] or {}) do
+    if r[1] <= level and truthy(r[4]) then rows[#rows + 1] = r end
+  end
+  if #rows < 2 then return {} end
+  local function best(rs)
+    local b
+    for _, r in ipairs(rs) do if not b or r[1] > b[1] or (r[1] == b[1] and r[2] > b[2]) then b = r end end
+    return b
+  end
+  local top = best(rows)
+  local full = best(D.RANKCAST[cls][spell])
+  local out = {}
+  for i, r in ipairs(Py.sorted(rows, function(a, b) return a[1] < b[1] end)) do
+    if r ~= top then
+      local ct = max(1.0, e.ct - (top[4] - r[4]))
+      local pen = min(1.0, max(0.0, 1 - max(0, level - 17 - r[1]) * 0.05))
+      local dmg = (base * r[2] / full[2] + coef_sp * min(1.0, r[4] / top[4]) * pen) * mult
+      local kw = { cost_lv = e.cost_lv * r[3] / top[3], always = e.always or false }
+      for _, k in ipairs({ "cd", "dur", "rate" }) do if e[k] ~= nil then kw[k] = e[k] end end
+      out[#out + 1] = M.mk(spell .. " (rank " .. i .. ")", e.mode, dmg, ct, kw)
+    end
+  end
+  return out
+end
+
+-- Best damage per second within both time and mana (a small linear program). Returns dps, ordered share.
+function M.rot_mana(key, s, entries, haste, cmult, extra_mps, gcd)
+  cmult, extra_mps, gcd = cmult or 1.0, extra_mps or 0.0, gcd or 1.5
+  local budget, acts, wand, hp_budget = M.mana_budget(key, s, haste)
+  budget = budget - extra_mps
+  local names, d, tm, mn, ub, hl, lo_ = {}, {}, {}, {}, {}, {}, {}
+  local extra_ = {}
+  for _, e in ipairs(entries) do
+    if e.dr then
+      if e.cost_lv == nil then e.cost_lv = entry_cost(e) * M.cost_r(e.name) end
+      for _, x in ipairs(M.downranks(e, unpack(e.dr))) do extra_[#extra_ + 1] = x end
+    end
+  end
+  local all = Py.concat(entries, extra_)
+  for _, e in ipairs(all) do
+    local t
+    if not truthy(e.fixed_ct) then t = max(max(e.ct, gcd) / haste, 1.0) else t = e.ct end
+    local cap
+    if e.mode == "dot" then cap = 1 / e.dur elseif e.mode == "cd" then cap = 1 / e.cd elseif e.mode == "rate" then cap = e.rate end
+    if e.mode == "dot" and M.FIGHT < M.ST_FIGHT then
+      local k_ = M.FIGHT / e.dur
+      e = Py.copy(e, { dmg = e.dmg * k_ / ceil(k_ - 1e-9) })
+    end
+    names[#names + 1] = e.name
+    d[#d + 1] = e.dmg * iff(truthy(M.R(M.spell_base(e.name), "avail")) or truthy(e.always), 1, 0)
+    tm[#tm + 1] = t
+    local lv_cost = e.cost_lv
+    if lv_cost == nil then lv_cost = entry_cost(e) * M.cost_r(e.name) end
+    mn[#mn + 1] = lv_cost * cmult
+    ub[#ub + 1] = iff(cap == nil, false, cap)
+    lo_[#lo_ + 1] = iff(cap ~= nil, min(e.lo or 0.0, cap or 0), e.lo or 0.0)
+    hl[#hl + 1] = -(e.heal or 0.0)
+  end
+  for _, a in ipairs(acts) do
+    names[#names + 1] = a[1]; d[#d + 1] = 0.0; tm[#tm + 1] = a[3]; mn[#mn + 1] = -a[2]; ub[#ub + 1] = a[4]; hl[#hl + 1] = a[5]; lo_[#lo_ + 1] = 0.0
+  end
+  if truthy(wand) then
+    names[#names + 1] = iff(s.cls == "Mage" or s.cls == "Priest" or s.cls == "Warlock", "Wand", "Melee (out of mana)")
+    d[#d + 1] = wand; tm[#tm + 1] = 1.0; mn[#mn + 1] = 0.0; ub[#ub + 1] = false; hl[#hl + 1] = 0.0; lo_[#lo_ + 1] = 0.0
+  end
+  local A, bnd = { tm, mn }, { 1.0, max(budget, 0.0) }
+  -- shared cooldowns (e.g. Fire Blast inside a cycle and on its own): sum(uses x rate) <= 1 / cooldown
+  local caps = Py.od()
+  for _, e in ipairs(all) do for tag, c in pairs(e.grp_cap or {}) do Py.set(caps, tag, c) end end
+  for tag, cap_ in Py.items(caps) do
+    local row = {}
+    for i, e in ipairs(all) do row[i] = (e.grp or {})[tag] or 0.0 end
+    for i = #all + 1, #names do row[i] = 0.0 end
+    A[#A + 1] = row; bnd[#bnd + 1] = cap_
+  end
+  local anylo = false
+  for _, l in ipairs(lo_) do if l ~= 0 then anylo = true end end
+  if anylo then
+    local st, sm, sh = {}, {}, {}
+    for i = 1, #lo_ do st[i] = lo_[i] * tm[i]; sm[i] = lo_[i] * mn[i]; sh[i] = lo_[i] * hl[i] end
+    if psum(st) > 1.0 + 1e-9 or psum(sm) > max(budget, 0.0) + 1e-9 or (hp_budget ~= nil and psum(sh) > hp_budget + 1e-9) then
+      return -1.0, Py.od()
+    end
+  end
+  if hp_budget ~= nil then A[#A + 1] = hl; bnd[#bnd + 1] = hp_budget end
+  local c, bounds = {}, {}
+  for i = 1, #d do c[i] = -d[i]; bounds[i] = { lo_[i], ub[i] } end
+  local res = ns.linprog(c, A, bnd, bounds)
+  local x = res.x
+  local share = Py.od()
+  for i, nm in ipairs(names) do
+    if x[i] > 1e-9 and d[i] > 0 then Py.set(share, nm, x[i] * d[i]) end
+  end
+  return -res.fun, share
+end
+
+M.DRUID_FF, M.WL_COE, M.ROGUE_EA_OPTION, M.WAR_SUNDER_OPTION = true, true, true, true
+M.FIRE_MB_PROCS, M.FIRE_AB_OPTION, M.NOVA_SHATTER = 1, true, true      -- FIRE_MB_PROCS is multiplied (True == 1)
+
+function M.show_gain(br, total, gain, label)
+  local k = iff(total > 0, (total - gain) / total, 1.0)
+  local out = Py.od()
+  for nm, v in Py.items(br) do if type(v) == "number" then Py.set(out, nm, v * k) end end
+  Py.set(out, label, gain)
+  return out
+end
+
+-- ---------------- fight length by scenario (Python: _with_fight) ----------------
+local function fight_for(tname)
+  if tname == "aoe" or tname == "elite1" then return M.AOE_FIGHT end
+  return M.ST_FIGHT
+end
+function M.with_fight(fn)
+  return function(key, tname, ...)
+    local sus = type(tname) == "string" and tname:sub(-4) == "_sus"
+    if sus then tname = tname:sub(1, -5) end
+    local old, old_s = M.FIGHT, M.SUSTAIN
+    M.FIGHT = fight_for(tname)
+    M.SUSTAIN = sus or old_s
+    local ok, a, b = pcall(fn, key, tname, ...)
+    M.FIGHT, M.SUSTAIN = old, old_s
+    if not ok then error(a, 0) end
+    return a, b
+  end
+end

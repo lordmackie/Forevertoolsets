@@ -9,7 +9,7 @@ Classic level-63 hit table: 9% melee miss, 6.5% dodge, 40% of white swings glanc
 -1.8% crit; spells miss 17% before hit.
 """
 DOT_CRIT = False      # Forever: periodic damage can crit; off by default so the Ret/tank doc numbers stay as published
-import json, random, math, copy, re, sys
+import json, math, copy, re, sys
 
 # ---------------- base character (Human, level 60, Classic base values) ----------------
 BASE = dict(strength=105, agility=65, stamina=100, intellect=70, spirit=82)

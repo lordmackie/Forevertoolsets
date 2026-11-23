@@ -139,7 +139,8 @@ def rotation_name(cls, key, level, detail):
     return (prefix + ': ' + body) if prefix else body
 
 
-def calculate(payload):
+def calculate(payload, debug=False):
+    """debug=True adds res['debug']: every candidate rotation's raw totals and unrounded breakdowns (golden tests)."""
     p = json.loads(payload) if isinstance(payload, str) else payload
     cls = p['cls']; talents = {k: int(v) for k, v in p.get('talents', {}).items() if int(v) > 0}
     role = p.get('role', 'dps')
@@ -241,4 +242,13 @@ def calculate(payload):
         t = H.oom(s, key, mps, r, sp)
         res['hps'] = dict(hps=float(hps), oom_s=(None if t is None else float(t)), mana=float(s['mana']), spend=float(mps),
                           detail=clean(br), casts={k: round(v * 60, 1) for k, v in r.items() if v > 1e-9})
+    if debug:
+        raw = lambda br: {k: float(v) for k, v in (br or {}).items() if isinstance(v, (int, float))}
+        dbg = dict(runs=[dict(key=r['key'], st=float(r['st']), ae=float(r['ae']), aes=float(r['aes']),
+                              b1=raw(r['b1']), b2=raw(r['b2']), b4=raw(r['b4'])) for r in runs])
+        if tank:
+            dbg['tank'] = {tn: dict(tps=float(v[0][0]), tps_br=raw(v[0][1]), dps=float(v[1][0]), dps_br=raw(v[1][1])) for tn, v in run.items()}
+        if role == 'heal' and cls in HEALER:
+            dbg['heal'] = dict(key=key, hps=float(hps), br=raw(br), mps=float(mps), casts={k: float(v) for k, v in r.items()})
+        res['debug'] = dbg
     return json.dumps(res)

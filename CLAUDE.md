@@ -1,0 +1,62 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+The WoW Forever Toolset: a static website (served by Vercel from `site/` as-is, no build step, no package manager, no tests) with three tools — Gear Finder, Build Calculator, DPS Charts. `README.md` is the user-facing documentation and lives outside the site; keep it in sync when tool behavior changes.
+
+Per the README, this repo is the published mirror: changes are normally made and checked in each tool's private copy first, then merged into the private Toolset copy, then pushed here.
+
+## Running locally
+
+Pages `fetch()` their data, so they must be served over HTTP (not `file://`):
+
+```sh
+python3 -m http.server -d site 8000   # then open http://localhost:8000/#build-calculator
+```
+
+The calculator's Python model can also be run directly under CPython. The modules are served as `*.py.txt`, so copy them out with the `.txt` stripped (keep the JSON files beside them) into a scratch directory and import `engine`:
+
+```sh
+D=$(mktemp -d); for f in site/calc/py/*; do cp "$f" "$D/$(basename "$f" .txt)"; done
+cd "$D" && python3 -c "import engine, json; print(engine.calculate(json.dumps({'cls':'Mage','talents':{},'gear':[],'role':'dps'})))"
+```
+
+`payload` is `{cls, talents: {talentName: rank}, gear: [{slot, equip, type, stats, speed}], role: 'dps'|'tank'|'healer'}` — the same JSON `calc/index.html` builds in `calculate()`. Use this to check a model change before trying it in the browser.
+
+## Architecture
+
+- **`site/index.html`** — shell page: a tab strip that lazily creates one `<iframe>` per tool (`data-src`) and keeps it alive. Active tab is synced to `location.hash` (`#gear-finder`, `#build-calculator`, `#dps-charts`) and `localStorage['toolset-tab']`.
+- **`site/gear/`** — Gear Finder. All logic is client-side JS in `index.html` over `data.json` (keys: `ranks`, `specs` with per-level stat weights, `items`, icon sprite info, `wsim` = simulated weapon picks). `forever_sim.txt` / `paladin_sim.txt` are the Python stat-weight simulations that produced the weights; they are linked from the page as reference code and are **not executed** by the site.
+- **`site/calc/`** — Build Calculator. `index.html` handles talents/gear UI (`talents.json`, `items.json` — items are positional arrays, e.g. `it[2]` equip slot, `it[3]` type, `it[8]` stats, `it[9]` speed), then boots Pyodide from `pyo/` (stdlib is shipped base64 in `python_stdlib.zip.b64.txt` via a fetch override), writes every file in `py/` into the Pyodide FS at `/calc`, and calls `engine.calculate(payload)`. Adding a new Python module or data file requires adding it to the `files` list in `boot()`.
+- **`site/calc/py/`** — the model, shared by the calculator and the DPS Charts:
+  - `engine.py` — entry point. Level = 9 + talent points (max 60). Sets `model` globals (`set_level`, `CUR_TAL`, `B` builds, `G` gear profile), tries every rotation in `SPECS[cls]`, and keeps the best per result (single target, burst AoE, sustained AoE; tanks by threat). Also builds the character sheet and rotation names/breakdowns.
+  - `model.py` — all 28 specs: one function per class (`warrior`, `mage`, …, in `FN`) taking `(key, target)` where target is `'boss'`, `'aoe'`, `'aoe_sus'`, `'elite1'`, `'elite1_sus'`, returning `(dps, breakdown)`. Spell ranks/level gating come from `ranks.json`, `learn.json`, `rankcast.json` (`R()`, `K()`). Rotations are allocated with a small LP (`lp.py`, a scipy-free `linprog` replacement so it runs in Pyodide). Mana/resource limits, downranking and talent-gated abilities live here.
+  - `ret60.py`, `tank60.py` — detailed Paladin Retribution/Protection models that `model.py` imports lazily for Paladins.
+  - `heal.py` — healer HPS and time-to-OOM.
+  - `model.MODE`: `'elite'` (calculator default: one elite of your level) vs `'chart'` (DPS Charts: level-63 raid boss). The two tools differ only through this switch plus level.
+- **`site/charts/`** — DPS Charts. The numbers are **hard-coded arrays** (`D`, `HD`, `TD`) in `index.html`'s script, produced offline by `model.run()` / `run_tps()` / `heal.run()` in chart mode at level 60 (those `__main__` blocks write to paths in the private environment). After a model change that affects level-60 results, these arrays must be regenerated and the "How these numbers were made" section checked.
+
+## In-game addon (`addon/ForeverToolset/`, outside `site/`)
+
+WoW Forever addon (client `wowf`, `## Interface: 16001`, modern Midnight-engine API: `C_Traits` talents, `C_Item`, `TooltipDataProcessor`; no Classic `GetTalentInfo`/`OnTooltipSetItem`). **For any addon work, use the `wow-forever-addon` project skill (`.claude/skills/wow-forever-addon/`)** — it has the plan and status (`references/plan.md`), verified client APIs, and the recipe for porting the remaining classes. Background research is in `reports/` and `research_notes/` (including the review for porting the Python model to Lua).
+
+- `addon/ForeverToolset/Data/*.lua` is **generated** — never edit by hand. Regenerate after any change to `site/gear/data.json`, `site/gear/rank.js` or `site/calc/talents.json`: `node tools/gen_addon_data.mjs`.
+- The Gear Finder's ranking lives in `site/gear/rank.js` (`GearRank.rankRows`), shared by the page and the generator, so in-game ranks equal the site's.
+- Tests (no game needed): `node tools/addon_test.mjs` (addon lists == site for every spec/level/faction; FTS1 export decodes with the site's decoder). `node tools/gear_snapshot.mjs > before.json` before touching the Gear Finder page, then diff a second run — output must be identical.
+- `addon/ForeverToolset/Model/*.lua` is a **function-for-function Lua port** of `site/calc/py` (same names, same operand order, Python module globals as fields of `ns.Model`). `Model/Py.lua` reproduces the Python behaviour it depends on: truthiness of 0, `dict.get` defaults, insertion-ordered dicts (`Py.od`/`Py.set`/`Py.items`), first-wins `max`, stable sorts, CPython's compensated `sum()`. Classes are ported one at a time (`M.FN[cls]`); others return `res.unported`. **Any change to `site/calc/py` must be mirrored in `Model/*.lua`.**
+- Golden tests for the model: `python3 tools/golden/golden.py write` records reference outputs (`tools/golden/ref/`, git-ignored) from `site/calc/py` — do this **before** changing the Python; `python3 tools/golden/golden.py check` must then report 0 different for a refactor (bit-identical). `luajit tools/golden/run_golden.lua [Class ...]` checks the Lua port against the same reference (LuaJIT = Lua 5.1, like WoW; `brew install luajit`). `engine.calculate(payload, debug=True)` adds every candidate rotation's raw totals for these comparisons.
+- Install for development: `tools/deploy.sh` symlinks the addon into `/Applications/World of Warcraft/_forever_/Interface/AddOns/`. Lua edits need `/reload`; a new or renamed `.toc` needs a full client restart.
+- In-game verification loop: `/fts probe` then `/reload` writes API results to `_forever_/WTF/Account/<account>/SavedVariables/ForeverToolset.lua`, which can be read from disk.
+
+## Modeling rules (apply to every tool)
+
+- WoW Forever values (Wowhead's live Forever data) first; Classic formulas, coefficients and hit tables only where Forever publishes nothing.
+- Self-buffs and the spec's own debuffs only — no raid buffs, other players' debuffs, or consumables.
+- Mana, Rage, Energy, health and cooldowns are always limited.
+- Talent damage/threat bonuses are additive unless the talent says otherwise.
+- Only abilities the build knows at its level are used (highest available rank; talent abilities only if taken). Downranking: a rank keeps full spell power for 17 levels after it is learned, then loses 5% per level.
+- Pets: Hunters use a Cat; Warlocks the Succubus (Imp before 20). Survival Hunters are melee in single target.
+
+User-facing text (README, page explanations) is written in plain, short sentences for players; keep that style and update the explanatory sections when behavior changes.

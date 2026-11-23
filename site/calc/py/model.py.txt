@@ -208,28 +208,6 @@ def spell_mult(t, hit, crit, cm=1.5):
     return p * (1 + min(crit, 1) * (cm - 1)), p
 
 
-# ---------------- caster rotation helper ----------------
-def caster_rotation(entries, haste, gcd=1.5):
-    """entries: list of dicts in priority order with keys
-       dmg (per cast, all targets), ct (cast or channel time), mode ('dot': recast every `dur`,
-       'cd': on cooldown `cd`, 'rate': fixed casts/s `rate`, 'fill': filler), optional dur/cd/rate.
-       Returns total dps and the time share of each entry."""
-    left, total, share = 1.0, 0.0, {}
-    LAST['mps'] = 0.0
-    for e in entries:
-        t = max(max(e['ct'], gcd) / haste, 1.0)            # instants cost a GCD; casts and channels their (hasted) time
-        if e['mode'] == 'fill':
-            k = left / t
-        else:
-            rate = {'dot': lambda: 1 / e['dur'], 'cd': lambda: 1 / e['cd'], 'rate': lambda: e['rate']}[e['mode']]()
-            k = min(rate, left / t)
-        left = max(0.0, left - k * t)
-        total += k * e['dmg']
-        LAST['mps'] += k * (e['cost_lv'] if 'cost_lv' in e else e.get('cost', COST.get(e['name'], 0)) * cost_r(e['name']))
-        share[e['name']] = k * e['dmg']
-    return total, share
-
-
 # =====================================================================
 # WARRIOR
 # =====================================================================
@@ -713,7 +691,6 @@ def hunter(key, tname):
 # =====================================================================
 # MAGE / PRIEST / WARLOCK / CASTER SHAMAN AND DRUID / HEALERS
 # =====================================================================
-LAST = {'mps': 0.0}
 COST = {   # mana per cast at level 60 (Wowhead WoW Forever tooltips)
     'Fireball': 410, 'Frostfire Bolt': 370, 'Fire Blast': 340, 'Pyroblast': 440, 'Scorch': 150, 'Blast Wave': 545,
     'Flamestrike': 990, 'Arcane Explosion': 390, 'Frostbolt': 290, 'Ice Lance': 160, 'Cone of Cold': 555, 'Blizzard': 1400,
@@ -1701,10 +1678,6 @@ def paladin(key, tname):
         if cg: bd['Consecrated Ground'] = best * cg * 0.3
         best += shock + (best * cg * 0.3)
     return best, bd
-
-
-FN = {'Warrior': warrior, 'Rogue': rogue, 'Hunter': hunter, 'Mage': mage, 'Priest': priest, 'Warlock': warlock,
-      'Shaman': shaman, 'Druid': druid, 'Paladin': paladin}
 
 
 def run():
