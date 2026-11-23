@@ -15,3 +15,9 @@ The WoW Forever Leveling Gear Finder: pick class, spec and level; it ranks the b
 - Weapons:
   - Dual-wield specs (e.g. Fury Warrior) prioritize one-handers and wear the #1 and #2 picks together, with no off-hand item.
   - Specs using two-handers get no off-hand (left blank).
+- The #1 melee weapon for the 12 specs whose weapons swing is picked by simulation in the calculator's model (`data.json` `wsim`: the best 3 combinations per spec and level 10–60). Rerun it after any model change that can move weapon choice:
+  1. `python tools/wsim_run.py site/calc/py site/gear/data.json <out wsim.json>` runs the original `gf_weapons.py`, with `bis.py` and the chart builds (`builds.py`), from `E:\Claude\Forever Tool Set`. It patches only their cloud folder paths, in a copy; leave the originals unedited.
+  2. `python tools/wsim_tools.py compare site/gear/data.json <out>` shows what moves.
+  3. `python tools/wsim_tools.py write site/gear/data.json <out> site/gear/data.json` stores it. Only `wsim` changes, and the file stays byte-identical otherwise.
+  4. Then regenerate the addon data (`node tools/gen_addon_data.mjs`).
+  - On Nov 23, 2026 the Nov 21 model (commit `1d664a8`) reproduced every stored #1 pick (top 3 in 603 of 612 spec/levels).

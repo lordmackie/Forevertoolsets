@@ -19,14 +19,14 @@ Formerly the "DPS Calculator"; renamed because it determines more than DPS. Foll
 - Calculate against one (or several, for AoE) **elite of the build's own level**, not a higher-level boss. (The DPS Charts use a level-63 boss instead — that's `model.MODE = 'chart'`.)
 - Only use spells, abilities and ranks the build has at its level; talent-taught abilities only if that talent is taken.
 - Builds play their role first, even when calculating DPS: tanks play for threat and survivability. Paladin tanks use Seal of Fury (its Judgement taunts).
-- Single target, burst AoE and sustained AoE each pick the class's best rotation on their own. Switching forms is fine (a Feral Cat may shift out to Hurricane a pack), but re-entering Cat Form costs mana and is charged once per pull. A Survival Hunter may go ranged for AoE.
+- Single target, burst AoE and sustained AoE each pick the class's best rotation on their own. Switching forms is fine (a Feral Cat may shift out to Hurricane a pack), but re-entering Cat Form costs mana and is charged once per pull. A Survival Hunter may go ranged for AoE, and in single target when ranged does more (owner's decision, Nov 23, 2026).
 
 ## Reviewing rotations against guides
 
 - Reference: Wowhead's WoW Forever **leveling guide**, one per spec. Ignore PvP builds.
 - Only rotation selection is being evaluated. Assume our math is correct unless there is clear evidence of a bug.
 - If our choices beat the guide's, that's fine — keep them.
-- Players' feedback is welcome, but check the claim against Wowhead's Forever data (talent/spell tooltips) before changing the model; outdated Wowhead spell pages exist (e.g. an Arcane Blast page with a 3-minute cooldown).
+- Players' feedback is welcome, but check the claim against Blizzard's official notes first, then Wowhead's Forever data (talent/spell tooltips), before changing the model; outdated Wowhead spell pages exist (e.g. an Arcane Blast page with a 3-minute cooldown).
 
 ## Model changes
 

@@ -7,6 +7,8 @@ description: The owner's design decisions for the DPS Charts (site/charts) — h
 
 Follow `forever-toolset-workflow` for review and publishing. The numbers are hard-coded arrays in `site/charts/index.html`, generated from the calculator model in chart mode (see CLAUDE.md).
 
+To regenerate them: the 28 chart builds (`builds.py`), their best-in-slot gear (`bis60.json`) and the talent table `builds.py` checks against (`talents9.json`) are in `E:\Claude\Forever Tool Set`, outside the repo. Leave those files unedited. Run `python tools/run_charts.py site/calc/py "E:/Claude/Forever Tool Set" survival-ranged-st --gear "E:/Claude/Forever Tool Set/bis60-nov23.json"`: it prints `D`, `HD` and `TD` in the page's row order. `bis60-nov23.json` is the current chart gear: `bis60.json` with Combat Rogue's main hand changed to Grand Marshal's Right Hand Blade on Nov 23, 2026, after a chart-mode weapon search with the patch-notes model. To redo that search, use `tools/wsim_run.py` with the model set to chart mode and level 60. A run on the model as committed on Nov 23, 2026 reproduced the published charts (all rows but two 1-point roundings), so differences after a model change are the change itself.
+
 ## What is ranked
 
 - Every spec's level-60 build, using our own builds and the Gear Finder's best-in-slot gear.
@@ -25,7 +27,7 @@ Follow `forever-toolset-workflow` for review and publishing. The numbers are har
 
 - Two charts: **Burst AoE** (one pull, starting at full mana) and **Sustained AoE** (pull after pull). Sustained may be deleted later, since drinking between pulls is standard. The calculator shows sustained too.
 - Each spec's AoE uses the same style of rotation as its single target, with exceptions:
-  - Survival Hunter is a melee spec (no melee weaving for any Hunter), but may go ranged in AoE if that is truly better.
+  - Survival Hunter is a melee spec (no melee weaving for any Hunter), but goes ranged, in single target too, when that is truly better. Owner's decision of Nov 23, 2026: after Serpent Sting gained 25% of ranged attack power, the level-60 Survival build did more at range.
   - A Feral Druid leaving Cat Form to cast in AoE is acceptable, but re-entering Cat Form costs mana and must be counted.
 
 ## Threat and healing charts
@@ -35,5 +37,5 @@ Follow `forever-toolset-workflow` for review and publishing. The numbers are har
 
 ## Outside sources
 
-- External tier lists and sims (Wowhead, MythicSim) are used only to find flaws in our model; ignore differences explained by their raid buffs or gear. Wowhead is the most credible WoW Forever source.
+- External tier lists and sims (Wowhead, MythicSim) are used only to find flaws in our model; ignore differences explained by their raid buffs or gear. Blizzard's official notes override everything; after them, Wowhead is the most credible WoW Forever source (see `forever-toolset-workflow`).
 - Confirmed in game: Righteous Fury is Wowhead spell 25780 (+33% all threat, +90% Holy); spell 407627 (mana when healed) doesn't seem to be in the game.

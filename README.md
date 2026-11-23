@@ -133,12 +133,12 @@ They use the same models. The charts fight a **level-63 raid boss** for single t
 
 ## Ground rules all three tools share
 
-- **WoW Forever's numbers come first.** Spells, talents and items come from Wowhead's live WoW Forever data. Where Forever publishes no number, Classic's formulas, coefficients and hit tables are used.
+- **WoW Forever's numbers come first.** Blizzard's official patch notes win whenever they give a number. Everything else about spells, talents and items comes from Wowhead's live WoW Forever data. Where Forever publishes no number, Classic's formulas, coefficients and hit tables are used.
 - **Self-buffs and the spec's own debuffs only.** No raid buffs or other players' debuffs, and no consumables. The numbers describe playing on your own or in a normal group, not a raid ranking.
 - **Everything is limited:** mana, Rage, Energy, health and cooldowns.
 - **Talent damage bonuses are added together**, not multiplied, unless a talent says otherwise.
 - **Pets:** Hunters use a Cat. Warlocks use the Succubus, or the Imp before level 20.
-- **Survival Hunters** are played as melee in single target.
+- **Survival Hunters** play melee in single target, unless their ranged rotation does more damage.
 
 ---
 

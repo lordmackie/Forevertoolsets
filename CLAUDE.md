@@ -52,11 +52,11 @@ WoW Forever addon (client `wowf`, `## Interface: 16001`, modern Midnight-engine 
 
 ## Modeling rules (apply to every tool)
 
-- WoW Forever values (Wowhead's live Forever data) first; Classic formulas, coefficients and hit tables only where Forever publishes nothing.
+- WoW Forever values first: Blizzard's official patch/hotfix notes take absolute priority; Wowhead's live Forever data for everything the notes don't state (and over other third-party sources); Classic formulas, coefficients and hit tables only where Forever publishes nothing. Comments in the model mark values taken from the notes over Wowhead.
 - Self-buffs and the spec's own debuffs only — no raid buffs, other players' debuffs, or consumables.
 - Mana, Rage, Energy, health and cooldowns are always limited.
 - Talent damage/threat bonuses are additive unless the talent says otherwise.
 - Only abilities the build knows at its level are used (highest available rank; talent abilities only if taken). Downranking: a rank keeps full spell power for 17 levels after it is learned, then loses 5% per level.
-- Pets: Hunters use a Cat; Warlocks the Succubus (Imp before 20). Survival Hunters are melee in single target.
+- Pets: Hunters use a Cat; Warlocks the Succubus (Imp before 20). Survival Hunters are melee in single target unless their ranged rotation does more (owner's decision, Nov 23, 2026, after Serpent Sting gained attack power).
 
 User-facing text (README, page explanations) is written in plain, short sentences for players; keep that style and update the explanatory sections when behavior changes.

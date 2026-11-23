@@ -32,7 +32,8 @@ The owner's rule, in their words: "We make a change → Push to the tools artifa
 ## Modeling rules (all tools)
 
 - Use WoW Forever's own numbers wherever they differ from Classic; where no difference can be found, assume Forever uses Classic's formulas until shown otherwise.
-- Wowhead's WoW Forever data is the most credible source, and its Forever tooltips match the in-game tooltips.
+- **Source priority (owner's rule, Nov 23, 2026):** anything official from Blizzard (patch notes, hotfix notes, blue posts) takes absolute priority. Where Blizzard's notes give a number that conflicts with Wowhead, use the notes. Wowhead's WoW Forever data is the preferred third-party source and fills in everything the notes don't state; its Forever tooltips usually match the in-game ones.
+- foreverchanges.pro collects the patch notes, but not every line on it is Blizzard's: lines marked "Found in the game", and client builds "Blizzard has posted no notes for", are the site's own datamining (third party). Only the lines it quotes from Blizzard's notes count as official.
 - Stacking multipliers are additive unless the effect says otherwise.
 - Only PvE matters: ignore PvP builds.
 

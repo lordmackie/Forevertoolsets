@@ -374,17 +374,23 @@ def warrior(key, tname, tps=False, sunder=False):
     # the share of main-hand swings with Heroic Strike / Cleave queued; while queued the off-hand drops the dual-wield
     # miss penalty, which also raises its Rage (solved together, a few rounds)
     q, extra_white, extra_rage = 0.0, 0.0, 0.0
-    for _ in range(6 if oh else 1):
+    uw = 0.6 * T('Unbridled Wrath', 0) / 5                                     # Rage per landed weapon hit
+    uw_ab = 0.0                                                                # Unbridled Wrath from abilities (Nov 16)
+    for _ in range(6 if (oh or uw) else 1):
+        extra_rage = uw_ab
         if oh:
             land_q = (1 - q) * (MO.land_w + ocs) + q * (MOq.land_w + ocs_q)
-            extra_rage = oswings * 1.73 * oh['speed'] * (land_q - (MO.land_w + ocs)) * (1 + 0.1 * T('Dual Wield Specialization', 0)) \
-                + oswings * q * (MOq.land_w - MO.land_w) * 0.6 * T('Unbridled Wrath', 0) / 5
+            extra_rage += oswings * 1.73 * oh['speed'] * (land_q - (MO.land_w + ocs)) * (1 + 0.1 * T('Dual Wield Specialization', 0)) \
+                + oswings * q * (MOq.land_w - MO.land_w) * uw
             extra_white = oswings * osw * arm * q * (owm_q - owm)
         items = [dict(name=nm, val=dmg * dmg_mult, cost=max(0, cost - focused), cap=rate, gcd=1.5,
                       lo=(rate if rend_first and nm == 'Rend' else 0.0)) for nm, dmg, _, cost, rate in abil]
         if q_ok: items.append(dict(name=q_name, val=q_dmg * dmg_mult, cost=q_cost, cap=swings, gcd=0.0))
         alloc = lp_alloc(items, rage + extra_rage, max(0.0, gcd_budget))
         q = alloc.get(q_name, 0.0) / swings if swings else 0.0
+        # Unbridled Wrath also triggers from weapon abilities since Nov 16 (not Rend, Thunder Clap or Sweeping Strikes)
+        uw_ab = uw * M.land_y * sum(alloc[it['name']] for it in items
+                                    if it['gcd'] > 0 and it['name'] not in ('Rend', 'Thunder Clap', 'Sweeping Strikes'))
     for it in items:
         if alloc[it['name']] > 1e-9: br[it['name']] = alloc[it['name']] * it['val']
     if T('Deep Wounds'):                                 # crits from what the rotation actually uses
@@ -438,7 +444,7 @@ def rogue(key, tname, _snd=True, expose=False):
     # ---- energy ----
     energy = 10.0
     shank_cd = 10 - 0.4 * T('Flash of Steel', 0)
-    shank_gain = 25 + 3 * T('Flash of Steel', 0) - 5
+    shank_gain = (25 if LV >= 44 else 15) + 3 * T('Flash of Steel', 0) - 5     # rank 1 gives back 15 Energy, rank 2 (level 44) 25
     has_shank = R('Shank', 'avail') > 0
     if not has_shank: shank_cd = 1e9
     energy += shank_gain / shank_cd
@@ -472,8 +478,13 @@ def rogue(key, tname, _snd=True, expose=False):
     snd_energy = (25 - refund) / snd_dur * snd_on; snd_cp = cp_per_fin / snd_dur * snd_on
     cp_prem = 2 / 120 if T('Premeditation') else 0                          # Premeditation: 2 points, 2 min cooldown
     pm, _ = spell_mult(t, hit, crit)
-    p_chance = (0.20 + 0.02 * T('Improved Poisons', 0)) if LV >= 20 else 0.0          # poisons from level 20
-    venom = 0.30 * min(1, 6 / shank_cd) if T('Venom') else 0
+    venom_up = min(1, 6 / shank_cd) if T('Venom') else 0                    # Venom: +30% Poison damage and +20% chance for 6 s after Shank
+    p_chance = (0.20 + 0.02 * T('Improved Poisons', 0) + 0.20 * venom_up) if LV >= 20 else 0.0          # poisons from level 20
+    venom = 0.30 * venom_up
+    # Instant Poison: the best rank made at this level (Wowhead Forever: ranks I-VI at 20/28/36/44/52/60), plus 1% of
+    # attack power (launch notes)
+    ip_base = max([d_ for l_, d_ in ((20, 15), (28, 23), (36, 33), (44, 51), (52, 71), (60, 88)) if LV >= l_] or [0.0])
+    ip_hit = ip_base + 0.01 * ap
     dm_cost = 25 - refund
     coup = 1 + 0.2 * T('Coup de Grace', 0) / 3
     # Rupture (5 points, 16 s bleed: no armor, no crit; Classic AP coefficient 0.24 at 5 points) and Garrote (18 s bleed,
@@ -482,7 +493,7 @@ def rogue(key, tname, _snd=True, expose=False):
     # Death Mark stores Rupture and Garrote damage at twice the rate (talent tooltip).
     rup_dur = 16.0
     rup_base = (469.2 * R('Rupture') + 0.24 * ap) * (1 + 0.1 * T('Serrated Blades', 0)) * M.land_y * K('Rupture')
-    gar_base = (552 * R('Garrote') + 0.18 * ap) * M.land_y * K('Garrote')
+    gar_base = (552 * R('Garrote') + 0.18 * ap) * (1 + opp) * M.land_y * K('Garrote')   # Opportunity covers Garrote (launch notes)
     gar_rate = (gs_rate + 1 / FIGHT if gs_rate else 1 / FIGHT) * K('Garrote')
     gar_cp = 1 + T('Initiative', 0) / 3
     def solve(bname, bdmg, bcost, bcp, bcrit):
@@ -518,7 +529,7 @@ def rogue(key, tname, _snd=True, expose=False):
                 mh_land = haste_bf / mh['speed'] * M.land_w + (b + gs_rate + gar_rate + rup + k + dm) * M.land_y
                 parts['Hack and Slash (extra attacks)'] = hs_extra * mh_land * sw_mh * wm * arm
                 hits += hs_extra * mh_land * M.land_w
-            parts['Instant Poison'] = hits * p_chance * 130 * lin(2) * (1 + 0.04 * T('Vile Poisons', 0) + venom) * pm
+            parts['Instant Poison'] = hits * p_chance * ip_hit * (1 + 0.04 * T('Vile Poisons', 0) + venom) * pm
             if dm:
                 # stores 12% per point of everything dealt to the target for 6 s, paid out up to a cap
                 # (rank 4: 156 + 245 per point + 0.04 AP per point, times 1 + sheet crit)
@@ -568,7 +579,7 @@ def hunter(key, tname):
     s['ranged_attack_power'] += 120 * R('Aspect of the Hawk', cls='hunter') + 143 * R("Hunter's Mark", cls='hunter')   # Aspect of the Hawk + Hunter's Mark
     tal = s['tal']; g = s['g']; T = tal.get
     if T('Lightning Reflexes'): s['agility'] *= 1 + 0.03 * T('Lightning Reflexes')
-    if T('Trueshot Aura'): s['ranged_attack_power'] += 20 * lin()
+    if T('Trueshot Aura'): s['ranged_attack_power'] += 100 * R('Trueshot Aura', cls='hunter', talent=True)   # 20/35/50/75/100 by rank (Nov 3)
     rap = 2 * LV - 10 + 2 * s['agility'] + s['ranged_attack_power'] + s['attack_power'] + s['intellect'] * 0.2 * T('Careful Aim', 0)
     map_ = 2 * LV - 20 + s['strength'] + s['agility'] + s['attack_power'] + s['intellect'] * 0.2 * T('Careful Aim', 0) + 120 * 0
     crit = melee_crit(s, T('Lethal Attacks', 0))
@@ -599,10 +610,11 @@ def hunter(key, tname):
         if T('Summon Hawk'):
             hawk = 4 * (108 * R('Summon Hawk', talent=True) + 0.05 * rap) * (1 + 0.03 * T('Unleashed Fury', 0)) * arm * (1 + (crit + 0.02 * T('Ferocity', 0)))
             ent.append(('Summon Hawk', hawk, 1.5, 2 / 18))
-            ent.append(('Arcane Shot', (280 * R('Arcane Shot') + 0.43 * spell_power(s)) * spell_mult(t, hit, crit, cm_r)[0], 1.5, 1 / 18))
+            ent.append(('Arcane Shot', (280 * R('Arcane Shot') + 0.15 * rap) * spell_mult(t, hit, crit, cm_r)[0], 1.5, 1 / 18))
         else:
-            ent.append(('Arcane Shot', (280 * R('Arcane Shot') + 0.43 * spell_power(s)) * spell_mult(t, hit, crit, cm_r)[0], 1.5, 1 / (6 - 0.3 * T('Improved Arcane Shot', 0))))
-        ent.append(('Serpent Sting', 675 * R('Serpent Sting') * (1 + 0.067 * T('Improved Stings', 0)) * spell_mult(t, hit, crit)[0], 1.5, 1 / 15))
+            ent.append(('Arcane Shot', (280 * R('Arcane Shot') + 0.15 * rap) * spell_mult(t, hit, crit, cm_r)[0], 1.5, 1 / (6 - 0.3 * T('Improved Arcane Shot', 0))))
+        # Serpent Sting: each of its 5 ticks gains 5% of attack power (launch notes)
+        ent.append(('Serpent Sting', (675 * R('Serpent Sting') + 0.25 * rap) * (1 + 0.067 * T('Improved Stings', 0)) * spell_mult(t, hit, crit)[0], 1.5, 1 / 15))
         auto_dps = br['Auto Shot'] * gen
         lp = [mk(name, 'rate', max(0.0, dmg * gen - (auto_dps * ct if ct > 1.5 else 0)), max(ct, 1.5), fixed_ct=True, rate=rate, cost_lv=HUNTER_COST[name] * hcost(name))
               for name, dmg, ct, rate in ent if dmg > 0]
@@ -1208,7 +1220,7 @@ def warlock(key, tname):
     soul_link = 0.03 if T('Soul Link') else 0
     sacrifice = bool(T('Demonic Sacrifice'))                                # Imp sacrificed: +15% Shadow (Demonic Pact keeps the Succubus out)
     sh = 1 + 0.02 * T('Shadow Mastery', 0) + (0.15 if sacrifice else 0) + 0.02 * T('Master Demonologist', 0) + soul_link
-    fi = 1 + soul_link + (0.20 if destro and T('Shadow and Flame') else 0)
+    fi = 1 + soul_link + (0.04 * T('Shadow and Flame', 0) if destro else 0)   # 4% a rank, up to 20% (launch notes)
     # Curse of the Elements on a single target (cast once, 5 min): +4/6/8/10% Magic damage taken at levels 20/30/40/50.
     # In Forever Banes and Curses are separate, so it stacks with Bane of Agony / Doom (leveling guides cast it first).
     coe = max([p_ for lv_, p_ in ((20, 0.04), (30, 0.06), (40, 0.08), (50, 0.10)) if LV >= lv_] or [0.0]) \
@@ -1236,7 +1248,11 @@ def warlock(key, tname):
     succ = K('Summon Succubus')
     pet_name = 'Succubus' if succ else 'Imp'
     pet = (70 if succ else 25) * lin(1.5) * (not sacrifice or bool(T('Demonic Pact'))) * (1 + 0.02 * T('Unholy Power', 0) + (0.03 * T('Improved Sayaad', 0) if succ else 0) + soul_link) + (dk * 0.1 if dk else 0)
-    drain = (51 * 5 * R('Drain Life') + 0.5 * sp_s) * (R('Drain Life') > 0) * (sh + 0.067 * T('Improved Drains', 0) + 0.12 * T('Soul Siphon', 0)) * spell_mult(t, hit, 0)[1]
+    # Soul Siphon: 4% per rank for each of your Corruption, Siphon Life and Bane of Agony on the target (Wrack itself no
+    # longer counts, Nov 6/10); on a single target the rotation keeps the ones it has up
+    ss_eff = (K('Corruption') + bool(T('Siphon Life')) + (bane['name'] == 'Bane of Agony')) if n == 1 else 1
+    soul_siphon = 0.04 * T('Soul Siphon', 0) * ss_eff
+    drain = (51 * 5 * R('Drain Life') + 0.5 * sp_s) * (R('Drain Life') > 0) * (sh + 0.067 * T('Improved Drains', 0) + soul_siphon) * spell_mult(t, hit, 0)[1]
     coil = (472 * R('Death Coil') + 0.214 * sp_s) * (R('Death Coil') > 0) * sh * spell_mult(t, hit, sh_c, pand if T('Pandemic') else 1.5)[0]
     heals = [mk('Drain Life', 'fill', drain, 5.0, cost=300, heal=drain), mk('Death Coil', 'cd', coil, 1.5, cd=120, cost=600, heal=coil)] + coe_ent
     im_ct = 2.0 - 0.1 * T('Bane', 0)
@@ -1247,8 +1263,10 @@ def warlock(key, tname):
             sl = (410 * R('Siphon Life', talent=True) + 0.5 * sp_s) * bool(T('Siphon Life') or R('Siphon Life', 'avail')) * sh * spell_mult(t, hit, sh_c, pand)[0]
             dots = [mk('Corruption', 'dot', corr, corr_ct, dur=18), bane, mk('Siphon Life', 'dot', sl, 1.5, dur=30, heal=410),
                     mk('Immolate', 'dot', imm, im_ct, dur=15)] + heals
-            # Wrack: 6 s channel, 60/s; while channeling the DoTs tick twice as fast (+Soul Siphon 36%)
-            wrack = (360 * lin() + 0.6 * sp_s) * bool(T('Wrack')) * (sh + 0.12 * T('Soul Siphon', 0)) * spell_mult(t, hit, sh_c, pand)[0]
+            # Wrack: 6 s channel, 25.2/s at level 40 rising 1.75 a level (60/s at 60, Wowhead Forever); while channeling
+            # the DoTs tick twice as fast; Soul Siphon by the DoTs on the target
+            # spell power: 0.286 a second at launch, then 30% less damage on Nov 10 (Blizzard's notes): 0.2 a second
+            wrack = (6 * (25.2 + 1.75 * max(0, LV - 40)) + 1.2 * sp_s) * bool(T('Wrack')) * (sh + soul_siphon) * spell_mult(t, hit, sh_c, pand)[0]
             dot_dps = corr / 18 + (bod / 60 if bane['name'] == 'Bane of Doom' else boa / 24) * (0 if bane['name'] == 'Bane of Doom' else 1) + sl / 30
             ent = dots + [mk('Wrack', 'fill', wrack + 6 * dot_dps, 6.0)]
             v1, sh1 = rot_mana(key, s, ent, haste, cost_mult(key, T))
@@ -1270,8 +1288,8 @@ def warlock(key, tname):
         conf = (290 * R('Conflagrate', talent=True) + 0.428 * sp_f) * bool(T('Conflagrate') or R('Conflagrate', 'avail')) * (fi + destr) * spell_mult(t, hit, c + 0.0833 * T('Fire and Brimstone', 0), ruin)[0]
         sburn = (276.5 * R('Shadowburn', talent=True) + 0.428 * sp_s) * bool(T('Shadowburn') or R('Shadowburn', 'avail')) * (sh + destr + 0.20) * spell_mult(t, hit, c, ruin)[0]
         inc = (229.5 * R('Incinerate') * 1.25 + 0.714 * sp_f) * (R('Incinerate') > 0) * (fi + destr) * spell_mult(t, hit, c, ruin)[0]
-        # filler: Incinerate, or Shadow Bolt with Shadow and Flame's +20% Shadow after each Conflagrate - whichever is higher
-        sb_sf = (277.5 * R('Shadow Bolt') + 0.857 * sp_s) * (sh + destr + (0.20 if T('Shadow and Flame') else 0) + isb) * spell_mult(t, hit, c, ruin)[0]
+        # filler: Incinerate, or Shadow Bolt with Shadow and Flame's +4% a rank Shadow after each Conflagrate - whichever is higher
+        sb_sf = (277.5 * R('Shadow Bolt') + 0.857 * sp_s) * (sh + destr + 0.04 * T('Shadow and Flame', 0) + isb) * spell_mult(t, hit, c, ruin)[0]
         best = None
         for fname, fdmg, fct in (('Incinerate', inc, 2.5), ('Shadow Bolt', sb_sf, sb_ct)):
             ent = [mk('Immolate', 'dot', imm, im_ct, dur=15), bane, mk('Conflagrate', 'cd', conf, 1.5, cd=10),
@@ -1280,7 +1298,7 @@ def warlock(key, tname):
             if best is None or v > best[0]: best = (v, share)
         return best[0] + pet, dict(coe_line(best[1], best[0]), **{'Demon pet (' + pet_name + ')': pet})
     # AoE: Hellfire channel (to all 4) vs Rain of Fire; destruction adds Bane of Havoc
-    fi_a = fi - (0.20 if destro and T('Shadow and Flame') else 0)
+    fi_a = fi - (0.04 * T('Shadow and Flame', 0) if destro else 0)
     hell = (213 * R('Hellfire') * 15 + 0.0714 * 15 * sp_f) * 4 * (fi_a + destr) * spell_mult(t, hit, c, ruin)[0]
     rof = (223 * R('Rain of Fire', 'cost') * 4 + 0.333 * sp_f) * 4 * (fi_a + destr) * spell_mult(t, hit, c, ruin)[0]
     aoe = [mk('Hellfire', 'fill', hell, 15.0, heal=-213 * R('Hellfire') * 15), mk('Rain of Fire', 'fill', rof, 8.0)]   # Hellfire burns the caster for 213/s
@@ -1309,11 +1327,12 @@ def shaman(key, tname, tps=False):
     lb_c = c + 0.05 * T('Call of Thunder', 0)
     lb = (363.5 * R('Lightning Bolt') + 0.714 * sp) * (1 + conc) * (1 + lo) * spell_mult(t, hit, lb_c, cm)[0]
     lb_dr = ('shaman', 'Lightning Bolt', 363.5, 0.714 * sp, (1 + conc) * (1 + lo) * spell_mult(t, hit, lb_c, cm)[0], LV)
-    cl1 = (526.5 * R('Chain Lightning') + 0.714 * sp) * (1 + conc) * (1 + lo) * spell_mult(t, hit, lb_c, cm)[0]
+    cl1 = (523.5 * R('Chain Lightning') + 0.714 * sp) * (1 + conc) * (1 + lo) * spell_mult(t, hit, lb_c, cm)[0]
     shock_cd = 6 - 0.2 * T('Reverberation', 0)
-    es = (548 * R('Earth Shock') + 0.386 * sp) * (1 + conc) * spell_mult(t, hit, c, cm)[0]
+    # Blizzard's launch notes over Wowhead: Earth Shock rank 7 517-545, Flame Shock rank 6 292 at once, Chain Lightning rank 4 495-552
+    es = (531 * R('Earth Shock') + 0.386 * sp) * (1 + conc) * spell_mult(t, hit, c, cm)[0]
     fs_dur = 12 + 3 * T('Call of Flame', 0)
-    fs = (319 * R('Flame Shock') + 0.214 * sp_f) * (1 + cof) * spell_mult(t, hit, c, cm)[0] + (320 * R('Flame Shock') * fs_dur / 12 + 0.1 * sp_f) * (1 + cof) * spell_mult(t, hit, c, cm)[0]
+    fs = (292 * R('Flame Shock') + 0.214 * sp_f) * (1 + cof) * spell_mult(t, hit, c, cm)[0] + (320 * R('Flame Shock') * fs_dur / 12 + 0.1 * sp_f) * (1 + cof) * spell_mult(t, hit, c, cm)[0]
     searing = FIGHT / 2.2 * (47 * R('Searing Totem', 'cost') + 0.08 * sp_f) * (R('Searing Totem', 'avail') > 0) * (1 + cof) * spell_mult(t, hit, c, cm)[0] / FIGHT   # Searing Totem dps
     nova_cd = 10 - 2 * T('Trial by Fire', 0)
     nova = (245.5 * R('Fire Nova') + 0.214 * sp_f) * (1 + cof + 0.1 * T('Trial by Fire', 0)) * spell_mult(t, hit, c, cm)[0] * 4
@@ -1387,10 +1406,10 @@ def shaman(key, tname, tps=False):
             all_hits = mh_hits + wf_rate * 2 * M.land_w
             br['Flametongue Totem'] = all_hits * (1363 / 25 * R('Flametongue Totem', 'cost') + 0.1 * sp_f) * spell_mult(t, hit, c, cm)[0]
         ss_bonus = 0.2 if T('Stormstrike') else 0
-        br['Earth Shock'] = (548 * R('Earth Shock') + 0.386 * sp) * K('Earth Shock') * (1 + conc + ss_bonus) * spell_mult(t, hit, c, cm)[0] / shock_cd
+        br['Earth Shock'] = (531 * R('Earth Shock') + 0.386 * sp) * K('Earth Shock') * (1 + conc + ss_bonus) * spell_mult(t, hit, c, cm)[0] / shock_cd
         hits = swings * M.land_w + wf_rate * 2 * M.land_w
         if T('Maelstrom Weapon'):
-            stacks = hits * spd * 10 / 60 * T('Maelstrom Weapon') / 5
+            stacks = hits * spd * (5 + T('Maelstrom Weapon')) / 60          # 6/7/8/9/10 procs a minute by rank (Nov 12)
             br['Lightning Bolt (Maelstrom)'] = stacks / 5 * lb
         fire_dps = {'searing': searing, 'magma': (magma if n > 1 else magma1) / mag_dur, 'flametongue': 0, 'none': 0}[fire]
         fire_mps = {'searing': 170 / 55, 'magma': 650 / mag_dur, 'flametongue': 275 / 300, 'none': 0}[fire] * (R(TOTEM[fire], 'cost') if fire != 'none' else 0)

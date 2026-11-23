@@ -186,7 +186,10 @@ def tank(gear, w, tal, seal='righteousness', fight=180.0, scenario='boss', n=1, 
             add('Holy Shield (from Holy Strike)', hs_rate * (1 - miss - dodge - parry) * hsd, T_holy + 0.20)
     # Judgement (+ Swift Judgement)
     jrate = (1 / tal['judge_cd'] + (1 / 60 if tal['swift'] else 0)) if J_ON else 0.0
-    jd = (S['judge'] + S['judge_coef'] * (sp + jc)) * seal_mult * spell_hit * (1 + 0.5 * s['scrit'])
+    # Judgements are ranged attacks since Nov 11: ranged hit (miss, dodge, no parry), melee crit chance, crits for double
+    j_land = 1 - miss - dodge
+    j_crit = max(0.0, min(s['mcrit'] - tgt['crit_sup'] / 100, j_land))
+    jd = (S['judge'] + S['judge_coef'] * (sp + jc)) * seal_mult * (j_land + j_crit)
     add('Judgement', jrate * jd, T_holy)
     # mana: everything except Consecration is cast on cooldown; Consecration gets whatever mana is left
     spend = (HOLY_SHIELD['mana'] / HOLY_SHIELD['cd'] + HOLY_STRIKE['mana'] * hs_rate + S['mana'] / 30) * tal['mana_instant'] \

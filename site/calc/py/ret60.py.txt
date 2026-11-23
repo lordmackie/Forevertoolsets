@@ -144,7 +144,9 @@ def _dps(gear_stats, speed, tal, rot, fight=180.0, blessing='might', detail=Fals
     # Judgement of the Crusader is refreshed by melee strikes (Forever tooltip), so it is judged once
     jd = (JOC['dmg'] + JOC['coef'] * (sp + jotc)) if seal == 'command' else (JOR['dmg'] + JOR['coef'] * (sp + jotc))
     jd = jd * tal['seal_mult']
-    br['Judgement'] = j_n * jd * T['spell_hit'] * (1 + s['mcrit'] - TGT['crit_sup'] / 100) * mult
+    # Judgements are ranged attacks (Nov 11) and Judgement of Command a melee attack (Nov 13): both roll the weapon
+    # table (miss and dodge, ranged/melee hit, crits for double) instead of the spell table. From behind: no parry.
+    br['Judgement'] = j_n * jd * (T['hit_y'] + 2 * T['crit_y']) * mult
     # optional spells
     mana_spent = 0.0
     seal_cost = (SOC['mana'] if seal == 'command' else SOR['mana']) * tal['mana_instant']
