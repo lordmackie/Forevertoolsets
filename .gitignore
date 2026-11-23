@@ -1,0 +1,3 @@
+tools/golden/ref/
+__pycache__/
+.claude/settings.local.json

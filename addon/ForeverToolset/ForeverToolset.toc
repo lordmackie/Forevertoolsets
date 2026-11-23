@@ -1,0 +1,37 @@
+## Interface: 16001
+## Title: Forever Toolset
+## Notes: Gear Finder rankings and Build Calculator export for WoW Forever, from forevertoolsets.vercel.app
+## Author: mmarrano
+## Version: 0.1.0
+## SavedVariables: ForeverToolsetDB
+## SavedVariablesPerCharacter: ForeverToolsetChar
+
+Core.lua
+Data\RankMeta.lua
+Data\Specs.lua
+Data\Items.lua
+Data\Talents.lua
+Data\Rank_Druid.lua
+Data\Rank_Hunter.lua
+Data\Rank_Mage.lua
+Data\Rank_Paladin.lua
+Data\Rank_Priest.lua
+Data\Rank_Rogue.lua
+Data\Rank_Shaman.lua
+Data\Rank_Warlock.lua
+Data\Rank_Warrior.lua
+Data\ModelData.lua
+Model\Py.lua
+Model\Lp.lua
+Model\Core.lua
+Model\Priest.lua
+Model\Mage.lua
+Model\Engine.lua
+Character.lua
+Ranking.lua
+Export.lua
+Calc.lua
+UI\Tooltip.lua
+UI\Panel.lua
+UI\Window.lua
+Probe.lua
