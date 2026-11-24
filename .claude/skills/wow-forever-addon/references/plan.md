@@ -1,6 +1,6 @@
 # ForeverToolset in-game addon — plan and status
 
-Status as of 2026-11-22. Original plan approved in session; this copy is updated with what was actually done.
+Status as of 2026-11-23. Original plan approved in session; this copy is updated with what was actually done.
 
 ## Goal
 
@@ -25,8 +25,9 @@ Ranking moved from `site/gear/index.html render()` into `site/gear/rank.js` (pag
 ### M5 — Lua model port, first classes — DONE for Mage and Priest
 `Model/{Py,Lp,Core,Engine,Priest,Mage}.lua`, `Calc.lua`, DPS tab (`/fts dps`). Golden: 1,194 Mage/Priest runs bit-identical. The user's real Mage (from the probe) gives identical Lua and Python results. User confirmed the DPS tab in game.
 
-### M6 — Remaining classes — NEXT
-Order (simplest pipeline reuse first): **Warlock** → Rogue → Hunter → Warrior → Druid → Shaman → Paladin (ret60/tank60) → healers (`heal.py`, HPS) → tank threat (engine tank path, `TANK_DMG`).
+### M6 — Remaining classes — IN PROGRESS (Paladin done)
+**Paladin — DONE (2026-11-23, not yet checked in game):** `Model/Ret60.lua`, `Model/Tank60.lua` (module constants as tables, `apply_level` rewrites them in place from the level-60 originals), `Model/Paladin.lua` (`paladin`, `paladin_tps`), the engine's tank block (`E.TANK_FN`, `res.tps`, `debug.tank`) and `Model/Heal.lua` (shared heal.py part + Holy Paladin; engine HPS block, `res.hps`, `debug.heal`). Golden: all 597 Paladin runs (dps, tank, heal; elite and chart) bit-identical; the runner now checks tank and heal payloads. `/fts dps` shows TPS and HPS as note lines under the DPS columns (a proper layout is still to do). Still to do: `/fts probe` on a Paladin to confirm talent names, check `/fts dps` vs the website.
+Order for the rest (simplest pipeline reuse first): **Warlock** → Rogue → Hunter → Warrior → Druid → Shaman → remaining healers (Priest, Shaman, Druid spell lists in `heal.py`) → remaining tanks (add to `E.TANK_FN`).
 For each: follow `lua-model-port.md`, reach 0 golden failures, add the file to the TOC and the runner's file list, ask the user to `/fts probe` on that class to confirm talent names, then check the DPS tab in game.
 Notes per class:
 - Warlock: uses `mana_budget`'s Life Tap act and health budget (`hp_budget`), Curse of the Elements option (`WL_COE`), pets (Succubus/Imp).
@@ -35,9 +36,8 @@ Notes per class:
 - Warrior / Bear: `lp_alloc` (already ported in Core), Rage (`RAGE_C`), dual-wield fixed-point loop, `TANK_DMG` side channel for tanks.
 - Druid: three sub-models (caster/cat/bear) and the `RESHIFT` path (Engine side already ported).
 - Shaman: totem combos, `mana_limit` (ported), tank path (Rockbiter).
-- Paladin: `paladin()`/`paladin_tps()` import ret60/tank60 and rewrite their module constants via `apply_level` — port as two Lua modules with an explicit apply step.
-- Healers: `heal.py` (`H.stats`, `H.SPECS`, `best_rotation` LP, `oom`); Engine's heal block is still marked `unported = "heal"`.
-- Tanks: Engine returns `unported = "tank"` before DPS; port the tank block of `engine.calculate` when the first tank class lands.
+- Healers: the shared part of `heal.py` and the engine's HPS block are ported; add each class's spell list to `H.SPECS` (Engine reports `unported = "heal"` until all of a class's healer keys are there).
+- Tanks: the engine's tank block is ported; add the class's threat function to `E.TANK_FN` (Engine reports `unported = "tank"` until then).
 
 ### Later / optional
 - Site: if a pasted code has `x.res`, show "addon vs site" deltas in the Build code panel.
@@ -48,6 +48,6 @@ Notes per class:
 ```
 node tools/addon_test.mjs                    # rankings + export vs site (LUA=luajit if needed)
 python3 tools/golden/golden.py check         # Python model unchanged vs reference
-luajit tools/golden/run_golden.lua [Class]   # Lua port vs reference
+luajit tools/golden/run_golden.lua [Class]   # Lua port vs reference (Windows: "C:\Program Files (x86)\Lua\5.1\lua.exe")
 node tools/gear_snapshot.mjs > x.json        # Gear Finder page renders (diff two runs)
 ```

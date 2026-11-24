@@ -3,7 +3,15 @@
 local dir = arg[1]
 local ns = { Command = function() end, Print = print, On = function() end, OnRefresh = function() end,
   Safe = function(v) return v end, version = "test" }
-bit = bit or { band = function(a, b) return a & b end }   -- WoW provides bit.band; standalone Lua 5.3+ has '&'
+-- WoW provides bit.band; plain Lua may not. Arithmetic fallback (no '&') so this file parses on Lua 5.1 and 5.3+.
+bit = bit or { band = function(a, b)
+  local r, p = 0, 1
+  while a > 0 and b > 0 do
+    if a % 2 == 1 and b % 2 == 1 then r = r + p end
+    a, b, p = math.floor(a / 2), math.floor(b / 2), p * 2
+  end
+  return r
+end }
 
 local function load(f)
   local chunk = assert(loadfile(dir .. "/" .. f))

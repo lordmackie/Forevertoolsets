@@ -10,6 +10,7 @@ local ADDON = ROOT .. "/addon/ForeverToolset/"
 
 local ns = {}
 for _, f in ipairs({ "Data/ModelData.lua", "Model/Py.lua", "Model/Lp.lua", "Model/Core.lua", "Model/Priest.lua", "Model/Mage.lua",
+  "Model/Ret60.lua", "Model/Tank60.lua", "Model/Paladin.lua", "Model/Heal.lua",
   "Model/Engine.lua" }) do
   assert(loadfile(ADDON .. f))("ForeverToolset", ns)
 end
@@ -48,7 +49,7 @@ local t0 = os.clock()
 for i = 1, #P do
   local p, o = J.decode(P[i]), J.decode(O[i])
   local cls = p.payload.cls
-  if M.FN[cls] and (next(only) == nil or only[cls]) and p.payload.role ~= "tank" then
+  if M.FN[cls] and (next(only) == nil or only[cls]) and (p.payload.role ~= "tank" or E.TANK_FN[cls]) then
     local id = p.mode .. " " .. p.id
     M.MODE = p.mode
     local ok, res = pcall(E.calculate, p.payload)
@@ -81,6 +82,54 @@ for i = 1, #P do
         for _, f in ipairs({ "st_detail", "aoe_detail", "aoe_sus_detail" }) do
           for k, v in pairs(wd[f]) do
             if type(gd[f][k]) ~= "number" or math.abs(gd[f][k] - v) > 0.1001 then fail(id, f .. "[" .. k .. "]") end
+          end
+        end
+      end
+      -- tanks: threat and damage of every scenario, raw; headline threat
+      local wt, gt = want.debug.tank, res.debug.tank
+      if (wt == nil) ~= (gt == nil) then fail(id, "tank presence") elseif wt then
+        for tn, w in pairs(wt) do
+          local g = gt[tn]
+          if not g then fail(id, "tank " .. tn .. " missing") else
+            for _, f in ipairs({ "tps", "dps" }) do
+              if not close(g[f], w[f]) then fail(id, "tank " .. tn .. "." .. f .. " " .. tostring(g[f]) .. " vs " .. tostring(w[f])) end
+            end
+            cmp_br(id, "tank " .. tn .. ".tps_br", g.tps_br, w.tps_br)
+            cmp_br(id, "tank " .. tn .. ".dps_br", g.dps_br, w.dps_br)
+          end
+        end
+        local wT, gT = want.tps, res.tps
+        for _, f in ipairs({ "st", "aoe" }) do if not close(gT[f], wT[f]) then fail(id, "tps." .. f) end end
+        for _, f in ipairs({ "rotation", "rotation_aoe", "note" }) do
+          if gT[f] ~= wT[f] then fail(id, "tps." .. f .. " '" .. tostring(gT[f]) .. "' vs '" .. tostring(wT[f]) .. "'") end
+        end
+        for _, f in ipairs({ "st_detail", "aoe_detail" }) do
+          for k, v in pairs(wT[f]) do
+            if type(gT[f][k]) ~= "number" or math.abs(gT[f][k] - v) > 0.1001 then fail(id, "tps." .. f .. "[" .. k .. "]") end
+          end
+        end
+        if wd ~= J.null and gd and gd.note ~= wd.note then fail(id, "dps note") end
+      end
+      -- healers: HPS, mana spend, casts (raw), time until out of mana
+      if res.unported ~= "heal" then
+        local wh, gh = want.debug.heal, res.debug.heal
+        if (wh == nil) ~= (gh == nil) then fail(id, "heal presence") elseif wh then
+          if gh.key ~= wh.key then fail(id, "heal key " .. tostring(gh.key) .. " vs " .. tostring(wh.key)) end
+          for _, f in ipairs({ "hps", "mps" }) do
+            if not close(gh[f], wh[f]) then fail(id, "heal." .. f .. " " .. tostring(gh[f]) .. " vs " .. tostring(wh[f])) end
+          end
+          cmp_br(id, "heal.br", gh.br, wh.br)
+          cmp_br(id, "heal.casts", gh.casts, wh.casts)
+          local wH, gH = want.hps, res.hps
+          if (wH.oom_s == J.null) ~= (gH.oom_s == nil) or (gH.oom_s ~= nil and not close(gH.oom_s, wH.oom_s)) then
+            fail(id, "hps.oom_s " .. tostring(gH.oom_s) .. " vs " .. tostring(wH.oom_s))
+          end
+          for _, f in ipairs({ "mana", "spend" }) do if not close(gH[f], wH[f]) then fail(id, "hps." .. f) end end
+          for _, f in ipairs({ "detail", "casts" }) do
+            for k, v in pairs(wH[f]) do
+              if type(gH[f][k]) ~= "number" or math.abs(gH[f][k] - v) > 0.1001 then fail(id, "hps." .. f .. "[" .. k .. "]") end
+            end
+            for k in pairs(gH[f]) do if wH[f][k] == nil then fail(id, "hps." .. f .. " extra " .. k) end end
           end
         end
       end

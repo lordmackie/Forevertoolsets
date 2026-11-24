@@ -33,6 +33,8 @@ E.SPECS = {
     spec("feral-tank-druid", "Bear Form: Maul, Lacerate, Swipe", "tank") },
 }
 E.TANK = { Warrior = "protection-warrior", Paladin = "protection-paladin", Druid = "feral-tank-druid", Shaman = "enhancement-shaman" }
+-- threat function per tank class (Python: the f table in calculate); classes not listed have no ported tank yet
+E.TANK_FN = { Paladin = function(_, t) return M.paladin_tps(t) end }
 E.HEALER = { Paladin = { "holy-paladin" }, Priest = { "holy-priest", "discipline-priest" }, Shaman = { "restoration-shaman" },
   Druid = { "restoration-druid" } }
 
@@ -190,11 +192,17 @@ function E.calculate(p)
   if not fn then res.unported = "class" return res end
   res.sheet = E.sheet(cls, talents, prof, level)
   local tank = role == "tank" and E.TANK[cls] ~= nil
-  if tank then res.unported = "tank" return res end
+  if tank and not E.TANK_FN[cls] then res.unported = "tank" return res end
   local best = nil
   local chart = M.MODE == "chart"
   local cands = {}
-  for _, x in ipairs(E.SPECS[cls]) do if x[3] == "dps" then cands[#cands + 1] = x end end
+  if tank then
+    if chart then   -- tests: the DPS Charts rank tank specs by their damage rotation
+      for _, x in ipairs(E.SPECS[cls]) do if x[1] == E.TANK[cls] then cands[#cands + 1] = x end end
+    end
+  else
+    for _, x in ipairs(E.SPECS[cls]) do if x[3] == "dps" then cands[#cands + 1] = x end end
+  end
   local function aoe_runs(key)
     local ae, b2 = fn(key, "aoe")
     local aes, b4 = fn(key, "aoe_sus")
@@ -253,11 +261,75 @@ function E.calculate(p)
     if ba.note then best.note_aoe = ba.note end
     if bs.note then best.note_aoe_sus = bs.note end
   end
+  -- ---- Tanks: the rotation is played for threat; its damage is the tank's DPS ----
+  local trun
+  if tank then
+    local key = E.TANK[cls]
+    M.B[key] = { cls:lower(), talents }; M.G[key] = prof
+    local f = E.TANK_FN[cls]
+    trun = {}
+    for _, tn in ipairs({ "boss", "aoe", "elite1", "aoe_sus", "elite1_sus" }) do
+      local base_ = Py.replace(tn, "_sus", "")          -- the model files the tank's damage under the base scenario
+      M.TANK_DMG[base_] = nil
+      local tps_, tbr_ = f(key, tn)
+      local dm_ = M.TANK_DMG[base_]
+      if not dm_ then local a, b = fn(key, tn) dm_ = { a, b } end   -- no tank rotation yet: its damage is its threat
+      trun[tn] = { { tps_, tbr_ }, dm_ }
+    end
+    local st, b1 = trun.boss[1][1], trun.boss[1][2]
+    local dst, d1 = trun.boss[2][1], trun.boss[2][2]
+    local aoe_t = iff(trun.elite1[1][1] > trun.aoe[1][1], "elite1", "aoe")
+    local ae, b2 = trun[aoe_t][1][1], trun[aoe_t][1][2]
+    local dae, d2 = trun[aoe_t][2][1], trun[aoe_t][2][2]
+    local daes, d4 = trun[aoe_t .. "_sus"][2][1], trun[aoe_t .. "_sus"][2][2]
+    res.tps = { st = st, aoe = ae, st_detail = E.clean(b1), aoe_detail = E.clean(b2),
+      rotation = E.rotation_name(cls, key, level, b1), rotation_aoe = E.rotation_name(cls, key, level, b2) }
+    if cls == "Druid" and level < 10 then
+      res.tps.note = "No Bear Form until level 10, so this is the threat from casting."
+    end
+    if not chart then
+      best = { st = dst, aoe = dae, aoe_sus = daes, rotation = E.rotation_name(cls, key, level, b1),
+        rotation_aoe = E.rotation_name(cls, key, level, b2), rotation_aoe_sus = E.rotation_name(cls, key, level, d4),
+        st_detail = E.clean(d1), aoe_detail = E.clean(d2), aoe_sus_detail = E.clean(d4),
+        note = "Tank rotation: abilities chosen for threat, not damage." }
+    end
+  end
   res.dps = best
-  if role == "heal" and E.HEALER[cls] then res.unported = "heal" end
+  -- ---- HPS ----
+  local hbest
+  if role == "heal" and E.HEALER[cls] then
+    local H = ns.Heal
+    for _, key in ipairs(E.HEALER[cls]) do if not H.SPECS[key] then res.unported = "heal" end end
+    if not res.unported then
+      for _, key in ipairs(E.HEALER[cls]) do
+        M.B[key] = { cls:lower(), talents }; M.G[key] = prof
+        local s = H.stats(key)
+        for _, g_ in ipairs(H.SPECS[key]) do
+          local sp_, info_ = g_(s)
+          local hps_, br_, mps_, r_ = H.best_rotation(s, sp_, info_)
+          if hbest == nil or hps_ > hbest.hps then hbest = { hps = hps_, br = br_, mps = mps_, r = r_, sp = sp_, s = s, key = key } end
+        end
+      end
+      local t = H.oom(hbest.s, hbest.key, hbest.mps, hbest.r, hbest.sp)
+      local casts = {}
+      for k, v in Py.items(hbest.r) do if v > 1e-9 then casts[k] = Py.round1(v * 60) end end
+      res.hps = { hps = hbest.hps, oom_s = t, mana = hbest.s.mana, spend = hbest.mps, detail = E.clean(hbest.br), casts = casts }
+    end
+  end
   local dbg = { runs = {} }
   for i, r in ipairs(runs) do
     dbg.runs[i] = { key = r.key, st = r.st, ae = r.ae, aes = r.aes, b1 = raw(r.b1), b2 = raw(r.b2), b4 = raw(r.b4) }
+  end
+  if trun then
+    dbg.tank = {}
+    for tn, v in pairs(trun) do
+      dbg.tank[tn] = { tps = v[1][1], tps_br = raw(v[1][2]), dps = v[2][1], dps_br = raw(v[2][2]) }
+    end
+  end
+  if hbest then
+    local casts = {}
+    for k, v in Py.items(hbest.r) do casts[k] = v end
+    dbg.heal = { key = hbest.key, hps = hbest.hps, br = raw(hbest.br), mps = hbest.mps, casts = casts }
   end
   res.debug = dbg
   return res

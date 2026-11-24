@@ -33,7 +33,7 @@ local function build()
   frame:SetBackdrop(BACKDROP)
   frame:SetBackdropColor(0, 0, 0, 0.85)
   frame:SetSize(WIDTH, 40 + #ns.Character.SLOTS * ROW_H)
-  frame:SetPoint("TOPLEFT", CharacterFrame, "TOPRIGHT", 4, 0)
+  frame:SetPoint("TOPLEFT", CharacterFrame, "TOPRIGHT", 54, 0)   -- clear of the side tabs that stick out of the character frame
   frame:SetFrameStrata("HIGH")
   header = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   header:SetPoint("TOPLEFT", 10, -10)

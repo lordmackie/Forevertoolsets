@@ -26,6 +26,10 @@ Model\Lp.lua
 Model\Core.lua
 Model\Priest.lua
 Model\Mage.lua
+Model\Ret60.lua
+Model\Tank60.lua
+Model\Paladin.lua
+Model\Heal.lua
 Model\Engine.lua
 Character.lua
 Ranking.lua

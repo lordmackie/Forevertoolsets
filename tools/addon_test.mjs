@@ -14,7 +14,7 @@ const GearRank = createRequire(import.meta.url)(path.join(ROOT, 'site/gear/rank.
 const D = JSON.parse(readFileSync(path.join(ROOT, 'site/gear/data.json'), 'utf8'));
 const lua = process.env.LUA || 'lua';
 const out = execFileSync(lua, [path.join(ROOT, 'tools/addon_test.lua'), path.join(ROOT, 'addon/ForeverToolset')],
-  { encoding: 'utf8', maxBuffer: 1 << 28 }).trim().split('\n');
+  { encoding: 'utf8', maxBuffer: 1 << 28 }).trim().split(/\r?\n/);   // Lua on Windows writes \r\n
 
 const MODE = { n: 'normal', d: 'dual', t: 'twohand' };
 let checked = 0;
@@ -34,7 +34,7 @@ console.log(`rankings: ${checked} lists identical to the site`);
 
 // the site's decoder, copied from site/calc/index.html (b64d + loadcode's checks)
 const html = readFileSync(path.join(ROOT, 'site/calc/index.html'), 'utf8');
-const b64dSrc = html.match(/const b64d=([^\n]*?);\nfunction buildCode/)[1];
+const b64dSrc = html.match(/const b64d=([^\r\n]*?);\r?\nfunction buildCode/)[1];
 const b64d = eval(b64dSrc);
 const code = out.find(l => l.startsWith('E|')).slice(2);
 assert.ok(code.startsWith('FTS1.'));

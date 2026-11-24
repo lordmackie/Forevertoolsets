@@ -22,10 +22,12 @@ tools/gen_addon_data.mjs     site JSON -> addon/ForeverToolset/Data/*.lua (gener
 tools/addon_test.mjs/.lua    addon rankings == site for every spec/level/faction; export decodes with the site decoder
 tools/gear_snapshot.mjs      hashes 8,568 Gear Finder page renders (diff before/after touching the page)
 tools/golden/                golden.py (Python reference outputs), run_golden.lua (Lua port vs reference), payloads.py
-tools/deploy.sh              symlinks the addon into /Applications/World of Warcraft/_forever_/Interface/AddOns/
+tools/deploy.sh              symlinks the addon into /Applications/World of Warcraft/_forever_/Interface/AddOns/ (Mac)
+tools/deploy.ps1             same on Windows (junction into C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\)
 addon/ForeverToolset/
   Core.lua Character.lua Ranking.lua Export.lua Calc.lua Probe.lua UI/{Window,Panel,Tooltip}.lua
-  Model/{Py,Lp,Core,Engine,Priest,Mage}.lua   the Lua port (one file per class as they are ported)
+  Model/{Py,Lp,Core,Engine,Priest,Mage,Ret60,Tank60,Paladin,Heal}.lua   the Lua port (one file per class as they are ported;
+                              Ret60/Tank60 = ret60.py/tank60.py, Heal = heal.py)
   Data/*.lua                  generated: Items, Specs, Talents, Rank_<Class>, RankMeta, ModelData
 ```
 
@@ -45,5 +47,5 @@ addon/ForeverToolset/
 | Port the next class (M6) | Follow the recipe in `references/lua-model-port.md`. |
 | Site data changed | `node tools/gen_addon_data.mjs`, then `node tools/addon_test.mjs` (set `LUA=luajit` if `lua` is missing). |
 | Touch the Gear Finder page | `node tools/gear_snapshot.mjs > before.json` first; after the change a second run must be identical. |
-| Install / update in game | `tools/deploy.sh` once (symlink); Lua edits need `/reload`; a new or renamed `.toc` needs a full client restart; adding files to the TOC may also need one. |
+| Install / update in game | `tools/deploy.sh` (Mac) or `tools\deploy.ps1` (Windows) once (link); Lua edits need `/reload`; a new or renamed `.toc` needs a full client restart; adding files to the TOC may also need one. |
 | Check something in the live client | Add it to `Probe.lua`, user runs `/fts probe` then `/reload`, read `_forever_/WTF/Account/<account>/SavedVariables/ForeverToolset.lua` (run it with `dofile` in a small Lua script — `lua -e` has no `arg`). |

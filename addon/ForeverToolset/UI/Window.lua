@@ -124,15 +124,18 @@ local function build()
 
   -- DPS view: the Build Calculator's three results, with the rotation behind each
   local dv = views.dps
-  dv.cols = {}
+  -- row 1 = damage; row 2 (placed under the tallest damage column) = threat for tanks, healing for healers
+  dv.cols, dv.cols2 = {}, {}
   for k = 1, 3 do
-    local col = dv:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    col:SetPoint("TOPLEFT", (k - 1) * 244, 0)
-    col:SetWidth(236)
-    col:SetJustifyH("LEFT")
-    col:SetJustifyV("TOP")
-    col:SetSpacing(3)
-    dv.cols[k] = col
+    for _, set in ipairs({ dv.cols, dv.cols2 }) do
+      local col = dv:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+      col:SetPoint("TOPLEFT", (k - 1) * 244, 0)
+      col:SetWidth(236)
+      col:SetJustifyH("LEFT")
+      col:SetJustifyV("TOP")
+      col:SetSpacing(3)
+      set[k] = col
+    end
   end
   dv.note = dv:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   dv.note:SetPoint("BOTTOMLEFT", 0, 0)
@@ -168,6 +171,7 @@ function W.Update(st)
   if not (frame and frame:IsShown()) then return end
   st = st or ns.state
   if not st then return end
+  frame:SetHeight(HEIGHT)                                -- the DPS view grows it when it needs a second row
   local spec = ns.Specs[st.spec]
   specBtn:SetText(spec.spec .. " " .. spec.cls .. (st.specChosen and "" or " (auto)"))
   local tal = st.talents
@@ -203,8 +207,9 @@ function W.Update(st)
 end
 
 -- one result column: big number, rotation, then the abilities by damage (like the site's rotation boxes)
-local function column(title, value, rotation, detail, note)
-  local lines = { "|cffffd100" .. title .. "|r", string.format("|cffffffff%.1f DPS|r", value or 0), "|cff66ccff" .. (rotation or "") .. "|r" }
+local function column(title, value, rotation, detail, note, unit, extra)
+  local lines = { "|cffffd100" .. title .. "|r", string.format("|cffffffff%.1f %s|r", value or 0, unit or "DPS") }
+  if rotation then lines[#lines + 1] = "|cff66ccff" .. rotation .. "|r" end
   local rows = {}
   for k, v in pairs(detail or {}) do rows[#rows + 1] = { k, v } end
   table.sort(rows, function(a, b) if a[2] ~= b[2] then return a[2] > b[2] end return a[1] < b[1] end)
@@ -212,16 +217,32 @@ local function column(title, value, rotation, detail, note)
   for _, r in ipairs(rows) do tot = tot + r[2] end
   for i = 1, math.min(8, #rows) do
     local r = rows[i]
-    lines[#lines + 1] = string.format("%s  |cffaaaaaa%.1f (%d%%)|r", r[1], r[2], tot > 0 and math.floor(r[2] / tot * 100 + 0.5) or 0)
+    local more = extra and extra[r[1]] and ("  " .. extra[r[1]]) or ""
+    lines[#lines + 1] = string.format("%s  |cffaaaaaa%.1f (%d%%)%s|r", r[1], r[2], tot > 0 and math.floor(r[2] / tot * 100 + 0.5) or 0, more)
   end
   if note then lines[#lines + 1] = "|cff888888" .. note .. "|r" end
   return table.concat(lines, "\n")
 end
 
+-- plain text column (no number breakdown), e.g. the healer's mana
+local function textColumn(title, value, lines_)
+  local lines = { "|cffffd100" .. title .. "|r", "|cffffffff" .. value .. "|r" }
+  for _, l in ipairs(lines_) do lines[#lines + 1] = l end
+  return table.concat(lines, "\n")
+end
+
+local function tallest(cols)
+  local h = 0
+  for k = 1, 3 do
+    if (cols[k]:GetText() or "") ~= "" then h = math.max(h, cols[k]:GetStringHeight() or 0) end
+  end
+  return h
+end
+
 function W.UpdateDps(st)
   local dv = views.dps
   local res, err = ns.Calc.Run(st)
-  for k = 1, 3 do dv.cols[k]:SetText("") end
+  for k = 1, 3 do dv.cols[k]:SetText("") dv.cols2[k]:SetText("") end
   if not res then dv.note:SetText("|cffff8040The calculation failed: " .. tostring(err) .. "|r") return end
   if res.unported then
     local what = res.unported == "class" and (st.className .. " isn't") or ("the " .. res.unported .. " role isn't")
@@ -236,8 +257,41 @@ function W.UpdateDps(st)
   local notes = { string.format("Same model as the website's Build Calculator: one elite of level %d (the calculator's level is 9 + talent points: %d).",
     res.level, res.points) }
   if res.unported == "heal" then notes[#notes + 1] = "Healing (HPS) isn't ported yet; the DPS above is your damage rotation." end
+  if d.note then notes[#notes + 1] = d.note end
+  local row2 = false
+  if res.tps then
+    local t = res.tps
+    dv.cols2[1]:SetText(column("Threat: single target", t.st, t.rotation, t.st_detail, t.note, "TPS"))
+    dv.cols2[2]:SetText(column("Threat: AoE (4 elites)", t.aoe, t.rotation_aoe, t.aoe_detail, nil, "TPS"))
+    row2 = true
+  end
+  if res.hps then
+    local h = res.hps
+    local per = {}
+    for k, v in pairs(h.casts or {}) do per[k] = string.format("%s/min", v) end
+    dv.cols2[1]:SetText(column("Healing: one target, non-stop", h.hps, nil, h.detail, nil, "HPS", per))
+    dv.cols2[2]:SetText(textColumn("Mana",
+      not h.oom_s and "Never out of mana within 30 min"
+        or h.oom_s < 60 and string.format("Out of mana after %d s", math.floor(h.oom_s + 0.5))
+        or string.format("Out of mana after %.1f min", h.oom_s / 60),
+      { string.format("Mana pool  |cffaaaaaa%d|r", math.floor((h.mana or 0) + 0.5)),
+        string.format("Mana spent per second  |cffaaaaaa%.1f|r", h.spend or 0) }))
+    row2 = true
+  end
   if res.level ~= st.level then notes[#notes + 1] = string.format("|cffffd100You are level %d, so the numbers are for level %d.|r", st.level, res.level) end
   dv.note:SetText(table.concat(notes, "\n"))
+  -- place the second row under the tallest damage column and grow the window if it needs room
+  local h1 = tallest(dv.cols)
+  local need = h1
+  if row2 then
+    for k = 1, 3 do
+      dv.cols2[k]:ClearAllPoints()
+      dv.cols2[k]:SetPoint("TOPLEFT", (k - 1) * 244, -(h1 + 18))
+    end
+    need = h1 + 18 + tallest(dv.cols2)
+  end
+  need = need + 16 + (dv.note:GetStringHeight() or 0)
+  frame:SetHeight(math.max(HEIGHT, math.ceil(need) + 84 + 14 + 6))
 end
 
 function W.Show(view)

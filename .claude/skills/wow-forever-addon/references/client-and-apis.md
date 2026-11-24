@@ -28,7 +28,7 @@ The Mage tree had 53 nodes; spent ranks summed to 23 at level 32 (9 + points = l
 `PLAYER_LOGIN`, `ADDON_LOADED`, `PLAYER_EQUIPMENT_CHANGED`, `PLAYER_LEVEL_UP`, `TRAIT_CONFIG_UPDATED`, `PLAYER_TALENT_UPDATE`, `ACTIVE_TALENT_GROUP_CHANGED`, `ACTIVE_COMBAT_CONFIG_CHANGED` → debounced `ns.Refresh()` (0.3 s `C_Timer.After`), which re-reads the character into `ns.state` and calls every `ns.OnRefresh` listener.
 
 ## Dev loop
-1. `tools/deploy.sh` (symlink; `--copy` if the client ever ignores symlinks — it hasn't).
+1. `tools/deploy.sh` on Mac, `tools\deploy.ps1` on Windows (link; `--copy` if the client ever ignores symlinks — it hasn't).
 2. Lua edits → `/reload`. New/renamed `.toc` (and to be safe, new files in the TOC) → restart the client.
 3. To verify an API: add it to `Probe.lua` (`try(fn, ...)` records `{ok, r}` or `{ok=false, err}`; `plain()` strips secret values/functions), user runs `/fts probe` then `/reload`; read the file:
    ```lua
@@ -37,4 +37,4 @@ The Mage tree had 53 nodes; spent ranks summed to 23 at level 32 (9 + points = l
 4. Errors in event handlers print as `Forever Toolset: error in EVENT: ...` in chat.
 
 ## Lua runtime notes
-WoW runs Lua 5.1: no `&`/`//`, `bit.band` exists, `unpack` is global, integers print without `.0`. Test offline with **LuaJIT** (`brew install luajit`), not the installed Lua 5.5 (different number formatting/semantics). Per-function limits (200 locals, 60 upvalues, 2^18 constants) are far from reached. In-game `calculate()` costs ~1–5 ms — no frame splitting needed.
+WoW runs Lua 5.1: no `&`/`//`, `bit.band` exists, `unpack` is global, integers print without `.0`. Test offline with **LuaJIT** (`brew install luajit`), not the installed Lua 5.5 (different number formatting/semantics). On Windows: Node from `choco install nodejs-lts` (`C:\Program Files\nodejs`; run the rankings test as `LUA="C:/Program Files (x86)/Lua/5.1/lua.exe" node tools/addon_test.mjs`), Lua 5.1 from `choco install lua` (`C:\Program Files (x86)\Lua\5.1\lua.exe`) and a Python 3.12+ (the site runs 3.12; 3.11's `sum()` differs). With that Lua build only, the sheet's "Main hand" text can fail on exact halves (its C runtime prints 2.25 as `2.3`, Python as `2.2`); all numbers are still compared exactly. Per-function limits (200 locals, 60 upvalues, 2^18 constants) are far from reached. In-game `calculate()` costs ~1–5 ms — no frame splitting needed.
