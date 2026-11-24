@@ -120,3 +120,15 @@ function Py.capitalize(s) return s:sub(1, 1):upper() .. s:sub(2):lower() end
 
 -- round(x, 1): both Python and C printf round the exact binary value
 function Py.round1(x) return tonumber(string.format("%.1f", x)) end
+
+-- f"{x:.1f}": Python rounds an exact tie (2.25, 11.25) to even; Microsoft's C runtime (WoW on Windows) rounds it away
+-- from zero. Every other value prints the same, so only ties are fixed. A double is an exact tie at one decimal
+-- only if it ends in .25 or .75, i.e. x * 4 is an odd integer (exact: scaling by 4 never rounds). For .75 rounding
+-- away is already even (.8); for .25 the even digit is the truncated one (.2).
+function Py.f1(x)
+  local q = math.abs(x) * 4
+  if q == math.floor(q) and q % 2 == 1 and q % 4 == 1 then      -- ...25: round toward zero
+    return string.format("%.1f", x - (x < 0 and -0.05 or 0.05))
+  end
+  return string.format("%.1f", x)
+end

@@ -30,6 +30,12 @@ Model\Ret60.lua
 Model\Tank60.lua
 Model\Paladin.lua
 Model\Heal.lua
+Model\Warlock.lua
+Model\Rogue.lua
+Model\Hunter.lua
+Model\Warrior.lua
+Model\Shaman.lua
+Model\Druid.lua
 Model\Engine.lua
 Character.lua
 Ranking.lua

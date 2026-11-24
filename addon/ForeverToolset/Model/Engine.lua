@@ -1,6 +1,6 @@
 -- Forever Toolset model: Lua port of site/calc/py/engine.py (the Build Calculator's entry point).
 -- calculate(payload) takes the same payload as the site ({cls, role, talents, gear}) and returns the same result table.
--- Classes are ported one at a time; a class (or role) not ported yet returns res.unported.
+-- Every class, tank and healer is ported; res.unported is kept only as a guard for a class or role without a model.
 local _, ns = ...
 local M, Py = ns.Model, ns.Py
 local truthy, iff, psum = Py.truthy, Py.iff, Py.sum
@@ -33,8 +33,11 @@ E.SPECS = {
     spec("feral-tank-druid", "Bear Form: Maul, Lacerate, Swipe", "tank") },
 }
 E.TANK = { Warrior = "protection-warrior", Paladin = "protection-paladin", Druid = "feral-tank-druid", Shaman = "enhancement-shaman" }
--- threat function per tank class (Python: the f table in calculate); classes not listed have no ported tank yet
-E.TANK_FN = { Paladin = function(_, t) return M.paladin_tps(t) end }
+-- threat function per tank class (Python: the f table in calculate); one per tank class
+E.TANK_FN = { Paladin = function(_, t) return M.paladin_tps(t) end,
+  Warrior = function(k, t) return M.warrior(k, t, true) end,
+  Druid = function(k, t) return M.druid(k, t, true) end,
+  Shaman = function(k, t) return M.shaman(k, t, true) end }
 E.HEALER = { Paladin = { "holy-paladin" }, Priest = { "holy-priest", "discipline-priest" }, Shaman = { "restoration-shaman" },
   Druid = { "restoration-druid" } }
 
@@ -97,14 +100,14 @@ function E.sheet(cls, talents, prof, level)
   if cls == "Druid" and truthy(s.feral_attack_power) then out[#out + 1] = { "Feral attack power (forms)", s.feral_attack_power } end
   out[#out + 1] = { "Spell power", M.spell_power(s) }
   out[#out + 1] = { "Healing power", s.spell_healing + s.spell_power }
-  if mc ~= nil then out[#out + 1] = { "Melee crit", string.format("%.1f%%", mc * 100) } end
-  if sc ~= nil then out[#out + 1] = { "Spell crit", string.format("%.1f%%", sc * 100) } end
+  if mc ~= nil then out[#out + 1] = { "Melee crit", Py.f1(mc * 100) .. "%" } end
+  if sc ~= nil then out[#out + 1] = { "Spell crit", Py.f1(sc * 100) .. "%" } end
   out[#out + 1] = { "Hit", string.format("%g%%", s.hit) }
   out[#out + 1] = { "Haste", string.format("%g%%", s.haste) }
   out[#out + 1] = { "MP5", s.mp5 }
   if base_mana[cls] then out[#out + 1] = { "Mana", base_mana[cls] * M.lin() + 15 * s.intellect } end
   out[#out + 1] = { "Armor", (prof.stats.armor or 0) + 2 * s.agility }
-  if prof.mh then out[#out + 1] = { "Main hand", string.format("%.1f DPS, %.1f s", prof.mh.dps, prof.mh.speed) } end
+  if prof.mh then out[#out + 1] = { "Main hand", Py.f1(prof.mh.dps) .. " DPS, " .. Py.f1(prof.mh.speed) .. " s" } end
   for _, kv in ipairs(out) do
     if type(kv[2]) == "number" and kv[1] ~= "Level" then kv[2] = Py.round1(kv[2]) end
   end

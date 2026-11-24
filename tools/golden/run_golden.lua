@@ -10,7 +10,7 @@ local ADDON = ROOT .. "/addon/ForeverToolset/"
 
 local ns = {}
 for _, f in ipairs({ "Data/ModelData.lua", "Model/Py.lua", "Model/Lp.lua", "Model/Core.lua", "Model/Priest.lua", "Model/Mage.lua",
-  "Model/Ret60.lua", "Model/Tank60.lua", "Model/Paladin.lua", "Model/Heal.lua",
+  "Model/Ret60.lua", "Model/Tank60.lua", "Model/Paladin.lua", "Model/Heal.lua", "Model/Druid.lua", "Model/Shaman.lua", "Model/Warrior.lua", "Model/Hunter.lua", "Model/Rogue.lua", "Model/Warlock.lua",
   "Model/Engine.lua" }) do
   assert(loadfile(ADDON .. f))("ForeverToolset", ns)
 end

@@ -1,6 +1,5 @@
 -- Forever Toolset model: port of site/calc/py/heal.py (healer HPS and time until out of mana).
--- Ported so far: the shared part (stats, spell, finish, best_rotation, oom) and the Holy Paladin spell list.
--- H.SPECS only lists ported healing specs; the engine reports the healer role as not ported for the others.
+-- All five healing specs: Holy Paladin, Holy and Discipline Priest, Restoration Shaman, Restoration Druid.
 local _, ns = ...
 local M, Py = ns.Model, ns.Py
 local truthy, b2n, iff, psum = Py.truthy, Py.b, Py.iff, Py.sum
@@ -179,5 +178,119 @@ function H.oom(s, key, mps, r, sp)
   return nil
 end
 
--- key -> list of spec functions (Python: a function or a list of them). Only ported specs are listed.
-H.SPECS = { ["holy-paladin"] = { H.paladin } }
+function H.priest(s, disc, shield)
+  shield = shield or false
+  local T = M.Tget(s.tal); local Hp = s.H; local c = s.scrit + 0.01 * T("Holy Specialization", 0)
+  local spell, PARTY = H.spell, H.PARTY
+  local sh = 1 + 0.02 * T("Spiritual Healing", 0) + 0.2 * M.up(15, 180) * b2n(T("Power Infusion"))
+  local inst = 0.01 * T("Twin Disciplines", 0)                                -- instant heals +5%
+  local imp = 1 - 0.05 * T("Improved Healing", 0)                             -- Heal, Greater Heal, Penance, PoM -15%
+  local ma = 1 - iff(T("Mental Agility") == 3, 0.1, 0.033 * T("Mental Agility", 0))
+  local rh = iff(shield, 0.02 * T("Renewed Hope", 0), 0.0)                    -- +10% crit only while Weakened Soul is on the tank
+  local da = 0.05 * T("Divine Aegis", 0)                                      -- crit heals add a 15% shield
+  local litany = 0.05 * T("Litany of Light", 0)
+  local renew_m = sh + 0.05 * T("Improved Renew", 0) + inst
+  local renew_dur = 15
+  local gh = (2034 * Ra("Greater Heal") + 0.857 * Hp) * sh * b2n(Ra("Greater Heal") > 0)
+  local heal_ = (674 * Ra("Heal") + 0.857 * Hp) * sh * b2n(Ra("Heal") > 0)
+  local fh = (846 * Ra("Flash Heal") + 0.429 * Hp) * sh * b2n(Ra("Flash Heal") > 0)
+  local lh = (169 * Ra("Lesser Heal") + 0.45 * Hp) * sh * b2n(Ra("Lesser Heal") > 0)
+  local df = 0.1 * T("Divine Fury", 0)
+  local soul = truthy(T("Soul Warding"))
+  local sp = {
+    spell("Lesser Heal", lh, 2.5 - df, 75 * Rc("Lesser Heal") * imp, { crit = c + rh, extra = { absorb_on_crit = da * lh * 1.5 } }),
+    spell("Heal", heal_, 3.0 - df, 305 * Rc("Heal") * imp, { crit = c + rh, extra = { absorb_on_crit = da * heal_ * 1.5 } }),
+    spell("Greater Heal", gh, 3.0 - df, 710 * Rc("Greater Heal") * imp, { crit = c + rh, extra = { absorb_on_crit = da * gh * 1.5 }, mana_back = 0 }),
+    spell("Flash Heal", fh, 1.5, 380 * Rc("Flash Heal"), { crit = c + rh, extra = { absorb_on_crit = da * fh * 1.5 } }),
+    spell("Renew", (830 * Ra("Renew") + 1.0 * Hp) * renew_m * b2n(Ra("Renew") > 0), 0, 410 * Rc("Renew") * ma,
+      { cap = PARTY / renew_dur, crit = c, hot = true }),
+    spell("Prayer of Healing", (664 * Ra("Prayer of Healing") + 0.286 * Hp) * sh * b2n(Ra("Prayer of Healing") > 0), 3.0, 1070 * Rc("Prayer of Healing"),
+      { targets = PARTY, crit = c, extra = { absorb_on_crit = da * (664 + 0.286 * Hp) * sh * PARTY * 1.5 } }),
+    spell("Power Word: Shield", (950 * Ra("Power Word: Shield") + 0.1 * Hp) * b2n(Ra("Power Word: Shield") > 0)
+      * (1 + 0.067 * T("Improved Power Word: Shield", 0)) * (sh + inst), 0,
+      500 * Rc("Power Word: Shield") * ma * iff(soul, 0.85, 1), { cap = iff(soul, PARTY / 15, min(1 / 4, PARTY / 15)), crit = 0.0,
+      lo = iff(shield, PARTY / 15, 0.0) }),                                   -- Weakened Soul: once per target per 15 s
+    spell("Inner Focus (free crit Greater Heal)", gh * b2n(T("Inner Focus")), 3.0 - df, 0, { cap = H.cap_cd(180), crit = c + rh + 0.25,
+      extra = { absorb_on_crit = da * gh * 1.5 } }),
+  }
+  sp[#sp + 1] = spell("Inner Focus (free crit Prayer of Healing)", (664 * Ra("Prayer of Healing") + 0.286 * Hp) * sh * b2n(Ra("Prayer of Healing") > 0)
+    * b2n(T("Inner Focus")), 3.0, 0, { cap = H.cap_cd(180), targets = PARTY, crit = c + 0.25,
+    extra = { absorb_on_crit = da * (664 + 0.286 * Hp) * sh * PARTY * 1.5 } })
+  if truthy(T("Prayer of Mending")) then
+    sp[#sp + 1] = spell("Prayer of Mending", (413 * Ra("Prayer of Mending", true) + 0.429 * Hp) * (sh + inst), 0, 390 * Rc("Prayer of Mending") * imp * ma,
+      { cap = 1 / 10, targets = 1, crit = c, extra = { absorb_on_crit = da * (413 + 0.429 * Hp) * (sh + inst) * 1.5 } })
+  end
+  if truthy(T("Penance")) then
+    local pen = (425 * Ra("Penance", true) + 0.19 * Hp) * sh
+    sp[#sp + 1] = spell("Penance", pen, 2.0, 385 * Rc("Penance") * imp, { cap = 1 / 12, targets = 3, crit = c + rh,
+      extra = { absorb_on_crit = da * pen * 3 * 1.5 } })
+  end
+  return H.finish(s, sp), { litany = litany }
+end
+
+function H.shaman(s)
+  local T = M.Tget(s.tal); local Hp = s.H; local c = s.scrit + 0.01 * T("Tidal Mastery", 0)
+  local spell, PARTY = H.spell, H.PARTY
+  local pur = 1 + 0.02 * T("Purification", 0)
+  local tf = 1 - 0.01 * T("Tidal Focus", 0)
+  local hw = (1642 * Ra("Healing Wave") + 0.857 * Hp) * (pur + 0.25 * (T("Healing Way", 0) / 3))
+  local ch1 = (506 * Ra("Chain Heal") + 0.714 * Hp) * pur * b2n(Ra("Chain Heal") > 0)
+  local sp = {
+    spell("Healing Wave", hw, 3.0 - 0.1 * T("Improved Healing Wave", 0), 620 * Rc("Healing Wave") * tf, { crit = c }),
+    spell("Lesser Healing Wave", (841 * Ra("Lesser Healing Wave") + 0.429 * Hp) * pur * b2n(Ra("Lesser Healing Wave") > 0), 1.5,
+      380 * Rc("Lesser Healing Wave") * tf, { crit = c }),
+    -- Chain Heal: +25% on the first target when Riptide is on it; no one else to jump to
+    spell("Chain Heal", ch1 * (1 + iff(truthy(T("Riptide")), 0.25, 0)), 2.5, 405 * Rc("Chain Heal") * tf, { crit = c }),
+    spell("Nature's Swiftness Healing Wave", hw * b2n(T("Nature's Swiftness")), 0, 620 * Rc("Healing Wave") * tf, { cap = H.cap_cd(180), crit = c }),
+  }
+  if truthy(T("Riptide")) then
+    sp[#sp + 1] = spell("Riptide", (953 * Ra("Riptide", true) + 0.5 * Hp) * pur, 0, 230 * Rc("Riptide") * tf, { cap = 1 / 12, crit = c, hot = true })
+  end
+  -- Healing Stream Totem heals the whole party all fight: 11 + 2.2% healing every 2 s, +30% Restorative Totems
+  local stream = b2n(Ra("Healing Stream Totem") > 0) * PARTY * (11 * Rc("Healing Stream Totem") + 0.022 * Hp) / 2
+    * (1 + 0.1 * T("Restorative Totems", 0)) * pur * (1 + c * 0.5)
+  return H.finish(s, sp), { passive_hps = { "Healing Stream Totem", stream },
+    passive_mps = 80 * Rc("Healing Stream Totem") * b2n(Ra("Healing Stream Totem") > 0) * (1 - 0.05 * T("Totemic Focus", 0)) / 300 }
+end
+
+function H.druid(s)
+  local T = M.Tget(s.tal); local Hp = s.H; local c = s.scrit
+  local spell, PARTY = H.spell, H.PARTY
+  local gon = 1 + 0.02 * T("Gift of Nature", 0)
+  local gen = 0.02 * T("Genesis", 0)                                          -- periodic healing
+  local splendor = T("Nature's Splendor", 0)
+  local rj_dur = 12 + 3 * splendor
+  local rj = (776 * Ra("Rejuvenation") + 0.8 * Hp) * b2n(Ra("Rejuvenation") > 0) * rj_dur / 12 * (gon + gen + 0.05 * T("Improved Rejuvenation", 0))
+  local rg_dur = 21 + 6 * splendor
+  local rg_on = b2n(Ra("Regrowth") > 0)
+  local rg_hot = (994 * Ra("Regrowth") + 0.5 * Hp) * rg_on * rg_dur / 21 * (gon + gen)
+  local rg_direct = (1055 * Ra("Regrowth") + 0.286 * Hp) * gon * rg_on
+  local rg_crit = c + 0.1 * T("Improved Regrowth", 0)
+  local bloom = iff(truthy(T("Bloom")), s.spirit * gon, 0)
+  local ht = (2369 * Ra("Healing Touch") + 1.0 * Hp) * gon
+  local sp = {
+    spell("Healing Touch", ht, 3.5 - 0.1 * T("Naturalist", 0), 840 * Rc("Healing Touch") * (1 - 0.02 * T("Tranquil Spirit", 0)), { crit = c }),
+    spell("Rejuvenation", (rj + bloom) * b2n(rj > 0), 0, 360 * Rc("Rejuvenation"), { cap = PARTY / rj_dur, crit = c, hot = true }),
+    spell("Regrowth", (rg_direct + rg_hot + bloom) * rg_on, 2.0, 525 * Rc("Regrowth"), { cap = PARTY / rg_dur, crit = rg_crit }),
+    spell("Regrowth (refreshing early)", rg_direct, 2.0, 525 * Rc("Regrowth"), { crit = rg_crit }),
+    spell("Nature's Swiftness Healing Touch", ht * b2n(T("Nature's Swiftness")), 0, 840 * Rc("Healing Touch"), { cap = H.cap_cd(180), crit = c }),
+    spell("Tranquility", PARTY * 5 * (291 * Ra("Tranquility") + 0.067 * Hp) * (gon + gen) * b2n(Ra("Tranquility") > 0), 10.0, 925 * Rc("Tranquility"),
+      { cap = H.cap_cd(300), crit = c }),
+  }
+  if truthy(T("Wild Growth")) then
+    sp[#sp + 1] = spell("Wild Growth", (769 * Ra("Wild Growth", true) + 0.462 * Hp) * (gon + gen), 3.0 - 0.1 * T("Naturalist", 0), 1050 * Rc("Wild Growth"),
+      { cap = 1 / 6, targets = PARTY, crit = c, hot = true })
+  end
+  if truthy(T("Swiftmend")) then
+    -- a full Rejuvenation's worth, 15 s cooldown
+    sp[#sp + 1] = spell("Swiftmend", rj, 0, 0.2 * 1244 * M.lin(), { cap = 1 / 15, crit = c })
+  end
+  return H.finish(s, sp), {}
+end
+
+-- key -> list of spec functions (Python: a function or a list of them)
+H.SPECS = { ["holy-paladin"] = { H.paladin },
+  ["holy-priest"] = { function(s) return H.priest(s, false) end },
+  ["discipline-priest"] = { function(s) return H.priest(s, true) end, function(s) return H.priest(s, true, true) end },
+  ["restoration-shaman"] = { H.shaman },
+  ["restoration-druid"] = { H.druid } }
