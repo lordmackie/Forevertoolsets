@@ -36,6 +36,7 @@ cd "$D" && python3 -c "import engine, json; print(engine.calculate(json.dumps({'
   - `ret60.py`, `tank60.py` — detailed Paladin Retribution/Protection models that `model.py` imports lazily for Paladins.
   - `heal.py` — healer HPS and time-to-OOM.
   - `model.MODE`: `'elite'` (calculator default: one elite of your level) vs `'chart'` (DPS Charts: level-63 raid boss). The two tools differ only through this switch plus level.
+  - The Gear Finder's stat weights (`stat_weights_sim.txt`) and simulated weapon picks (`tools/gear_weapons.py`) also run on this model in `'elite'` mode, so a model change can move them: rerun both (see the `gear-finder` skill).
 - **`site/charts/`** — DPS Charts. The numbers are **hard-coded arrays** (`D`, `HD`, `TD`) in `index.html`'s script, produced offline in chart mode at level 60 by `python tools/run_charts.py` (chart builds in `tools/chart_builds.py`, chart gear in `tools/data/chart_gear60.json`). After a model change that affects level-60 results, these arrays must be regenerated and the "How these numbers were made" section checked.
 
 ## In-game addon (`addon/ForeverToolset/`, outside `site/`)

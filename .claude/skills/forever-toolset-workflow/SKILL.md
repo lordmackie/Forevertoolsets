@@ -14,7 +14,13 @@ The owner's rule, in their words: "We make a change → Push to the tools artifa
 - Exception: a change to how the tools interact inside the Toolset may skip the tool artifact and go straight to the Toolset — but only after presenting it to the owner and getting approval for the exception.
 - New tools start as their own independent artifact, then get merged into the Toolset.
 - **Nothing goes to GitHub or Vercel until the owner says so.** Pushing to the deploy branch (`ccr-44c35274-9177jx`, Vercel project `wow-gear-finder`, domain `forevertoolsets.vercel.app`) deploys the public site immediately. Merging a PR into that branch also deploys.
-- In Claude Code there are no artifacts: make the change locally, let the owner review it (e.g. `python3 -m http.server -d site 8000`), and only commit/push when they give the go-ahead. Say what will change on the live site before pushing.
+- In Claude Code with the claude-artifacts tools, follow the same steps: publish to each changed tool's artifact, wait for review, then the Toolset artifact, wait, then commit and push. Details that matter:
+  - The working tree has CRLF line endings (git autocrlf); publish LF copies made in a scratch folder.
+  - Run `list_files` on the artifact first and publish only changed files (compare sha256 of the LF copies); remove files the site no longer has.
+  - The standalone Gear Finder artifact serves its icon sprite as `icons.jpg`; the site and the Toolset use `../calc/item-icons.jpg`. Swap that path in the Gear Finder artifact's copy of `index.html`.
+  - The Toolset's root `index.html` keeps the artifact's own title ("Toolset"); leave it unless the shell page itself changed.
+- Without artifacts: make the change locally, let the owner review it (e.g. `python3 -m http.server -d site 8000`), and only commit/push when they give the go-ahead.
+- Either way, say what will change on the live site before pushing.
 - There is one public link only (forevertoolsets). The site's header and browser-tab title read "WoW Forever Toolset"; the private artifact names stay unchanged.
 
 ## README

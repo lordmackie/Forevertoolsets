@@ -32,3 +32,4 @@ Formerly the "DPS Calculator"; renamed because it determines more than DPS. Foll
 
 - After any change, check level-60 chart results (the DPS Charts' arrays may need regenerating) and keep the calculator page's "How it works" notes and the README in step.
 - If the in-game addon is present, mirror model changes in its Lua port (see the `wow-forever-addon` skill and CLAUDE.md).
+- The Gear Finder's stat weights and simulated weapon picks run on this model (since Nov 25, 2026). After a change that can move damage, threat or healing, rerun them as the `gear-finder` skill describes (`python tools/stat_weights.py`, then the weapon picks, repeated until the weapon picks settle) and publish the Gear Finder too.
