@@ -1,7 +1,8 @@
 // Gear Finder ranking: which items rank #1, #2, #3... for a spec, level and faction.
 // Shared by the Gear Finder page (site/gear/index.html) and the addon data generator (tools/gen_addon_data.mjs),
 // so the in-game rankings are the site's rankings. Items are data.json rows:
-// [name, slot, type, ilvl, reqLevel, source, statsText, quality, faction, classMask, itemID, stats, profession, flags, needs]
+// [name, slot, type, ilvl, reqLevel, source, statsText, quality, faction, classMask, itemID, stats, profession, flags, needs, speed]
+// (speed: weapon speed in seconds, only on weapons that have one; other rows end at needs)
 (function(root){
   'use strict';
   const CLASS_BIT={Warrior:1,Paladin:2,Hunter:4,Rogue:8,Priest:16,Shaman:32,Mage:64,Warlock:128,Druid:256};
@@ -150,7 +151,7 @@
     // ---- weapons picked by damage simulation (precomputed for every level; stat weights can't see weapon speed or type) ----
     const sims=(D.wsim&&D.wsim[key]&&D.wsim[key][L])||[];
     if(sims.length){
-      const speedOf=it=>{const m=/speed ([\d.]+)/.exec(it[6]||''); return m?+m[1]:null;};
+      const speedOf=it=>it[15]??null;
       const sigOf=it=>JSON.stringify([it[1],it[2],speedOf(it),Object.entries(it[11]).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0)]);
       const ONE=['One-Hand','Main Hand','Off Hand (Weapon)'];
       for(const [im,io] of sims){

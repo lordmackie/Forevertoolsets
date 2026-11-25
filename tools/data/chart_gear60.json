@@ -1,0 +1,2193 @@
+{
+ "arms-warrior": {
+  "stats": {
+   "agility": 135.0,
+   "crit": 13.0,
+   "expertise": 3.0,
+   "haste": 15.0,
+   "hit": 8.0,
+   "stamina": 189.0,
+   "strength": 365.0,
+   "armor": 6334,
+   "attack_power": 264.0,
+   "dodge": 1.0,
+   "weapon_dps": 86.6,
+   "ranged_dps": 49.2
+  },
+  "mh": {
+   "dps": 86.6,
+   "speed": 3.5,
+   "twohand": true,
+   "type": "Axe"
+  },
+  "oh": {},
+  "ranged": {
+   "dps": 49.2,
+   "speed": 3.0
+  },
+  "wand": {},
+  "items": {
+   "Head": [
+    "Lightbreaker Greathelm"
+   ],
+   "Neck": [
+    "Stormrage's Talisman of Seething"
+   ],
+   "Shoulder": [
+    "Lightbreaker Shoulders"
+   ],
+   "Back": [
+    "Cloak of the Fallen God"
+   ],
+   "Chest": [
+    "Lightbreaker Cuirass"
+   ],
+   "Wrist": [
+    "Lightbreaker Wrists"
+   ],
+   "Hands": [
+    "Lightbreaker Grips"
+   ],
+   "Waist": [
+    "Lightbreaker Belt"
+   ],
+   "Legs": [
+    "Lightbreaker Tassets"
+   ],
+   "Feet": [
+    "Lightbreaker Greaves"
+   ],
+   "Rings": [
+    "Band of Unnatural Forces",
+    "Master Dragonslayer's Ring"
+   ],
+   "Trinkets": [
+    "Drake Fang Talisman",
+    "Slayer's Crest"
+   ],
+   "Weapon": [
+    "Dark Edge of Insanity"
+   ],
+   "Off Hand": [],
+   "Ranged": [
+    "Larvae of the Great Worm"
+   ]
+  },
+  "shield": false
+ },
+ "fury-warrior": {
+  "stats": {
+   "agility": 116.0,
+   "crit": 16.0,
+   "expertise": 3.0,
+   "haste": 15.0,
+   "hit": 7.0,
+   "stamina": 188.0,
+   "strength": 330.0,
+   "armor": 6334,
+   "attack_power": 312.0,
+   "dodge": 1.0,
+   "weapon_dps": 61.7,
+   "ranged_dps": 49.2
+  },
+  "mh": {
+   "dps": 61.7,
+   "speed": 2.9,
+   "twohand": false,
+   "type": "Axe"
+  },
+  "oh": {
+   "dps": 61.7,
+   "speed": 2.9
+  },
+  "ranged": {
+   "dps": 49.2,
+   "speed": 3.0
+  },
+  "wand": {},
+  "items": {
+   "Head": [
+    "Lightbreaker Greathelm"
+   ],
+   "Neck": [
+    "Stormrage's Talisman of Seething"
+   ],
+   "Shoulder": [
+    "Lightbreaker Shoulders"
+   ],
+   "Back": [
+    "Cloak of the Fallen God"
+   ],
+   "Chest": [
+    "Lightbreaker Cuirass"
+   ],
+   "Wrist": [
+    "Lightbreaker Wrists"
+   ],
+   "Hands": [
+    "Lightbreaker Grips"
+   ],
+   "Waist": [
+    "Lightbreaker Belt"
+   ],
+   "Legs": [
+    "Lightbreaker Tassets"
+   ],
+   "Feet": [
+    "Lightbreaker Greaves"
+   ],
+   "Rings": [
+    "Band of Unnatural Forces",
+    "Ring of the Qiraji Fury"
+   ],
+   "Trinkets": [
+    "Drake Fang Talisman",
+    "Slayer's Crest"
+   ],
+   "Weapon": [
+    "Grand Marshal's Handaxe"
+   ],
+   "Off Hand": [
+    "Grand Marshal's Longsword"
+   ],
+   "Ranged": [
+    "Larvae of the Great Worm"
+   ]
+  },
+  "shield": false
+ },
+ "combat-rogue": {
+  "stats": {
+   "agility": 386.0,
+   "crit": 9.0,
+   "haste": 10.0,
+   "hit": 15.0,
+   "stamina": 165.0,
+   "strength": 181.0,
+   "armor": 1646,
+   "expertise": 3.0,
+   "attack_power": 260.0,
+   "dodge": 1.0,
+   "weapon_dps": 61.7,
+   "ranged_dps": 36.9
+  },
+  "mh": {
+   "dps": 61.7,
+   "speed": 2.9,
+   "twohand": false,
+   "type": "Fist Weapon"
+  },
+  "oh": {
+   "dps": 61.8,
+   "speed": 1.4
+  },
+  "ranged": {
+   "dps": 36.9,
+   "speed": 1.8
+  },
+  "wand": {},
+  "items": {
+   "Head": [
+    "Duskwraith Helmet"
+   ],
+   "Neck": [
+    "Prestor's Talisman of Connivery"
+   ],
+   "Shoulder": [
+    "Duskwraith Pauldrons"
+   ],
+   "Back": [
+    "Cloak of the Fallen God"
+   ],
+   "Chest": [
+    "Duskwraith Breastplate"
+   ],
+   "Wrist": [
+    "Duskwraith Bracers"
+   ],
+   "Hands": [
+    "Duskwraith Gauntlets"
+   ],
+   "Waist": [
+    "Duskwraith Waistguard"
+   ],
+   "Legs": [
+    "Duskwraith Legplates"
+   ],
+   "Feet": [
+    "Duskwraith Sabatons"
+   ],
+   "Rings": [
+    "Band of Unnatural Forces",
+    "Bonescythe Ring"
+   ],
+   "Trinkets": [
+    "Drake Fang Talisman",
+    "Slayer's Crest"
+   ],
+   "Weapon": [
+    "Grand Marshal's Right Hand Blade"
+   ],
+   "Off Hand": [
+    "Grand Marshal's Shiv"
+   ],
+   "Ranged": [
+    "Premier Grand Marshal's Bullseye"
+   ]
+  },
+  "shield": false
+ },
+ "assassination-rogue": {
+  "stats": {
+   "agility": 386.0,
+   "crit": 9.0,
+   "haste": 10.0,
+   "hit": 19.0,
+   "stamina": 159.0,
+   "strength": 181.0,
+   "armor": 1646,
+   "expertise": 3.0,
+   "attack_power": 164.0,
+   "dodge": 1.0,
+   "spell_power": 44.0,
+   "weapon_dps": 61.9,
+   "ranged_dps": 31.7
+  },
+  "mh": {
+   "dps": 61.9,
+   "speed": 1.8,
+   "twohand": false,
+   "type": "Mace"
+  },
+  "oh": {
+   "dps": 61.8,
+   "speed": 1.4
+  },
+  "ranged": {
+   "dps": 31.7,
+   "speed": 2.9
+  },
+  "wand": {},
+  "items": {
+   "Head": [
+    "Duskwraith Helmet"
+   ],
+   "Neck": [
+    "Prestor's Talisman of Connivery"
+   ],
+   "Shoulder": [
+    "Duskwraith Pauldrons"
+   ],
+   "Back": [
+    "Cloak of the Fallen God"
+   ],
+   "Chest": [
+    "Duskwraith Breastplate"
+   ],
+   "Wrist": [
+    "Duskwraith Bracers"
+   ],
+   "Hands": [
+    "Duskwraith Gauntlets"
+   ],
+   "Waist": [
+    "Duskwraith Waistguard"
+   ],
+   "Legs": [
+    "Duskwraith Legplates"
+   ],
+   "Feet": [
+    "Duskwraith Sabatons"
+   ],
+   "Rings": [
+    "Band of Unnatural Forces",
+    "Bonescythe Ring"
+   ],
+   "Trinkets": [
+    "Drake Fang Talisman",
+    "Neltharion's Tear"
+   ],
+   "Weapon": [
+    "Grand Marshal's Bonecracker"
+   ],
+   "Off Hand": [
+    "Grand Marshal's Shiv"
+   ],
+   "Ranged": [
+    "Stoneshatter"
+   ]
+  },
+  "shield": false
+ },
+ "subtlety-rogue": {
+  "stats": {
+   "agility": 336.0,
+   "crit": 9.0,
+   "haste": 10.0,
+   "hit": 14.0,
+   "stamina": 176.0,
+   "strength": 161.0,
+   "armor": 1646,
+   "attack_power": 362.0,
+   "expertise": 3.0,
+   "dodge": 1.0,
+   "weapon_dps": 66.4,
+   "ranged_dps": 36.9
+  },
+  "mh": {
+   "dps": 66.4,
+   "speed": 1.8,
+   "twohand": false,
+   "type": "Dagger"
+  },
+  "oh": {
+   "dps": 61.8,
+   "speed": 1.4
+  },
+  "ranged": {
+   "dps": 36.9,
+   "speed": 1.8
+  },
+  "wand": {},
+  "items": {
+   "Head": [
+    "Duskwraith Helmet"
+   ],
+   "Neck": [
+    "Barbed Choker"
+   ],
+   "Shoulder": [
+    "Duskwraith Pauldrons"
+   ],
+   "Back": [
+    "Cloak of the Fallen God"
+   ],
+   "Chest": [
+    "Duskwraith Breastplate"
+   ],
+   "Wrist": [
+    "Duskwraith Bracers"
+   ],
+   "Hands": [
+    "Duskwraith Gauntlets"
+   ],
+   "Waist": [
+    "Duskwraith Waistguard"
+   ],
+   "Legs": [
+    "Duskwraith Legplates"
+   ],
+   "Feet": [
+    "Duskwraith Sabatons"
+   ],
+   "Rings": [
+    "Band of Unnatural Forces",
+    "Master Dragonslayer's Ring"
+   ],
+   "Trinkets": [
+    "Drake Fang Talisman",
+    "Slayer's Crest"
+   ],
+   "Weapon": [
+    "Death's Sting"
+   ],
+   "Off Hand": [
+    "Grand Marshal's Shiv"
+   ],
+   "Ranged": [
+    "Premier Grand Marshal's Bullseye"
+   ]
+  },
+  "shield": false
+ },
+ "enhancement-shaman": {
+  "stats": {
+   "expertise": 5.0,
+   "haste": 16.0,
+   "intellect": 153.0,
+   "stamina": 176.0,
+   "strength": 318.0,
+   "armor": 3577,
+   "attack_power": 182.0,
+   "crit": 11.0,
+   "hit": 12.0,
+   "agility": 26.0,
+   "dodge": 1.0,
+   "spell_power": 44.0,
+   "spell_damage": 108.0,
+   "spell_healing": 108.0,
+   "weapon_dps": 58.5
+  },
+  "mh": {
+   "dps": 58.5,
+   "speed": 3.0,
+   "twohand": true,
+   "type": "Staff"
+  },
+  "oh": {},
+  "ranged": {
+   "dps": 0,
+   "speed": 2.8
+  },
+  "wand": {},
+  "items": {
+   "Head": [
+    "Soulcrusher Helmet"
+   ],
+   "Neck": [
+    "Stormrage's Talisman of Seething"
+   ],
+   "Shoulder": [
+    "Soulcrusher Epaulets"
+   ],
+   "Back": [
+    "Cloak of the Fallen God"
+   ],
+   "Chest": [
+    "Soulcrusher Armor"
+   ],
+   "Wrist": [
+    "Soulcrusher Vambraces"
+   ],
+   "Hands": [
+    "Soulcrusher Grips"
+   ],
+   "Waist": [
+    "Soulcrusher Belt"
+   ],
+   "Legs": [
+    "Soulcrusher Leggings"
+   ],
+   "Feet": [
+    "Soulcrusher Treads"
+   ],
+   "Rings": [
+    "Band of Unnatural Forces",
+    "Master Dragonslayer's Ring"
+   ],
+   "Trinkets": [
+    "Drake Fang Talisman",
+    "Neltharion's Tear"
+   ],
+   "Weapon": [
+    "Blessed Qiraji Acolyte Staff"
+   ],
+   "Off Hand": [],
+   "Ranged": [
+    "Totem of Flowing Water"
+   ]
+  },
+  "shield": false
+ },
+ "feral-dps-druid": {
+  "stats": {
+   "agility": 205.0,
+   "crit": 6.0,
+   "intellect": 149.0,
+   "stamina": 172.0,
+   "strength": 281.0,
+   "armor": 1646,
+   "attack_power": 264.0,
+   "hit": 7.0,
+   "expertise": 5.0,
+   "dodge": 1.0,
+   "feral_attack_power": 420.0,
+   "mp5": 11.0,
+   "spirit": 27.0,
+   "spell_healing": 300.0,
+   "weapon_dps": 64.4
+  },
+  "mh": {
+   "dps": 64.4,
+   "speed": 2.9,
+   "twohand": true,
+   "type": "Staff"
+  },
+  "oh": {},
+  "ranged": {
+   "dps": 0,
+   "speed": 2.8
+  },
+  "wand": {},
+  "items": {
+   "Head": [
+    "Waywatcher Cowl"
+   ],
+   "Neck": [
+    "Barbed Choker"
+   ],
+   "Shoulder": [
+    "Waywatcher Shoulderpads"
+   ],
+   "Back": [
+    "Cloak of the Fallen God"
+   ],
+   "Chest": [
+    "Waywatcher Vest"
+   ],
+   "Wrist": [
+    "Waywatcher Wraps"
+   ],
+   "Hands": [
+    "Waywatcher Grips"
+   ],
+   "Waist": [
+    "Waywatcher Sash"
+   ],
+   "Legs": [
+    "Waywatcher Trousers"
+   ],
+   "Feet": [
+    "Waywatcher Stompers"
+   ],
+   "Rings": [
+    "Band of Unnatural Forces",
+    "Master Dragonslayer's Ring"
+   ],
+   "Trinkets": [
+    "Drake Fang Talisman",
+    "Slayer's Crest"
+   ],
+   "Weapon": [
+    "Atiesh, Greatstaff of the Guardian"
+   ],
+   "Off Hand": [],
+   "Ranged": [
+    "Idol of Longevity"
+   ]
+  },
+  "shield": false
+ },
+ "beast-mastery-hunter": {
+  "stats": {
+   "agility": 331.0,
+   "crit": 18.0,
+   "haste": 2.0,
+   "ranged_attack_power": 330.0,
+   "stamina": 197.0,
+   "armor": 3545,
+   "hit": 4.0,
+   "intellect": 71.0,
+   "mp5": 57.0,
+   "spirit": 7.0,
+   "spell_healing": 148.0,
+   "attack_power": 14.0,
+   "expertise": 1.0,
+   "spell_damage": 108.0,
+   "weapon_dps": 58.5,
+   "ranged_dps": 48.2
+  },
+  "mh": {
+   "dps": 58.5,
+   "speed": 3.0,
+   "twohand": true,
+   "type": "Staff"
+  },
+  "oh": {},
+  "ranged": {
+   "dps": 48.2,
+   "speed": 3.3
+  },
+  "wand": {},
+  "items": {
+   "Head": [
+    "Dawnstalker Headpiece"
+   ],
+   "Neck": [
+    "Prestor's Talisman of Connivery"
+   ],
+   "Shoulder": [
+    "Dawnstalker Spaulders"
+   ],
+   "Back": [
+    "Cloak of Clarity"
+   ],
+   "Chest": [
+    "Dawnstalker Tunic"
+   ],
+   "Wrist": [
+    "Dawnstalker Vambraces"
+   ],
+   "Hands": [
+    "Dawnstalker Handguards"
+   ],
+   "Waist": [
+    "Cryptstalker Girdle"
+   ],
+   "Legs": [
+    "Dawnstalker Legguards"
+   ],
+   "Feet": [
+    "Dawnstalker Boots"
+   ],
+   "Rings": [
+    "Ring of the Cryptstalker",
+    "Ring of Spiritual Fervor"
+   ],
+   "Trinkets": [
+    "Darkspear Voodoo Seal",
+    "Enriched Seal"
+   ],
+   "Weapon": [
+    "Blessed Qiraji Acolyte Staff"
+   ],
+   "Off Hand": [],
+   "Ranged": [
+    "Grand Marshal's Bullseye"
+   ]
+  },
+  "shield": false
+ },
+ "marksmanship-hunter": {
+  "stats": {
+   "agility": 268.0,
+   "crit": 14.0,
+   "haste": 2.0,
+   "ranged_attack_power": 252.0,
+   "stamina": 229.0,
+   "armor": 3474,
+   "intellect": 142.0,
+   "mp5": 66.0,
+   "spirit": 35.0,
+   "spell_healing": 148.0,
+   "hit": 4.0,
+   "spell_damage": 108.0,
+   "weapon_dps": 58.5,
+   "ranged_dps": 48.2
+  },
+  "mh": {
+   "dps": 58.5,
+   "speed": 3.0,
+   "twohand": true,
+   "type": "Staff"
+  },
+  "oh": {},
+  "ranged": {
+   "dps": 48.2,
+   "speed": 3.3
+  },
+  "wand": {},
+  "items": {
+   "Head": [
+    "Dawnstalker Headpiece"
+   ],
+   "Neck": [
+    "Pendant of Forgotten Names"
+   ],
+   "Shoulder": [
+    "Dawnstalker Spaulders"
+   ],
+   "Back": [
+    "Cloak of Clarity"
+   ],
+   "Chest": [
+    "Cryptstalker Tunic"
+   ],
+   "Wrist": [
+    "Dawnstalker Wristguards"
+   ],
+   "Hands": [
+    "Cryptstalker Handguards"
+   ],
+   "Waist": [
+    "Cryptstalker Girdle"
+   ],
+   "Legs": [
+    "Dawnstalker Legguards"
+   ],
+   "Feet": [
+    "Dawnstalker Boots"
+   ],
+   "Rings": [
+    "Ring of Spiritual Fervor",
+    "Band of Sulfuras"
+   ],
+   "Trinkets": [
+    "Darkspear Voodoo Seal",
+    "Enriched Seal"
+   ],
+   "Weapon": [
+    "Blessed Qiraji Acolyte Staff"
+   ],
+   "Off Hand": [],
+   "Ranged": [
+    "Grand Marshal's Bullseye"
+   ]
+  },
+  "shield": false
+ },
+ "survival-hunter": {
+  "stats": {
+   "agility": 419.0,
+   "attack_power": 408.0,
+   "crit": 14.0,
+   "hit": 8.0,
+   "stamina": 191.0,
+   "armor": 3577,
+   "ranged_attack_power": 43.0,
+   "strength": 11.0,
+   "haste": 3.0,
+   "expertise": 3.0,
+   "mp5": 21.0,
+   "dodge": 1.0,
+   "weapon_dps": 61.7,
+   "ranged_dps": 49.2
+  },
+  "mh": {
+   "dps": 61.7,
+   "speed": 2.9,
+   "twohand": false,
+   "type": "Axe"
+  },
+  "oh": {
+   "dps": 61.8,
+   "speed": 1.4
+  },
+  "ranged": {
+   "dps": 49.2,
+   "speed": 3.0
+  },
+  "wand": {},
+  "items": {
+   "Head": [
+    "Dawnstalker Visor"
+   ],
+   "Neck": [
+    "Prestor's Talisman of Connivery"
+   ],
+   "Shoulder": [
+    "Dawnstalker Spaulders"
+   ],
+   "Back": [
+    "Cloak of the Fallen God"
+   ],
+   "Chest": [
+    "Dawnstalker Breastplate"
+   ],
+   "Wrist": [
+    "Dawnstalker Vambraces"
+   ],
+   "Hands": [
+    "Dawnstalker Gauntlets"
+   ],
+   "Waist": [
+    "Dawnstalker Belt"
+   ],
+   "Legs": [
+    "Dawnstalker Leggings"
+   ],
+   "Feet": [
+    "Dawnstalker Greaves"
+   ],
+   "Rings": [
+    "Ring of the Cryptstalker",
+    "Signet Ring of the Bronze Dragonflight"
+   ],
+   "Trinkets": [
+    "Drake Fang Talisman",
+    "Darkspear Voodoo Seal"
+   ],
+   "Weapon": [
+    "Grand Marshal's Handaxe"
+   ],
+   "Off Hand": [
+    "Grand Marshal's Shiv"
+   ],
+   "Ranged": [
+    "Larvae of the Great Worm"
+   ]
+  },
+  "shield": false
+ },
+ "fire-mage": {
+  "stats": {
+   "haste": 15.0,
+   "intellect": 207.0,
+   "spell_power": 638.0,
+   "stamina": 174.0,
+   "armor": 906,
+   "crit": 15.0,
+   "mp5": 17.0,
+   "spirit": 31.0,
+   "spell_healing": 106.0,
+   "hit": 5.0,
+   "fire_damage": 34.0,
+   "weapon_dps": 64.4,
+   "ranged_dps": 62.5
+  },
+  "mh": {
+   "dps": 64.4,
+   "speed": 2.9,
+   "twohand": true,
+   "type": "Staff"
+  },
+  "oh": {},
+  "ranged": {},
+  "wand": {
+   "dps": 62.5,
+   "speed": 1.8
+  },
+  "items": {
+   "Head": [
+    "Fireleaf Circlet"
+   ],
+   "Neck": [
+    "Gem of Trapped Innocents"
+   ],
+   "Shoulder": [
+    "Fireleaf Shoulderpads"
+   ],
+   "Back": [
+    "Cloak of Clarity"
+   ],
+   "Chest": [
+    "Fireleaf Robe"
+   ],
+   "Wrist": [
+    "Fireleaf Bindings"
+   ],
+   "Hands": [
+    "Fireleaf Gloves"
+   ],
+   "Waist": [
+    "Fireleaf Belt"
+   ],
+   "Legs": [
+    "Fireleaf Leggings"
+   ],
+   "Feet": [
+    "Fireleaf Sandals"
+   ],
+   "Rings": [
+    "Ring of the Eternal Flame",
+    "Frostfire Ring"
+   ],
+   "Trinkets": [
+    "Neltharion's Tear",
+    "Rejuvenating Gem"
+   ],
+   "Weapon": [
+    "Atiesh, Greatstaff of the Guardian"
+   ],
+   "Off Hand": [],
+   "Ranged": [
+    "Oblivion's Touch"
+   ]
+  },
+  "shield": false
+ },
+ "frost-mage": {
+  "stats": {
+   "haste": 16.0,
+   "intellect": 196.0,
+   "spell_power": 718.0,
+   "stamina": 172.0,
+   "armor": 906,
+   "crit": 10.0,
+   "mp5": 13.0,
+   "spirit": 31.0,
+   "spell_healing": 75.0,
+   "hit": 6.0,
+   "weapon_dps": 64.4,
+   "frost_damage": 16.0,
+   "ranged_dps": 64
+  },
+  "mh": {
+   "dps": 64.4,
+   "speed": 2.9,
+   "twohand": true,
+   "type": "Staff"
+  },
+  "oh": {},
+  "ranged": {},
+  "wand": {
+   "dps": 64,
+   "speed": 1.5
+  },
+  "items": {
+   "Head": [
+    "Fireleaf Circlet"
+   ],
+   "Neck": [
+    "Choker of the Fire Lord"
+   ],
+   "Shoulder": [
+    "Fireleaf Shoulderpads"
+   ],
+   "Back": [
+    "Cloak of Clarity"
+   ],
+   "Chest": [
+    "Fireleaf Robe"
+   ],
+   "Wrist": [
+    "Fireleaf Bindings"
+   ],
+   "Hands": [
+    "Fireleaf Mitts"
+   ],
+   "Waist": [
+    "Fireleaf Belt"
+   ],
+   "Legs": [
+    "Fireleaf Leggings"
+   ],
+   "Feet": [
+    "Fireleaf Sandals"
+   ],
+   "Rings": [
+    "Ring of the Fallen God",
+    "Signet Ring of the Bronze Dragonflight"
+   ],
+   "Trinkets": [
+    "Neltharion's Tear",
+    "The Restrained Essence of Sapphiron"
+   ],
+   "Weapon": [
+    "Atiesh, Greatstaff of the Guardian"
+   ],
+   "Off Hand": [],
+   "Ranged": [
+    "Wand of Biting Cold"
+   ]
+  },
+  "shield": false
+ },
+ "arcane-mage": {
+  "stats": {
+   "haste": 16.0,
+   "intellect": 207.0,
+   "spell_power": 650.0,
+   "stamina": 165.0,
+   "armor": 906,
+   "crit": 10.0,
+   "mp5": 29.0,
+   "spirit": 60.0,
+   "spell_healing": 152.0,
+   "hit": 6.0,
+   "weapon_dps": 64.4,
+   "ranged_dps": 76.8
+  },
+  "mh": {
+   "dps": 64.4,
+   "speed": 2.9,
+   "twohand": true,
+   "type": "Staff"
+  },
+  "oh": {},
+  "ranged": {},
+  "wand": {
+   "dps": 76.8,
+   "speed": 1.7
+  },
+  "items": {
+   "Head": [
+    "Fireleaf Circlet"
+   ],
+   "Neck": [
+    "Pendant of Forgotten Names"
+   ],
+   "Shoulder": [
+    "Fireleaf Shoulderpads"
+   ],
+   "Back": [
+    "Cloak of Clarity"
+   ],
+   "Chest": [
+    "Fireleaf Robe"
+   ],
+   "Wrist": [
+    "Fireleaf Bindings"
+   ],
+   "Hands": [
+    "Fireleaf Mitts"
+   ],
+   "Waist": [
+    "Fireleaf Belt"
+   ],
+   "Legs": [
+    "Fireleaf Leggings"
+   ],
+   "Feet": [
+    "Fireleaf Sandals"
+   ],
+   "Rings": [
+    "Ring of the Fallen God",
+    "Signet Ring of the Bronze Dragonflight"
+   ],
+   "Trinkets": [
+    "Neltharion's Tear",
+    "Rejuvenating Gem"
+   ],
+   "Weapon": [
+    "Atiesh, Greatstaff of the Guardian"
+   ],
+   "Off Hand": [],
+   "Ranged": [
+    "Torch of Light"
+   ]
+  },
+  "shield": false
+ },
+ "shadow-priest": {
+  "stats": {
+   "intellect": 234.0,
+   "shadow_damage": 231.0,
+   "stamina": 177.0,
+   "armor": 906,
+   "crit": 10.0,
+   "mp5": 29.0,
+   "spirit": 109.0,
+   "spell_healing": 623.0,
+   "spell_power": 350.0,
+   "hit": 3.0,
+   "weapon_dps": 64.4,
+   "ranged_dps": 62.5
+  },
+  "mh": {
+   "dps": 64.4,
+   "speed": 2.9,
+   "twohand": true,
+   "type": "Staff"
+  },
+  "oh": {},
+  "ranged": {},
+  "wand": {
+   "dps": 62.5,
+   "speed": 1.8
+  },
+  "items": {
+   "Head": [
+    "Crown of Revelation"
+   ],
+   "Neck": [
+    "Pendant of Forgotten Names"
+   ],
+   "Shoulder": [
+    "Shoulderpads of Revelation"
+   ],
+   "Back": [
+    "Cloak of Clarity"
+   ],
+   "Chest": [
+    "Robe of Revelation"
+   ],
+   "Wrist": [
+    "Bindings of Revelation"
+   ],
+   "Hands": [
+    "Gloves of Revelation"
+   ],
+   "Waist": [
+    "Girdle of Revelation"
+   ],
+   "Legs": [
+    "Pants of Revelation"
+   ],
+   "Feet": [
+    "Boots of Revelation"
+   ],
+   "Rings": [
+    "Signet Ring of the Bronze Dragonflight",
+    "Ring of the Fallen God"
+   ],
+   "Trinkets": [
+    "Neltharion's Tear",
+    "Rejuvenating Gem"
+   ],
+   "Weapon": [
+    "Atiesh, Greatstaff of the Guardian"
+   ],
+   "Off Hand": [],
+   "Ranged": [
+    "Oblivion's Touch"
+   ]
+  },
+  "shield": false
+ },
+ "balance-druid": {
+  "stats": {
+   "intellect": 200.0,
+   "spell_power": 545.0,
+   "stamina": 177.0,
+   "armor": 1646,
+   "crit": 9.0,
+   "hit": 11.0,
+   "mp5": 16.0,
+   "spirit": 40.0,
+   "spell_healing": 450.0,
+   "spell_damage": 70.0,
+   "weapon_dps": 44.2
+  },
+  "mh": {
+   "dps": 44.2,
+   "speed": 1.8,
+   "twohand": false,
+   "type": "Mace"
+  },
+  "oh": {},
+  "ranged": {
+   "dps": 0,
+   "speed": 2.8
+  },
+  "wand": {},
+  "items": {
+   "Head": [
+    "Waywatcher Hood"
+   ],
+   "Neck": [
+    "Choker of the Fire Lord"
+   ],
+   "Shoulder": [
+    "Waywatcher Mantle"
+   ],
+   "Back": [
+    "Cloak of Clarity"
+   ],
+   "Chest": [
+    "Waywatcher Tunic"
+   ],
+   "Wrist": [
+    "Waywatcher Bindings"
+   ],
+   "Hands": [
+    "Waywatcher Mitts"
+   ],
+   "Waist": [
+    "Waywatcher Cord"
+   ],
+   "Legs": [
+    "Waywatcher Kilt"
+   ],
+   "Feet": [
+    "Waywatcher Boots"
+   ],
+   "Rings": [
+    "Ring of the Fallen God",
+    "Signet Ring of the Bronze Dragonflight"
+   ],
+   "Trinkets": [
+    "Neltharion's Tear",
+    "The Restrained Essence of Sapphiron"
+   ],
+   "Weapon": [
+    "Scepter of the False Prophet"
+   ],
+   "Off Hand": [
+    "Grand Marshal's Tome of Restoration"
+   ],
+   "Ranged": [
+    "Idol of Longevity"
+   ]
+  },
+  "shield": false
+ },
+ "elemental-shaman": {
+  "stats": {
+   "haste": 14.0,
+   "intellect": 306.0,
+   "spell_healing": 575.0,
+   "spell_power": 291.0,
+   "stamina": 167.0,
+   "armor": 6612,
+   "crit": 11.0,
+   "mp5": 37.0,
+   "hit": 6.0,
+   "spirit": 7.0,
+   "spell_damage": 70.0,
+   "weapon_dps": 44.2,
+   "block": 57.0
+  },
+  "mh": {
+   "dps": 44.2,
+   "speed": 1.8,
+   "twohand": false,
+   "type": "Mace"
+  },
+  "oh": {},
+  "ranged": {
+   "dps": 0,
+   "speed": 2.8
+  },
+  "wand": {},
+  "items": {
+   "Head": [
+    "Soulcrusher Headpiece"
+   ],
+   "Neck": [
+    "Angelista's Charm"
+   ],
+   "Shoulder": [
+    "Soulcrusher Mantle"
+   ],
+   "Back": [
+    "Cloak of Clarity"
+   ],
+   "Chest": [
+    "Soulcrusher Embrace"
+   ],
+   "Wrist": [
+    "Soulcrusher Bindings"
+   ],
+   "Hands": [
+    "Soulcrusher Mitts"
+   ],
+   "Waist": [
+    "Soulcrusher Girdle"
+   ],
+   "Legs": [
+    "Soulcrusher Legguards"
+   ],
+   "Feet": [
+    "Soulcrusher Greaves"
+   ],
+   "Rings": [
+    "Signet Ring of the Bronze Dragonflight",
+    "Ring of the Fallen God"
+   ],
+   "Trinkets": [
+    "Neltharion's Tear",
+    "Rejuvenating Gem"
+   ],
+   "Weapon": [
+    "Scepter of the False Prophet"
+   ],
+   "Off Hand": [
+    "Wormscale Blocker"
+   ],
+   "Ranged": [
+    "Totem of Flowing Water"
+   ]
+  },
+  "shield": true
+ },
+ "affliction-warlock": {
+  "stats": {
+   "haste": 15.0,
+   "hit": 11.0,
+   "intellect": 187.0,
+   "spirit": 187.0,
+   "spell_power": 649.0,
+   "stamina": 147.0,
+   "armor": 906,
+   "crit": 10.0,
+   "mp5": 29.0,
+   "spell_healing": 152.0,
+   "weapon_dps": 64.4,
+   "ranged_dps": 76.8
+  },
+  "mh": {
+   "dps": 64.4,
+   "speed": 2.9,
+   "twohand": true,
+   "type": "Staff"
+  },
+  "oh": {},
+  "ranged": {},
+  "wand": {
+   "dps": 76.8,
+   "speed": 1.7
+  },
+  "items": {
+   "Head": [
+    "Heretic Cowl"
+   ],
+   "Neck": [
+    "Pendant of Forgotten Names"
+   ],
+   "Shoulder": [
+    "Heretic Shoulderpads"
+   ],
+   "Back": [
+    "Cloak of Clarity"
+   ],
+   "Chest": [
+    "Heretic Robe"
+   ],
+   "Wrist": [
+    "Heretic Bindings"
+   ],
+   "Hands": [
+    "Heretic Gloves"
+   ],
+   "Waist": [
+    "Heretic Belt"
+   ],
+   "Legs": [
+    "Heretic Leggings"
+   ],
+   "Feet": [
+    "Heretic Sandals"
+   ],
+   "Rings": [
+    "Ring of the Fallen God",
+    "Signet Ring of the Bronze Dragonflight"
+   ],
+   "Trinkets": [
+    "Neltharion's Tear",
+    "Rejuvenating Gem"
+   ],
+   "Weapon": [
+    "Atiesh, Greatstaff of the Guardian"
+   ],
+   "Off Hand": [],
+   "Ranged": [
+    "Torch of Light"
+   ]
+  },
+  "shield": false
+ },
+ "demonology-warlock": {
+  "stats": {
+   "haste": 15.0,
+   "hit": 11.0,
+   "intellect": 176.0,
+   "spirit": 169.0,
+   "spell_power": 723.0,
+   "stamina": 154.0,
+   "armor": 906,
+   "crit": 10.0,
+   "mp5": 13.0,
+   "spell_healing": 86.0,
+   "weapon_dps": 64.4,
+   "ranged_dps": 76.8
+  },
+  "mh": {
+   "dps": 64.4,
+   "speed": 2.9,
+   "twohand": true,
+   "type": "Staff"
+  },
+  "oh": {},
+  "ranged": {},
+  "wand": {
+   "dps": 76.8,
+   "speed": 1.7
+  },
+  "items": {
+   "Head": [
+    "Heretic Cowl"
+   ],
+   "Neck": [
+    "Choker of the Fire Lord"
+   ],
+   "Shoulder": [
+    "Heretic Shoulderpads"
+   ],
+   "Back": [
+    "Cloak of Clarity"
+   ],
+   "Chest": [
+    "Heretic Robe"
+   ],
+   "Wrist": [
+    "Heretic Bindings"
+   ],
+   "Hands": [
+    "Heretic Gloves"
+   ],
+   "Waist": [
+    "Heretic Belt"
+   ],
+   "Legs": [
+    "Heretic Leggings"
+   ],
+   "Feet": [
+    "Heretic Sandals"
+   ],
+   "Rings": [
+    "Ring of the Fallen God",
+    "Signet Ring of the Bronze Dragonflight"
+   ],
+   "Trinkets": [
+    "Neltharion's Tear",
+    "The Restrained Essence of Sapphiron"
+   ],
+   "Weapon": [
+    "Atiesh, Greatstaff of the Guardian"
+   ],
+   "Off Hand": [],
+   "Ranged": [
+    "Torch of Light"
+   ]
+  },
+  "shield": false
+ },
+ "destruction-warlock": {
+  "stats": {
+   "haste": 15.0,
+   "hit": 11.0,
+   "intellect": 177.0,
+   "spirit": 169.0,
+   "spell_power": 705.0,
+   "stamina": 146.0,
+   "armor": 906,
+   "crit": 11.0,
+   "mp5": 8.0,
+   "spell_healing": 51.0,
+   "fire_damage": 34.0,
+   "weapon_dps": 64.4,
+   "ranged_dps": 76.8
+  },
+  "mh": {
+   "dps": 64.4,
+   "speed": 2.9,
+   "twohand": true,
+   "type": "Staff"
+  },
+  "oh": {},
+  "ranged": {},
+  "wand": {
+   "dps": 76.8,
+   "speed": 1.7
+  },
+  "items": {
+   "Head": [
+    "Heretic Cowl"
+   ],
+   "Neck": [
+    "Choker of the Fire Lord"
+   ],
+   "Shoulder": [
+    "Heretic Shoulderpads"
+   ],
+   "Back": [
+    "Cloak of Clarity"
+   ],
+   "Chest": [
+    "Heretic Robe"
+   ],
+   "Wrist": [
+    "Heretic Bindings"
+   ],
+   "Hands": [
+    "Heretic Gloves"
+   ],
+   "Waist": [
+    "Heretic Belt"
+   ],
+   "Legs": [
+    "Heretic Leggings"
+   ],
+   "Feet": [
+    "Heretic Sandals"
+   ],
+   "Rings": [
+    "Ring of the Fallen God",
+    "Ring of the Eternal Flame"
+   ],
+   "Trinkets": [
+    "Neltharion's Tear",
+    "The Restrained Essence of Sapphiron"
+   ],
+   "Weapon": [
+    "Atiesh, Greatstaff of the Guardian"
+   ],
+   "Off Hand": [],
+   "Ranged": [
+    "Torch of Light"
+   ]
+  },
+  "shield": false
+ },
+ "holy-priest": {
+  "stats": {
+   "intellect": 231.0,
+   "mp5": 56.0,
+   "spirit": 177.0,
+   "spell_healing": 954.0,
+   "stamina": 195.0,
+   "armor": 884,
+   "spell_power": 324.0,
+   "crit": 7.0,
+   "weapon_dps": 64.4,
+   "ranged_dps": 55.7
+  },
+  "mh": {
+   "dps": 64.4,
+   "speed": 2.9,
+   "twohand": true,
+   "type": "Staff"
+  },
+  "oh": {},
+  "ranged": {},
+  "wand": {
+   "dps": 55.7,
+   "speed": 1.5
+  },
+  "items": {
+   "Head": [
+    "Circlet of Faith"
+   ],
+   "Neck": [
+    "Angelista's Charm"
+   ],
+   "Shoulder": [
+    "Shoulderpads of Revelation"
+   ],
+   "Back": [
+    "Cloak of Clarity"
+   ],
+   "Chest": [
+    "Robe of Revelation"
+   ],
+   "Wrist": [
+    "Bindings of Revelation"
+   ],
+   "Hands": [
+    "Gloves of Revelation"
+   ],
+   "Waist": [
+    "Belt of Revelation"
+   ],
+   "Legs": [
+    "Leggings of Revelation"
+   ],
+   "Feet": [
+    "Sandals of Faith"
+   ],
+   "Rings": [
+    "Ring of Faith",
+    "Signet Ring of the Bronze Dragonflight"
+   ],
+   "Trinkets": [
+    "Rejuvenating Gem",
+    "Darkspear Voodoo Seal"
+   ],
+   "Weapon": [
+    "Atiesh, Greatstaff of the Guardian"
+   ],
+   "Off Hand": [],
+   "Ranged": [
+    "Wand of Eternal Light"
+   ]
+  },
+  "shield": false
+ },
+ "discipline-priest": {
+  "stats": {
+   "intellect": 247.0,
+   "mp5": 71.0,
+   "spirit": 191.0,
+   "spell_healing": 923.0,
+   "stamina": 190.0,
+   "armor": 856,
+   "spell_power": 247.0,
+   "crit": 3.0,
+   "weapon_dps": 64.4,
+   "ranged_dps": 55.7
+  },
+  "mh": {
+   "dps": 64.4,
+   "speed": 2.9,
+   "twohand": true,
+   "type": "Staff"
+  },
+  "oh": {},
+  "ranged": {},
+  "wand": {
+   "dps": 55.7,
+   "speed": 1.5
+  },
+  "items": {
+   "Head": [
+    "Circlet of Faith"
+   ],
+   "Neck": [
+    "Pendant of Forgotten Names"
+   ],
+   "Shoulder": [
+    "Shoulderpads of Faith"
+   ],
+   "Back": [
+    "Cloak of Clarity"
+   ],
+   "Chest": [
+    "Robe of Revelation"
+   ],
+   "Wrist": [
+    "Bindings of Revelation"
+   ],
+   "Hands": [
+    "Gloves of Faith"
+   ],
+   "Waist": [
+    "Grasp of the Old God"
+   ],
+   "Legs": [
+    "Leggings of Revelation"
+   ],
+   "Feet": [
+    "Sandals of Faith"
+   ],
+   "Rings": [
+    "Ring of Faith",
+    "Signet Ring of the Bronze Dragonflight"
+   ],
+   "Trinkets": [
+    "Rejuvenating Gem",
+    "Darkspear Voodoo Seal"
+   ],
+   "Weapon": [
+    "Atiesh, Greatstaff of the Guardian"
+   ],
+   "Off Hand": [],
+   "Ranged": [
+    "Wand of Eternal Light"
+   ]
+  },
+  "shield": false
+ },
+ "restoration-druid": {
+  "stats": {
+   "intellect": 223.0,
+   "spirit": 176.0,
+   "spell_healing": 983.0,
+   "spell_power": 192.0,
+   "stamina": 213.0,
+   "armor": 1614,
+   "crit": 4.0,
+   "mp5": 70.0,
+   "feral_attack_power": 420.0,
+   "weapon_dps": 64.4
+  },
+  "mh": {
+   "dps": 64.4,
+   "speed": 2.9,
+   "twohand": true,
+   "type": "Staff"
+  },
+  "oh": {},
+  "ranged": {
+   "dps": 0,
+   "speed": 2.8
+  },
+  "wand": {},
+  "items": {
+   "Head": [
+    "Waywatcher Headpiece"
+   ],
+   "Neck": [
+    "Angelista's Charm"
+   ],
+   "Shoulder": [
+    "Waywatcher Spaulders"
+   ],
+   "Back": [
+    "Cloak of Clarity"
+   ],
+   "Chest": [
+    "Dreamwalker Tunic"
+   ],
+   "Wrist": [
+    "Waywatcher Wristguards"
+   ],
+   "Hands": [
+    "Waywatcher Handguards"
+   ],
+   "Waist": [
+    "Waywatcher Girdle"
+   ],
+   "Legs": [
+    "Dreamwalker Legguards"
+   ],
+   "Feet": [
+    "Waywatcher Boots"
+   ],
+   "Rings": [
+    "Signet Ring of the Bronze Dragonflight",
+    "Ring of the Dreamwalker"
+   ],
+   "Trinkets": [
+    "Rejuvenating Gem",
+    "Darkspear Voodoo Seal"
+   ],
+   "Weapon": [
+    "Atiesh, Greatstaff of the Guardian"
+   ],
+   "Off Hand": [],
+   "Ranged": [
+    "Idol of Longevity"
+   ]
+  },
+  "shield": false
+ },
+ "restoration-shaman": {
+  "stats": {
+   "haste": 14.0,
+   "intellect": 232.0,
+   "spell_healing": 914.0,
+   "spell_power": 228.0,
+   "stamina": 189.0,
+   "armor": 6576,
+   "crit": 8.0,
+   "mp5": 49.0,
+   "spirit": 7.0,
+   "spell_damage": 70.0,
+   "weapon_dps": 44.2,
+   "block": 57.0
+  },
+  "mh": {
+   "dps": 44.2,
+   "speed": 1.8,
+   "twohand": false,
+   "type": "Mace"
+  },
+  "oh": {},
+  "ranged": {
+   "dps": 0,
+   "speed": 2.8
+  },
+  "wand": {},
+  "items": {
+   "Head": [
+    "Soulcrusher Headpiece"
+   ],
+   "Neck": [
+    "Angelista's Charm"
+   ],
+   "Shoulder": [
+    "Soulcrusher Spaulders"
+   ],
+   "Back": [
+    "Cloak of Clarity"
+   ],
+   "Chest": [
+    "Soulcrusher Tunic"
+   ],
+   "Wrist": [
+    "Soulcrusher Wristguards"
+   ],
+   "Hands": [
+    "Earthshatter Handguards"
+   ],
+   "Waist": [
+    "Soulcrusher Girdle"
+   ],
+   "Legs": [
+    "Soulcrusher Legguards"
+   ],
+   "Feet": [
+    "Soulcrusher Boots"
+   ],
+   "Rings": [
+    "Ring of the Earthshatterer",
+    "Signet Ring of the Bronze Dragonflight"
+   ],
+   "Trinkets": [
+    "Rejuvenating Gem",
+    "Eye of the Dead"
+   ],
+   "Weapon": [
+    "Scepter of the False Prophet"
+   ],
+   "Off Hand": [
+    "Wormscale Blocker"
+   ],
+   "Ranged": [
+    "Totem of Flowing Water"
+   ]
+  },
+  "shield": true
+ },
+ "protection-warrior": {
+  "stats": {
+   "agility": 83.0,
+   "block": 194.0,
+   "defense": 155.0,
+   "expertise": 8.0,
+   "haste": 7.0,
+   "stamina": 449.0,
+   "strength": 210.0,
+   "armor": 9334,
+   "dodge": 2.0,
+   "hit": 1.0,
+   "block_rating": 5.0,
+   "attack_power": 28.0,
+   "crit": 1.0,
+   "weapon_dps": 61.8,
+   "ranged_dps": 32.3
+  },
+  "mh": {
+   "dps": 61.8,
+   "speed": 1.4,
+   "twohand": false,
+   "type": "Dagger"
+  },
+  "oh": {},
+  "ranged": {
+   "dps": 32.3,
+   "speed": 2.4
+  },
+  "wand": {},
+  "items": {
+   "Head": [
+    "Lightbreaker Helmet"
+   ],
+   "Neck": [
+    "Mark of C'Thun"
+   ],
+   "Shoulder": [
+    "Lightbreaker Pauldrons"
+   ],
+   "Back": [
+    "Cloak of the Fallen God"
+   ],
+   "Chest": [
+    "Lightbreaker Breastplate"
+   ],
+   "Wrist": [
+    "Lightbreaker Bracers"
+   ],
+   "Hands": [
+    "Lightbreaker Gauntlets"
+   ],
+   "Waist": [
+    "Lightbreaker Waistguard"
+   ],
+   "Legs": [
+    "Lightbreaker Legplates"
+   ],
+   "Feet": [
+    "Lightbreaker Sabatons"
+   ],
+   "Rings": [
+    "Ring of the Dreadnaught",
+    "Archimtiros' Ring of Reckoning"
+   ],
+   "Trinkets": [
+    "Styleen's Impeding Scarab",
+    "Defiler's Talisman"
+   ],
+   "Weapon": [
+    "Grand Marshal's Shiv"
+   ],
+   "Off Hand": [
+    "Grand Marshal's Aegis"
+   ],
+   "Ranged": [
+    "Outrider's Bow"
+   ]
+  },
+  "shield": true
+ },
+ "feral-tank-druid": {
+  "stats": {
+   "agility": 134.0,
+   "defense": 131.0,
+   "expertise": 8.0,
+   "haste": 7.0,
+   "stamina": 378.0,
+   "strength": 136.0,
+   "armor": 2536,
+   "dodge": 5.0,
+   "hit": 5.0,
+   "frost_resistance": 20.0,
+   "hp5": 60.0,
+   "feral_attack_power": 420.0,
+   "intellect": 28.0,
+   "mp5": 11.0,
+   "spirit": 27.0,
+   "spell_healing": 300.0,
+   "weapon_dps": 64.4
+  },
+  "mh": {
+   "dps": 64.4,
+   "speed": 2.9,
+   "twohand": true,
+   "type": "Staff"
+  },
+  "oh": {},
+  "ranged": {
+   "dps": 0,
+   "speed": 2.8
+  },
+  "wand": {},
+  "items": {
+   "Head": [
+    "Waywatcher Headdress"
+   ],
+   "Neck": [
+    "Mark of C'Thun"
+   ],
+   "Shoulder": [
+    "Waywatcher Pauldrons"
+   ],
+   "Back": [
+    "Cloak of the Fallen God"
+   ],
+   "Chest": [
+    "Waywatcher Armor"
+   ],
+   "Wrist": [
+    "Waywatcher Bracers"
+   ],
+   "Hands": [
+    "Waywatcher Gauntlets"
+   ],
+   "Waist": [
+    "Waywatcher Waistguard"
+   ],
+   "Legs": [
+    "Waywatcher Leggings"
+   ],
+   "Feet": [
+    "Waywatcher Sabatons"
+   ],
+   "Rings": [
+    "Archimtiros' Ring of Reckoning",
+    "Signet of the Fallen Defender"
+   ],
+   "Trinkets": [
+    "Frostwolf Insignia Rank 6",
+    "Stormpike Insignia Rank 6"
+   ],
+   "Weapon": [
+    "Atiesh, Greatstaff of the Guardian"
+   ],
+   "Off Hand": [],
+   "Ranged": [
+    "Idol of Longevity"
+   ]
+  },
+  "shield": false
+ },
+ "holy-paladin": {
+  "stats": {
+   "haste": 12.0,
+   "intellect": 234.0,
+   "spell_healing": 856.0,
+   "spell_power": 204.0,
+   "stamina": 209.0,
+   "armor": 9264,
+   "crit": 10.0,
+   "mp5": 67.0,
+   "spirit": 7.0,
+   "spell_damage": 70.0,
+   "weapon_dps": 44.2,
+   "block": 57.0
+  },
+  "mh": {
+   "dps": 44.2,
+   "speed": 1.8,
+   "twohand": false,
+   "type": "Mace"
+  },
+  "oh": {},
+  "ranged": {
+   "dps": 0,
+   "speed": 2.8
+  },
+  "wand": {},
+  "items": {
+   "Head": [
+    "Inquisition Headpiece"
+   ],
+   "Neck": [
+    "Angelista's Charm"
+   ],
+   "Shoulder": [
+    "Inquisition Spaulders"
+   ],
+   "Back": [
+    "Cloak of Clarity"
+   ],
+   "Chest": [
+    "Inquisition Tunic"
+   ],
+   "Wrist": [
+    "Redemption Wristguards"
+   ],
+   "Hands": [
+    "Inquisition Handguards"
+   ],
+   "Waist": [
+    "Redemption Girdle"
+   ],
+   "Legs": [
+    "Inquisition Legguards"
+   ],
+   "Feet": [
+    "Inquisition Boots"
+   ],
+   "Rings": [
+    "Ring of Redemption",
+    "Signet Ring of the Bronze Dragonflight"
+   ],
+   "Trinkets": [
+    "Rejuvenating Gem",
+    "Darkspear Voodoo Seal"
+   ],
+   "Weapon": [
+    "Scepter of the False Prophet"
+   ],
+   "Off Hand": [
+    "Wormscale Blocker"
+   ],
+   "Ranged": [
+    "Libram of Light"
+   ]
+  },
+  "shield": true
+ },
+ "protection-paladin": {
+  "stats": {
+   "block": 216.0,
+   "defense": 144.0,
+   "expertise": 8.0,
+   "haste": 2.0,
+   "stamina": 433.0,
+   "strength": 210.0,
+   "armor": 9474,
+   "dodge": 1.0,
+   "hit": 4.0,
+   "block_rating": 13.0,
+   "agility": 40.0,
+   "intellect": 19.0,
+   "mp5": 3.0,
+   "spell_damage": 70.0,
+   "spell_healing": 210.0,
+   "weapon_dps": 44.2
+  },
+  "mh": {
+   "dps": 44.2,
+   "speed": 1.8,
+   "twohand": false,
+   "type": "Mace"
+  },
+  "oh": {},
+  "ranged": {
+   "dps": 0,
+   "speed": 2.8
+  },
+  "wand": {},
+  "items": {
+   "Head": [
+    "Inquisition Crown"
+   ],
+   "Neck": [
+    "Mark of C'Thun"
+   ],
+   "Shoulder": [
+    "Inquisition Pauldrons"
+   ],
+   "Back": [
+    "Cloak of the Fallen God"
+   ],
+   "Chest": [
+    "Inquisition Chestguard"
+   ],
+   "Wrist": [
+    "Inquisition Bracers"
+   ],
+   "Hands": [
+    "Inquisition Gauntlets"
+   ],
+   "Waist": [
+    "Inquisition Waistguard"
+   ],
+   "Legs": [
+    "Inquisition Legplates"
+   ],
+   "Feet": [
+    "Inquisition Sabatons"
+   ],
+   "Rings": [
+    "Archimtiros' Ring of Reckoning",
+    "Signet of the Fallen Defender"
+   ],
+   "Trinkets": [
+    "Styleen's Impeding Scarab",
+    "Defiler's Talisman"
+   ],
+   "Weapon": [
+    "Scepter of the False Prophet"
+   ],
+   "Off Hand": [
+    "Grand Marshal's Aegis"
+   ],
+   "Ranged": [
+    "Libram of Light"
+   ]
+  },
+  "shield": true
+ },
+ "retribution-paladin": {
+  "stats": {
+   "haste": 15.0,
+   "intellect": 201.0,
+   "spell_healing": 407.0,
+   "spell_power": 359.0,
+   "stamina": 194.0,
+   "armor": 6316,
+   "crit": 13.0,
+   "expertise": 1.0,
+   "hit": 9.0,
+   "attack_power": 56.0,
+   "dodge": 1.0,
+   "strength": 27.0,
+   "weapon_dps": 80.3
+  },
+  "mh": {
+   "dps": 80.3,
+   "speed": 3.9,
+   "twohand": true,
+   "type": "Mace"
+  },
+  "oh": {},
+  "ranged": {
+   "dps": 0,
+   "speed": 2.8
+  },
+  "wand": {},
+  "items": {
+   "Head": [
+    "Inquisition Headpiece"
+   ],
+   "Neck": [
+    "Amulet of Vek'nilash"
+   ],
+   "Shoulder": [
+    "Inquisition Spaulders"
+   ],
+   "Back": [
+    "Hide of the Wild"
+   ],
+   "Chest": [
+    "Inquisition Tunic"
+   ],
+   "Wrist": [
+    "Inquisition Armbraces"
+   ],
+   "Hands": [
+    "Inquisition Handguards"
+   ],
+   "Waist": [
+    "Inquisition Girdle"
+   ],
+   "Legs": [
+    "Inquisition Legguards"
+   ],
+   "Feet": [
+    "Inquisition Boots"
+   ],
+   "Rings": [
+    "Ring of the Fallen God",
+    "Signet Ring of the Bronze Dragonflight"
+   ],
+   "Trinkets": [
+    "Neltharion's Tear",
+    "Drake Fang Talisman"
+   ],
+   "Weapon": [
+    "Grand Marshal's Demolisher"
+   ],
+   "Off Hand": [],
+   "Ranged": [
+    "Libram of Light"
+   ]
+  },
+  "shield": false
+ },
+ "_note": "bis60.json (the gear the DPS Charts were first made with) with one change on Nov 23, 2026: Combat Rogue's main hand is Grand Marshal's Right Hand Blade (Fist Weapon) instead of Grand Marshal's Punisher (Mace), same stats, picked by the weapon search in chart mode with the patch-notes model."
+}

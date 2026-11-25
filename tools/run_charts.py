@@ -1,31 +1,35 @@
-"""Regenerate the DPS Charts arrays (D, HD, TD) from a model source folder, the chart builds and BiS gear.
+"""Regenerate the DPS Charts arrays (D, HD, TD) from the model, the chart builds and the chart gear.
 
-usage: python run_charts.py <model src dir (site/calc/py or a copy)> <dir with builds.py, bis60.json, talents9.json>
+usage: python tools/run_charts.py [model src dir, default site/calc/py] [--gear FILE]
+  Builds: tools/chart_builds.py (checked against tools/data/talents9.json). Gear: tools/data/chart_gear60.json, the
+  Gear Finder's level-60 best in slot with Combat Rogue's main hand changed to Grand Marshal's Right Hand Blade
+  (Nov 23, 2026, after a chart-mode weapon search: tools/gear_weapons.py --chart). Survival Hunters use their ranged
+  rotation in single target when it does more (owner's decision of Nov 23, 2026).
 Prints JSON {D: [...], HD: [...], TD: [...]} with the same rows and order as site/charts/index.html.
 """
 import json, os, re, shutil, sys, tempfile, importlib
 
-src, proj = sys.argv[1], sys.argv[2]
-SURVIVAL_RANGED_ST = 'survival-ranged-st' in sys.argv[3:]   # owner's decision of Nov 23, 2026
-# --gear FILE: the chart gear (default <proj>/bis60.json; since Nov 23, 2026 the charts use bis60-nov23.json)
-GEAR = sys.argv[sys.argv.index('--gear') + 1] if '--gear' in sys.argv else os.path.join(proj, 'bis60.json')
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+args = sys.argv[1:]
+GEAR = os.path.abspath(args[args.index('--gear') + 1]) if '--gear' in args else os.path.join(HERE, 'data', 'chart_gear60.json')
+pos = [a for i, a in enumerate(args) if not a.startswith('-') and a != 'survival-ranged-st' and (i == 0 or args[i - 1] != '--gear')]
+src = os.path.abspath(pos[0] if pos else os.path.join(ROOT, 'site', 'calc', 'py'))
+SURVIVAL_RANGED_ST = True   # owner's decision of Nov 23, 2026
 
 # the model: copy *.py.txt out as .py into a temp dir and import it
 tmp = tempfile.mkdtemp(prefix='fts-charts-')
 for f in os.listdir(src):
     shutil.copy(os.path.join(src, f), os.path.join(tmp, f[:-4] if f.endswith('.py.txt') else f))
 sys.path.insert(0, tmp)
+sys.path.insert(1, HERE)
 os.chdir(tmp)
 M = importlib.import_module('model')
 H = importlib.import_module('heal')
 
-# builds.py as exported, with only its talents9.json path pointed at the project folder (in a copy; the original stays unedited)
-code = open(os.path.join(proj, 'builds.py'), encoding='utf-8').read()
-code = code.replace("'/home/claude/allclass/talents9.json'", repr(os.path.join(proj, 'talents9.json')))
-ns = {}
-exec(compile(code, 'builds.py', 'exec'), ns)
-B = ns['B']
-bad = {k: ns['check'](k)[0] for k in B if ns['check'](k)[0]}
+import chart_builds
+B = chart_builds.B
+bad = {k: chart_builds.check(k)[0] for k in B if chart_builds.check(k)[0]}
 if bad: print('ILLEGAL BUILDS', bad, file=sys.stderr)
 G = json.load(open(GEAR, encoding='utf-8'))
 

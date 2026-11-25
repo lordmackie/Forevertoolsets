@@ -1,0 +1,316 @@
+"""
+WoW Forever stat-weight simulation for the Gear Finder: all 28 specs, levels 10-60.
+
+This file makes every stat weight in the Gear Finder's data.json ("specs"). The site does not run it; it is
+published as reference code. Since Nov 25, 2026 it measures the weights with the Build Calculator's own model
+(site/calc/py, the same model as the calculator and the DPS Charts), so the three tools agree.
+
+Run from the repository:  python tools/stat_weights.py [data.json] [--write] [--specs a,b] [--levels 10,60]
+  Without --write it saves the 28 specs to stat_weights.json in the current folder; with --write it replaces
+  "specs" in data.json and leaves everything else, and every unchanged weight set, exactly as it was.
+
+How it works
+------------
+For each spec at levels 10, 20, 30, 40, 50 and 60:
+
+1. The character. Talents: the spec's DPS Charts build (tools/chart_builds.py), cut to the level's talent points
+   in tree order. Gear: what the Gear Finder itself shows at that level (#1 in every slot, #1 and #2 rings and
+   trinkets, the simulated #1 weapons). Base stats: the calculator's.
+2. The measure.
+   Damage specs (Hunters too): the calculator's single-target damage per second against one elite of your level,
+   a 2-minute fight with mana limited (90%), plus survival (10%). Enhancement Shamans are measured with mana that
+   never runs out (owner's decision, Nov 25, 2026): they fight in melee and drink between pulls, and with the
+   mana limit the model valued Intellect above Strength only because more mana buys more Earth Shocks.
+   Healers: the most healing per second they can put out (70%); keeping a pull going (20%): healing as needed (half
+   of that output) through a 60-second pull, then drinking, so mana regeneration means less time drinking and a
+   mana bar that can't last the pull loses healing; and survival (10%).
+   Tanks: threat per second (40%) and survival (60%). At level 60 a tank's survival leans on the hits it can take
+   in a row (two thirds, see below): its gear already avoids so many hits that the average alone overrated Dodge
+   and Parry (owner's decision, Nov 25, 2026).
+   Survival, half and half: how long you last against an elite (one level above you for tanks), with health from
+   Stamina, armor, Defense, Dodge, Parry, block chance and block value, and health regeneration (the formula the
+   Gear Finder has used since launch: Classic's hit table and armor); and your health against one burst of hits
+   (health and armor only), because avoidance doesn't help against an unlucky streak. The calculator doesn't
+   measure survival, so these two do.
+3. The weights. Each stat is raised and lowered by one and two steps (10 points, 1% for percentage stats, 50 armor,
+   1 weapon DPS) and the change in the measure per step is recorded; the middle of those four changes counts, so
+   a rotation that switches spells right at the character's stats doesn't distort it. A stat's weight is that
+   change relative to the spec's main stat (melee: Strength or Agility, casters: spell power, healers: +healing,
+   tanks: Stamina).
+4. Settling. Better weights pick different gear, and different gear changes the weights. So the character is
+   dressed again with the new weights (blended half and half with the previous ones), until the picks stop
+   changing; then the weights are measured once more on those picks. If the picks go round in a circle, the
+   weights over the circle are averaged. At most 12 rounds.
+
+Stats nothing measures (Spell Penetration, resistances) get no weight.
+"""
+import json
+import gear_rank as GR     # tools/gear_rank.py: the Gear Finder's ranking (rank.js) in Python
+import calc_model as CM    # tools/calc_model.py: the Build Calculator's model (site/calc/py)
+from chart_builds import B as BUILDS   # tools/chart_builds.py: each spec's 51-point DPS Charts build
+
+LEVELS = [10, 20, 30, 40, 50, 60]
+ROUNDS = 12
+FREE_MANA = {'enhancement-shaman'}   # measured as if mana never runs out (see the notes above)
+PULL = 60.0                          # healers: one pull, in seconds
+DRINK = {5: 151, 15: 436, 25: 835, 35: 1344, 45: 1992, 55: 2934}   # Classic drinks: mana per drink (30 s) by level
+
+# spec -> (role, anchor stat)
+SPECS = {
+    'arms-warrior': ('melee', 'strength'), 'fury-warrior': ('melee', 'strength'),
+    'protection-warrior': ('tank', 'stamina'),
+    'holy-paladin': ('heal', 'spell_healing'), 'protection-paladin': ('tank', 'stamina'),
+    'retribution-paladin': ('melee', 'strength'),
+    'beast-mastery-hunter': ('ranged', 'agility'), 'marksmanship-hunter': ('ranged', 'agility'),
+    'survival-hunter': ('ranged', 'agility'),
+    'assassination-rogue': ('melee', 'agility'), 'combat-rogue': ('melee', 'agility'), 'subtlety-rogue': ('melee', 'agility'),
+    'discipline-priest': ('heal', 'spell_healing'), 'holy-priest': ('heal', 'spell_healing'),
+    'shadow-priest': ('caster', 'spell_power'),
+    'elemental-shaman': ('caster', 'spell_power'), 'enhancement-shaman': ('melee', 'strength'),
+    'restoration-shaman': ('heal', 'spell_healing'),
+    'arcane-mage': ('caster', 'spell_power'), 'fire-mage': ('caster', 'spell_power'), 'frost-mage': ('caster', 'spell_power'),
+    'affliction-warlock': ('caster', 'spell_power'), 'demonology-warlock': ('caster', 'spell_power'),
+    'destruction-warlock': ('caster', 'spell_power'),
+    'balance-druid': ('caster', 'spell_power'), 'feral-dps-druid': ('melee', 'agility'),
+    'feral-tank-druid': ('tank', 'stamina'), 'restoration-druid': ('heal', 'spell_healing'),
+}
+
+STATS = ['strength', 'agility', 'stamina', 'intellect', 'spirit', 'armor', 'defense', 'spell_power',
+         'spell_healing', 'spell_damage', 'fire_damage', 'frost_damage', 'shadow_damage', 'nature_damage',
+         'arcane_damage', 'holy_damage', 'mp5', 'hp5', 'crit', 'hit', 'haste', 'expertise', 'dodge', 'parry',
+         'block_rating', 'block', 'attack_power', 'ranged_attack_power', 'feral_attack_power', 'weapon_dps',
+         'ranged_dps']
+PCT = {'crit', 'hit', 'haste', 'expertise', 'dodge', 'parry', 'block_rating'}
+STEP = {'armor': 50, 'weapon_dps': 1, 'ranged_dps': 1}
+step = lambda k: STEP.get(k, 1 if k in PCT else 10)
+
+DATA = None                      # the Gear Finder data (data.json), loaded by main()
+E = M = H = None                 # the calculator's engine, model and heal modules, loaded by main()
+
+
+# ---------- survival (the Gear Finder's formula since launch: Classic hit table and armor) ----------
+AGI_DODGE = {'Warrior': 20, 'Paladin': 20, 'Shaman': 20, 'Druid': 20, 'Rogue': 14.5, 'Hunter': 26, 'Mage': 20,
+             'Priest': 20, 'Warlock': 20}
+BASE_HP = {10: 150, 20: 330, 30: 560, 40: 820, 50: 1100, 60: 1381}
+
+
+def interp(t, L):
+    ks = sorted(t)
+    if L <= ks[0]: return t[ks[0]]
+    for a, b in zip(ks, ks[1:]):
+        if a <= L <= b: return t[a] + (L - a) / (b - a) * (t[b] - t[a])
+    return t[ks[-1]]
+
+
+def survival(cls, L, s, mob_lvl, shield=False, parry=True, armor_mult=1.0):
+    """Seconds an elite of mob_lvl needs to kill you (relative: only its changes matter)."""
+    hp = interp(BASE_HP, L) + 10 * s['stamina']
+    d = (5 * L + s['defense']) - 5 * mob_lvl
+    miss = 5 + 0.04 * d
+    dodge = 0.7 + s['agility'] / (AGI_DODGE[cls] * max(L, 10) / 60) + s['dodge'] + 0.04 * d
+    par = (5 + s['parry'] + 0.04 * d) if parry else 0
+    block = (5 + s['block_rating'] + 0.04 * d) if shield else 0
+    crit = max(0, 5 - 0.04 * d)
+    p = [max(0, x) / 100 for x in (miss, dodge, par, block, crit)]
+    p_hit = max(0, 1 - sum(p[:4]) - p[4])
+    raw = 0.33 * mob_lvl ** 2 + 30
+    armor = s['armor'] * armor_mult + 2 * s['agility']
+    dr = min(0.75, armor / (armor + 400 + 85 * mob_lvl))
+    swing = raw * (1 - dr)
+    bv = s['block'] + s['strength'] / 20
+    dmg = p_hit * swing + p[4] * 2 * swing + p[3] * max(0, swing - bv)
+    return hp / max(dmg / 2.0 - s['hp5'] / 5, 1e-6)
+
+
+def burst(L, s, mob_lvl, armor_mult=1.0):
+    """Hits of an elite of mob_lvl you can take in a row: health over the damage of one hit after armor."""
+    hp = interp(BASE_HP, L) + 10 * s['stamina']
+    armor = s['armor'] * armor_mult + 2 * s['agility']
+    dr = min(0.75, armor / (armor + 400 + 85 * mob_lvl))
+    return hp / ((0.33 * mob_lvl ** 2 + 30) * (1 - dr))
+
+
+def drink_rate(L):
+    """Mana per second while drinking the best drink of your level."""
+    return max(v for k, v in DRINK.items() if k <= max(L, 5)) / 30
+
+
+# ---------- the character ----------
+def dress(key, L):
+    """What the Gear Finder shows for this spec and level (both factions, items with a known source): the
+    calculator's gear list, and the item names (to see when the picks change)."""
+    R = GR.rank_rows(DATA, key, L, 0, False)            # simulated #1 weapons included, as on the page
+    rows, mode = R['rows'], R['ohMode']
+
+    def top(r, n):
+        got, names = [], set()
+        for _, it in rows[r]:
+            if it[0] in names: continue
+            names.add(it[0]); got.append(it)
+            if len(got) == n: break
+        return got
+    gear = {r: top(r, 2 if r in ('Rings', 'Trinkets') else 1) for r in GR.ROWS}
+    if rows['Weapon']:
+        if mode == 'dual':
+            gear['Weapon'], gear['Off Hand'] = [rows['Weapon'][0][1]], [x[1] for x in rows['Weapon'][1:2]]
+        elif mode == 'twohand':
+            gear['Weapon'], gear['Off Hand'] = [rows['Weapon'][0][1]], []
+        else:
+            w = rows['Weapon'][0][1]
+            oh = next((x for x in rows['Off Hand'] if x[1][0] != w[0]), None) if w[1] != 'Two-Hand' else None
+            gear['Weapon'], gear['Off Hand'] = [w], ([oh[1]] if oh else [])
+    slot = {'Weapon': 'Main Hand', 'Off Hand': 'Off Hand', 'Ranged': 'Ranged'}
+    items = [dict(slot=slot.get(r, 'Body'), equip=it[1], type=it[2], stats=dict(it[11]), speed=GR.speed_of(it) or 0)
+             for r in GR.ROWS for it in gear[r]]
+    return items, {r: [it[0] for it in gear[r]] for r in GR.ROWS}
+
+
+def with_delta(items, k, d):
+    """The gear list with d more of stat k (weapon DPS goes on the weapon itself, where the model reads it)."""
+    if k in ('weapon_dps', 'ranged_dps'):
+        out, done = [], False
+        for it in items:
+            if not done and it['slot'] == ('Main Hand' if k == 'weapon_dps' else 'Ranged') and k in it['stats']:
+                it = dict(it, stats=dict(it['stats'], **{k: it['stats'][k] + d})); done = True
+            out.append(it)
+        return out
+    return items + [dict(slot='Body', stats={k: d})]
+
+
+# ---------- the measures ----------
+def measures(key, L, items):
+    """{part: value} for this gear: the model's damage, threat or healing, and survival."""
+    cls = BUILDS[key][0].capitalize(); role = SPECS[key][0]
+    if key in FREE_MANA: items = items + [dict(slot='Body', stats={'mp5': 100000})]
+    prof = E.gear_profile(items, L)
+    CM.set_character(key, L, CM.truncate(BUILDS[key][0], BUILDS[key][1], L - 9), prof)
+    out = {}
+    if role in ('melee', 'ranged', 'caster'):
+        out['dps'] = E.FN[cls](key, 'boss')[0]
+    elif role == 'tank':
+        out['threat'] = {'protection-warrior': lambda: M.warrior(key, 'boss', tps=True)[0],
+                         'protection-paladin': lambda: M.paladin_tps('boss')[0],
+                         'feral-tank-druid': lambda: M.druid(key, 'boss', tps=True)[0]}[key]()
+    else:
+        s = H.stats(key)
+        best = None
+        for f in (H.SPECS[key] if isinstance(H.SPECS[key], list) else [H.SPECS[key]]):
+            sp, info = f(s)
+            r = H.best_rotation(s, sp, info)
+            if best is None or r[0] > best[0][0]: best = (r, sp)
+        (hps, _, mps, rot), sp = best
+        out['hps'] = hps
+        regen = s['mp5'] / 5 + s['cast_regen'] * s['spirit_regen']       # while casting, as heal.oom counts it
+        need = max(0.0, (0.5 * mps - regen) * PULL)                       # mana one pull takes, healing as needed
+        lasts = min(1.0, s['mana'] / need) if need else 1.0              # a bar too small for the pull
+        out['mana'] = 0.5 * hps * lasts * PULL / (PULL + need / drink_rate(L))   # healing per second, drinks included
+    c = M.char(key)
+    sv = {k: c[k] for k in ('strength', 'agility', 'stamina', 'block')}
+    for k in ('armor', 'defense', 'dodge', 'parry', 'block_rating', 'hp5'):
+        sv[k] = prof['stats'].get(k, 0.0)
+    if role == 'tank':
+        bear = cls == 'Druid'
+        out['surv'] = survival(cls, L, sv, L + 1, shield=not bear, parry=not bear, armor_mult=3.5 if bear else 1.0)
+        out['burst'] = burst(L, sv, L + 1, armor_mult=3.5 if bear else 1.0)
+    else:
+        out['surv'] = survival(cls, L, sv, L, parry=role in ('melee', 'ranged') and cls != 'Hunter')
+        out['burst'] = burst(L, sv, L)
+    return out
+
+
+SURV = lambda x, last=0.5: {'surv': x * last, 'burst': x * (1 - last)}
+SHARES = {'melee': {'dps': 0.9, **SURV(0.1)}, 'ranged': {'dps': 0.9, **SURV(0.1)}, 'caster': {'dps': 0.9, **SURV(0.1)},
+          'heal': {'hps': 0.7, 'mana': 0.2, **SURV(0.1)}, 'tank': {'threat': 0.4, **SURV(0.6)}}
+# Tanks at 60 (owner's decision, Nov 25, 2026): their gear already avoids so many hits that "how long you last" made
+# 1% Dodge worth 5-7.5 Stamina; there the danger is a run of hits, so survival is 1/3 how long, 2/3 hits in a row.
+SHARES_TANK_60 = {'threat': 0.4, **SURV(0.6, last=1 / 3)}
+
+
+def weights_on(key, L, items):
+    """Stat weights for this gear: each measure at -2, -1, 0, +1 and +2 steps of a stat; the stat's value is the
+    median of the four one-step slopes (relative to the measure), mixed by role. The median keeps a rotation switch
+    right next to the character's stats (the model picking another spell) from distorting the weight."""
+    role, anchor = SPECS[key]
+    shares = SHARES_TANK_60 if role == 'tank' and L >= 60 else SHARES[role]
+    base = measures(key, L, items)
+    mix = {}
+    for k in STATS:
+        st = step(k)
+        pts = [measures(key, L, with_delta(items, k, i * st)) if i else base for i in (-2, -1, 0, 1, 2)]
+        v = 0.0
+        for p, sh in shares.items():
+            if not base[p]: continue
+            sl = sorted((pts[i + 1][p] - pts[i][p]) / st for i in range(4))
+            v += sh * (sl[1] + sl[2]) / 2 / base[p]
+        mix[k] = v
+    a = mix[anchor]
+    if a <= 0: raise ValueError(f'{key} {L}: the main stat ({anchor}) adds nothing')
+    return {k: round(v / a, 3) for k, v in mix.items() if abs(v / a) >= 0.005}
+
+
+def blend(a, b):
+    return {k: round(0.5 * a.get(k, 0) + 0.5 * b.get(k, 0), 3) for k in STATS
+            if abs(0.5 * a.get(k, 0) + 0.5 * b.get(k, 0)) >= 0.005}
+
+
+def mean(ws):
+    return {k: round(sum(w.get(k, 0) for w in ws) / len(ws), 3) for k in STATS
+            if abs(sum(w.get(k, 0) for w in ws) / len(ws)) >= 0.005}
+
+
+def settle(key, L):
+    """Weights and picks that agree. Returns (weights, rounds, how it ended)."""
+    wl = DATA['specs'][key]['wl']
+    cur = wl[str(L)]
+    seen, hist, prev = {}, [], None
+    for r in range(ROUNDS):
+        wl[str(L)] = cur
+        items, names = dress(key, L)
+        sig = json.dumps(names, sort_keys=True)
+        w_new = weights_on(key, L, items)
+        if sig == prev:                                      # same picks as last round: do the weights measured on
+            wl[str(L)] = w_new                               # them keep these picks? then they agree
+            if json.dumps(dress(key, L)[1], sort_keys=True) == sig: return w_new, r + 1, 'settled'
+        elif sig in seen:                                    # a circle: average the weights measured around it
+            w = mean(hist[seen[sig]:] + [w_new])
+            wl[str(L)] = w
+            return w, r + 1, f'circle of {r - seen[sig]}'
+        seen[sig], prev = r, sig
+        hist.append(w_new)
+        cur = blend(cur, w_new)
+    w = mean(hist[-4:])
+    wl[str(L)] = w
+    return w, ROUNDS, 'not settled'
+
+
+# ---------- run ----------
+def main(argv):
+    """argv: [data.json] [--write] [--specs a,b] [--levels 10,60]. Run through tools/stat_weights.py."""
+    global DATA, E, M, H
+    opt = lambda name: argv[argv.index(name) + 1] if name in argv else None
+    path = [a for i, a in enumerate(argv) if not a.startswith('--') and (i == 0 or argv[i - 1] not in ('--specs', '--levels'))][0]
+    DATA = json.load(open(path, encoding='utf-8'))
+    E, M, H = CM.load()
+    old = json.loads(json.dumps(DATA['specs']))
+    keys = opt('--specs').split(',') if opt('--specs') else list(DATA['specs'])
+    levels = [int(x) for x in opt('--levels').split(',')] if opt('--levels') else LEVELS
+    report = {}
+    for key in keys:
+        for L in levels:
+            w, n, how = settle(key, L)
+            report[f'{key} {L}'] = (n, how)
+            top = sorted(w.items(), key=lambda kv: -kv[1])[:8]
+            print(f"{key:22s} {L:2d}  {n:2d} rounds, {how:12s} " + ', '.join(f'{k} {v:g}' for k, v in top), flush=True)
+    odd = {k: v for k, v in report.items() if v[1] != 'settled'}
+    if odd: print('Not settled the usual way:', ', '.join(f'{k} ({v[1]})' for k, v in odd.items()))
+    if '--write' in argv:
+        if opt('--specs') or opt('--levels'): raise SystemExit('--write needs the full run (no --specs / --levels)')
+        for key, sp in DATA['specs'].items():           # keep unchanged entries exactly as they were
+            for L, w in sp['wl'].items():
+                if old[key]['wl'].get(L) == w: sp['wl'][L] = old[key]['wl'][L]
+        open(path, 'w', encoding='utf-8').write(json.dumps(DATA, ensure_ascii=True, separators=(',', ':')))
+        print('Wrote specs to', path)
+    else:
+        json.dump(DATA['specs'], open('stat_weights.json', 'w'), indent=1)
+        json.dump(report, open('stat_weights_rounds.json', 'w'), indent=1)
+        print('Wrote stat_weights.json')

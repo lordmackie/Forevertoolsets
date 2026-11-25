@@ -47,14 +47,13 @@ const packStats = st => Object.entries(st || {}).map(([k, v]) => `${k}=${num(v)}
 }
 
 // ---------- Items: id -> "name\tslot\ttype\treqLevel\tquality\tfaction\tclassMask\tflags\tsource\tstats\tspeed" ----------
-// (stats, slot and type are identical in site/calc/items.json; the calculator also needs the weapon speed)
-const SPEED = new Map(JSON.parse(readFileSync(path.join(ROOT, 'site/calc/items.json'), 'utf8')).map(it => [it[0], it[9] || 0]));
+// (speed is data.json's item field 15, weapons only; it equals the speed in site/calc/items.json, which the calculator uses)
 {
   let s = header('Gear Finder items, one packed string per item (decoded on demand by Ranking.lua).');
   s += 'ns.Items = {\n';
   for (const it of [...D.items].sort((a, b) => a[10] - b[10])) {
     const [name, slot, type, , req, src, , q, fac, mask, id, stats, , flags] = it;
-    s += `[${id}]=${lstr([clean(name), clean(slot), clean(type), req, q, fac, mask, flags, clean(src), packStats(stats), num(SPEED.get(id) || 0)].join('\t'))},\n`;
+    s += `[${id}]=${lstr([clean(name), clean(slot), clean(type), req, q, fac, mask, flags, clean(src), packStats(stats), num(it[15] || 0)].join('\t'))},\n`;
   }
   emit('Items.lua', s + '}\n');
 }

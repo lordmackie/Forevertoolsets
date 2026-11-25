@@ -61,30 +61,36 @@ local function warlock(key, tname)
   local corr_ct = 2.0 - 0.4 * T("Improved Corruption", 0)
   local boa = (552 * R("Bane of Agony") * (1 + 0.05 * T("Improved Bane of Agony", 0)) + 1.0 * sp_s) * sh * (M.spell_mult(t, hit, sh_c, pand))
   local bod = (1742 * R("Bane of Doom") + 2.0 * sp_s) * b2n(R("Bane of Doom") > 0) * sh * (M.spell_mult(t, hit, sh_c, pand))
-  local bane
-  if bod / 60 > boa / 24 then bane = mk("Bane of Doom", "cd", bod, 1.5, { cd = 60 })
-  else bane = mk("Bane of Agony", "dot", boa, 1.5, { dur = 24 }) end
+  -- Bane of Agony or Bane of Doom: the single-target rotation runs with each and keeps the higher total DPS (Agony
+  -- takes a 1.5 s cast every 24 s, Doom one every 60 s; that time comes out of the filler). Agony on a tie.
+  local banes = { mk("Bane of Agony", "dot", boa, 1.5, { dur = 24 }) }
+  if R("Bane of Doom") > 0 then banes[#banes + 1] = mk("Bane of Doom", "cd", bod, 1.5, { cd = 60 }) end
   -- Succubus for every spec (Imp below level 20)
   local succ = K("Summon Succubus")
   local pet_name = iff(succ, "Succubus", "Imp")
   local pet = iff(succ, 70, 25) * M.lin(1.5) * b2n(not sacrifice or truthy(T("Demonic Pact")))
     * (1 + 0.02 * T("Unholy Power", 0) + iff(succ, 0.03 * T("Improved Sayaad", 0), 0) + soul_link) + iff(truthy(dk), dk * 0.1, 0)
-  -- Soul Siphon: 4% per rank for each of Corruption, Siphon Life and Bane of Agony on the target
-  local ss_eff = 1
-  if n == 1 then ss_eff = b2n(K("Corruption")) + b2n(truthy(T("Siphon Life"))) + b2n(bane.name == "Bane of Agony") end
-  local soul_siphon = 0.04 * T("Soul Siphon", 0) * ss_eff
-  local drain = (51 * 5 * R("Drain Life") + 0.5 * sp_s) * b2n(R("Drain Life") > 0) * (sh + 0.067 * T("Improved Drains", 0) + soul_siphon)
-    * select(2, M.spell_mult(t, hit, 0))
   local coil = (472 * R("Death Coil") + 0.214 * sp_s) * b2n(R("Death Coil") > 0) * sh
     * (M.spell_mult(t, hit, sh_c, iff(truthy(T("Pandemic")), pand, 1.5)))
-  local heals = Py.concat({ mk("Drain Life", "fill", drain, 5.0, { cost = 300, heal = drain }),
-    mk("Death Coil", "cd", coil, 1.5, { cd = 120, cost = 600, heal = coil }) }, coe_ent)
+
+  local function drain_heals(bane)
+    -- Soul Siphon: 4% per rank for each of Corruption, Siphon Life and Bane of Agony on the target
+    local ss_eff = 1
+    if n == 1 then ss_eff = b2n(K("Corruption")) + b2n(truthy(T("Siphon Life"))) + b2n(bane.name == "Bane of Agony") end
+    local soul_siphon = 0.04 * T("Soul Siphon", 0) * ss_eff
+    local drain = (51 * 5 * R("Drain Life") + 0.5 * sp_s) * b2n(R("Drain Life") > 0) * (sh + 0.067 * T("Improved Drains", 0) + soul_siphon)
+      * select(2, M.spell_mult(t, hit, 0))
+    return soul_siphon, Py.concat({ mk("Drain Life", "fill", drain, 5.0, { cost = 300, heal = drain }),
+      mk("Death Coil", "cd", coil, 1.5, { cd = 120, cost = 600, heal = coil }) }, coe_ent)
+  end
   local im_ct = 2.0 - 0.1 * T("Bane", 0)
   local imm = ((169.5 * R("Immolate") * (1 + 0.1 * T("Aftermath", 0)) + 0.2 * sp_f) * (fi + destr) * (M.spell_mult(t, hit, c, ruin))
     + (275 * R("Immolate") + 0.65 * sp_f) * (fi + destr) * (M.spell_mult(t, hit, c, ruin)))
   local cm = M.cost_mult(key, T)
   local petk = "Demon pet (" .. pet_name .. ")"
-  if n == 1 then
+  -- the single-target rotation with this bane: damage per second without the pet, breakdown
+  local function single(bane)
+    local soul_siphon, heals = drain_heals(bane)
     if key == "affliction-warlock" then
       local sl = (410 * R("Siphon Life", nil, nil, true) + 0.5 * sp_s) * b2n(truthy(T("Siphon Life")) or truthy(R("Siphon Life", "avail")))
         * sh * (M.spell_mult(t, hit, sh_c, pand))
@@ -102,8 +108,7 @@ local function warlock(key, tname)
       local v, share
       if v1 >= v2 then v, share = v1, sh1 else v, share = v2, sh2 end
       v = v + nf * (1 / 3) * sb / 1.0 * 0.5
-      share = coe_line(share, v)
-      return v + pet, with(share, petk, pet)
+      return v, share
     end
     if demo then
       local sp_pain = (121 * R("Searing Pain") + 0.428 * sp_f) * (fi + destr + 0.15)
@@ -113,8 +118,7 @@ local function warlock(key, tname)
       local ent = Py.concat({ mk("Corruption", "dot", corr, corr_ct, { dur = 18 }), bane,
         mk("Searing Pain (Demonic Brand)", "cd", sp_pain + brand, 1.5, { cd = 10 }),
         mk("Immolate", "dot", imm, im_ct, { dur = 15 }), mk("Shadow Bolt", "fill", sb, sb_ct, { dr = sb_dr }) }, heals)
-      local v, share = M.rot_mana(key, s, ent, haste, cm)
-      return v + pet, with(coe_line(share, v), petk, pet)
+      return M.rot_mana(key, s, ent, haste, cm)
     end
     -- destruction
     local conf = (290 * R("Conflagrate", nil, nil, true) + 0.428 * sp_f) * b2n(truthy(T("Conflagrate")) or truthy(R("Conflagrate", "avail")))
@@ -130,8 +134,17 @@ local function warlock(key, tname)
       local v, share = M.rot_mana(key, s, ent, haste, cm)
       if best == nil or v > best[1] then best = { v, share } end
     end
+    return best[1], best[2]
+  end
+  if n == 1 then
+    local best
+    for _, bane in ipairs(banes) do
+      local v, share = single(bane)
+      if best == nil or v > best[1] then best = { v, share } end
+    end
     return best[1] + pet, with(coe_line(best[2], best[1]), petk, pet)
   end
+  local _, heals = drain_heals(nil)
   -- AoE: Hellfire channel (to all 4) vs Rain of Fire; destruction adds Bane of Havoc
   local fi_a = fi - iff(destro, 0.04 * T("Shadow and Flame", 0), 0)
   local hell = (213 * R("Hellfire") * 15 + 0.0714 * 15 * sp_f) * 4 * (fi_a + destr) * (M.spell_mult(t, hit, c, ruin))

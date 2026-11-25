@@ -47,10 +47,11 @@ Shows the **top 3 items for every slot at your exact level**, and how to get eac
   - Mages, Priests and Warlocks wear cloth.
   - A slot only drops to the next armor type when nothing better is usable yet.
 - **A score for each item.** Each stat on the item is multiplied by your spec's weight for that stat, and the results are added up.
-  - **Damage specs:** the weights measure how much each stat raises damage per second.
-  - **Healers:** the weights measure healing in one hard pull plus the healing your mana pays for.
-  - **Tanks:** the weights measure how long you survive plus threat.
-  - The weights come from a simulation of every spec at levels 10 to 60.
+  - The weights come from the Build Calculator's own model, on each spec wearing the finder's own picks at levels 10, 20, 30, 40, 50 and 60.
+  - **Damage specs:** how much each stat raises damage per second against an elite of your level, with mana running out as it would. Enhancement Shamans count as if they never run out of mana, since they drink between pulls.
+  - **Healers:** mostly the most healing you can put out, plus getting through one pull before you drink.
+  - **Tanks:** how long you survive plus threat.
+  - Everyone also gets a small share for surviving while leveling.
 - **Weapons picked by simulation** for specs that swing a weapon: Warriors, Rogues, Retribution and Protection Paladins, Enhancement Shamans, Feral Druids and Survival Hunters.
   - Speed and weapon type matter too much for a stat score to judge them.
   - So the #1 weapon is the one that does the most damage (or threat, for tanks) in the Build Calculator's model.
@@ -144,7 +145,7 @@ They use the same models. The charts fight a **level-63 raid boss** for single t
 
 ## Data and credits
 
-- Item, spell and talent data, and the item and talent icons: [Wowhead – WoW Forever](https://www.wowhead.com/forever/items).
+- Item, spell and talent data, and the item and talent icons: [Wowhead – WoW Forever](https://www.wowhead.com/forever/items). Items were pulled on Nov 19, 2026. Their stats were checked against Wowhead's live item tooltips on Nov 25, which added the stats of the crafted Tier 1 sets.
 - Rage and Feral scaling values: the [wowsims WoW Forever simulator](https://github.com/wowsims/forever).
 - Profession skill levels, where Wowhead lacks them: wowtbc.gg's profession guides.
 - The Gear Finder's stat-weight simulation code is linked from its "How the ranking works" section.
