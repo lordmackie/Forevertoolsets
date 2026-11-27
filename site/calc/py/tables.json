@@ -1,17 +1,15 @@
 {
  "_notes": {
-  "about": "Data tables of the Build Calculator model (site/calc/py), read by engine.py, model.py and heal.py with json.load, and written into the addon by tools/gen_addon_data.mjs (Data/ModelData.lua: ns.ModelData.engine, .model, .heal). Top-level keys that start with _ are skipped. Lists stand for the Python tuples they replaced.",
+  "about": "Data tables of the Build Calculator model (site/calc/py), read by engine.py and model.py with json.load (heal.py uses model's BASE_MANA, REGEN and SPELL_CRIT), and written into the addon by tools/gen_addon_data.mjs (Data/ModelData.lua: ns.ModelData.engine, .model). Top-level keys that start with _ are skipped. Lists stand for the Python tuples they replaced.",
   "engine.SPECS": "Rotations each class can use: [key, label, kind]. Order matters: the first spec is the character-sheet key and wins ties.",
   "engine.HEALER": "Healer specs per class, in order (the first wins ties).",
   "model.TALENT_SPELLS": "Abilities a talent teaches (from Wowhead's WoW Forever talent and spell data): unknown without the talent. Lists here; Python and Lua turn them into sets.",
   "model.BASE": "Base stats at level 60: [strength, agility, stamina, intellect, spirit].",
-  "model.SPELL_CRIT": "Spell crit: [base %, intellect per 1% at level 60].",
+  "model.SPELL_CRIT": "Spell crit: [base %, intellect per 1% at level 60]. Also read by heal.py.",
   "model.AMMO_DPS": "Thorium-grade ammunition (Classic).",
   "model.COST": "Mana per cast at level 60 (Wowhead WoW Forever tooltips). Computed values: Arcane Blast = 0.15 * 1213 (15% of the Mage base mana; exactly 181.95), Shadow Word: Pain x4 = 4 * 470, Moonfire x4 = 4 * 375, Insect Swarm x4 = 4 * 160, Wrath + 2 Starfire (Eclipse) = 120 + 2 * 340.",
-  "model.REGEN": "Spirit regen: [base, spirit divisor], (base + spirit/div) per 2 s.",
-  "heal": "Kept apart from model's BASE_MANA, REGEN and SPELL_CRIT on purpose: merging them changes Paladin's routing (ticket 07).",
-  "heal.REGEN": "Spirit regen: (base + spirit/div) per 2 s.",
-  "heal.SPELL_CRIT": "Spell crit: [base %, intellect per 1% at level 60]."
+  "model.BASE_MANA": "Base mana at level 60, also read by heal.py. The Paladin's base mana and crit constants (BASE_MANA, AGI_CRIT, MELEE_BASE_CRIT, SPELL_CRIT) reach ret60.py and tank60.py through model.paladin_consts() and their apply_level.",
+  "model.REGEN": "Spirit regen: [base, spirit divisor], (base + spirit/div) per 2 s. Also read by heal.py."
  },
  "engine": {
   "SPECS": {
@@ -66,18 +64,21 @@
    "Rogue": 29,
    "Hunter": 53,
    "Shaman": 20,
-   "Druid": 20
+   "Druid": 20,
+   "Paladin": 20
   },
   "MELEE_BASE_CRIT": {
    "Shaman": 1.7,
-   "Druid": 0.9
+   "Druid": 0.9,
+   "Paladin": 0.65
   },
   "SPELL_CRIT": {
    "Mage": [0.2, 59.5],
    "Priest": [0.8, 59.2],
    "Warlock": [1.7, 60.6],
    "Druid": [1.8, 60],
-   "Shaman": [2.3, 59.2]
+   "Shaman": [2.3, 59.2],
+   "Paladin": [3.3, 54]
   },
   "AMMO_DPS": 17.5,
   "COST": {
@@ -140,7 +141,8 @@
    "Warlock": 1093,
    "Druid": 1244,
    "Shaman": 1240,
-   "Hunter": 1342
+   "Hunter": 1342,
+   "Paladin": 1512
   },
   "REGEN": {
    "Mage": [13, 4],
@@ -148,27 +150,8 @@
    "Warlock": [15, 5],
    "Druid": [15, 5],
    "Shaman": [15, 5],
-   "Hunter": [15, 5]
-  }
- },
- "heal": {
-  "BASE_MANA": {
-   "Paladin": 1512,
-   "Priest": 1436,
-   "Shaman": 1240,
-   "Druid": 1244
-  },
-  "REGEN": {
-   "Paladin": [15, 5],
-   "Priest": [13, 4],
-   "Shaman": [15, 5],
-   "Druid": [15, 5]
-  },
-  "SPELL_CRIT": {
-   "Paladin": [3.3, 54],
-   "Priest": [0.8, 59.2],
-   "Shaman": [2.3, 59.2],
-   "Druid": [1.8, 60]
+   "Hunter": [15, 5],
+   "Paladin": [15, 5]
   }
  }
 }

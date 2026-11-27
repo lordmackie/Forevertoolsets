@@ -48,17 +48,13 @@ function E.gear_profile(items, level)
   return { stats = st, mh = g.mh, oh = g.oh, ranged = g.ranged, wand = g.wand, shield = g.shield }
 end
 
+-- Character sheet numbers: base stats + gear + the intellect and spirit talent multipliers (no self-buffs)
 function E.sheet(cls, talents, prof, level, mode)
   E.reset(mode or "elite", level, talents)
   local key = E.SPECS[cls][1][1]
   M.B[key] = { cls:lower(), talents }; M.G[key] = prof
   local s = M.char(key)
-  local T = M.Tget(talents)
-  for _, t_ in ipairs({ "Divine Intellect", "Mental Strength", "Ancestral Knowledge", "Heart of the Wild", "Arcane Mind" }) do
-    if truthy(T(t_)) then s.intellect = s.intellect * (1 + 0.02 * T(t_)) end
-  end
-  if truthy(T("Living Spirit")) then s.spirit = s.spirit * (1 + 0.05 * T("Living Spirit")) end
-  local base_mana = { Mage = 1213, Priest = 1436, Warlock = 1093, Druid = 1244, Shaman = 1240, Hunter = 1342, Paladin = 1512 }
+  M.talent_stat_mults(s, M.Tget(talents))
   local ap
   if cls == "Warrior" or cls == "Paladin" or cls == "Shaman" then ap = 3 * level - 20 + 2 * s.strength
   elseif cls == "Rogue" or cls == "Hunter" then ap = 2 * level - 20 + s.strength + s.agility
@@ -68,10 +64,8 @@ function E.sheet(cls, talents, prof, level, mode)
   local rap = nil
   if cls == "Hunter" then rap = 2 * level - 10 + 2 * s.agility + s.ranged_attack_power + s.attack_power end
   local mc = M.AGI_CRIT[cls] and M.melee_crit(s) or nil
-  if cls == "Paladin" then mc = (0.65 + s.agility / (20 * math.max(0.2, level / 60)) + s.crit) / 100 end
   local sc
-  if M.SPELL_CRIT[cls] then sc = M.spell_crit(s)
-  elseif cls == "Paladin" then sc = (3.3 + s.intellect / (54 * math.max(0.2, level / 60)) + s.crit) / 100 end
+  if M.SPELL_CRIT[cls] then sc = M.spell_crit(s) end
   local out = { { "Level", level }, { "Strength", s.strength }, { "Agility", s.agility }, { "Stamina", s.stamina },
     { "Intellect", s.intellect }, { "Spirit", s.spirit }, { "Attack power", ap } }
   if rap ~= nil then out[#out + 1] = { "Ranged attack power", rap } end
@@ -83,7 +77,7 @@ function E.sheet(cls, talents, prof, level, mode)
   out[#out + 1] = { "Hit", string.format("%g%%", s.hit) }
   out[#out + 1] = { "Haste", string.format("%g%%", s.haste) }
   out[#out + 1] = { "MP5", s.mp5 }
-  if base_mana[cls] then out[#out + 1] = { "Mana", base_mana[cls] * M.lin() + 15 * s.intellect } end
+  if M.BASE_MANA[cls] then out[#out + 1] = { "Mana", M.BASE_MANA[cls] * M.lin() + 15 * s.intellect } end
   out[#out + 1] = { "Armor", (prof.stats.armor or 0) + 2 * s.agility }
   if prof.mh then out[#out + 1] = { "Main hand", Py.f1(prof.mh.dps) .. " DPS, " .. Py.f1(prof.mh.speed) .. " s" } end
   for _, kv in ipairs(out) do

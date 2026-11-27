@@ -10,10 +10,9 @@ ns.Heal = H
 
 H.FIGHT = 120.0
 H.PARTY = 1
-local D = ns.ModelData     -- heal's tables (tables.json "heal"), kept apart from the model's
-H.BASE_MANA = D.heal.BASE_MANA
-H.REGEN = D.heal.REGEN
-H.SPELL_CRIT = D.heal.SPELL_CRIT
+H.BASE_MANA = M.BASE_MANA     -- the model's tables (tables.json "model")
+H.REGEN = M.REGEN
+H.SPELL_CRIT = M.SPELL_CRIT
 
 local function Ra(name, talent) return M.R(name, nil, nil, talent or false) end
 local function Rc(name)
@@ -33,9 +32,7 @@ function H.stats(key)
   local s = M.char(key)
   local T = M.Tget(s.tal)
   local cls = s.cls
-  local imult = 1 + 0.02 * (T("Divine Intellect", 0) + T("Mental Strength", 0) + T("Ancestral Knowledge", 0) + T("Heart of the Wild", 0))
-  s.intellect = s.intellect * imult
-  s.spirit = s.spirit * (1 + 0.05 * T("Living Spirit", 0))
+  M.talent_stat_mults(s, T)
   M.CLS[1] = cls:lower()
   if cls == "Paladin" then s.mp5 = s.mp5 + 40 * M.R("Blessing of Wisdom", nil, "paladin") end
   local b, per = H.SPELL_CRIT[cls][1], H.SPELL_CRIT[cls][2]
@@ -96,7 +93,7 @@ function H.paladin(s)
     spell("Light's Vigil + Holy Shock", 0, 1.5 + 1.5, 1340 * Rc("Light's Vigil") + hs_cost, { cap = 1 / 6, crit = c + bl, cm = cm,
       mana_back = illum * (1340 * Rc("Light's Vigil") + 325 * Rc("Holy Shock")), extra = {} }),
     spell("Divine Favor (crit Holy Light)", (1609 * Ra("Holy Light") + 0.714 * Hp) * hl_m * b2n(T("Divine Favor")), 2.5,
-      660 * Rc("Holy Light") + 0.04 * 1512 * M.lin(), { cap = H.cap_cd(120), crit = 1.0, cm = cm, mana_back = illum * 660 * Rc("Holy Light") }),
+      660 * Rc("Holy Light") + 0.04 * H.BASE_MANA.Paladin * M.lin(), { cap = H.cap_cd(120), crit = 1.0, cm = cm, mana_back = illum * 660 * Rc("Holy Light") }),
   }
   local vig = sp[4]; vig.heal = (hs_heal + H.PARTY * lv) * b2n(T("Light's Vigil"))
   return H.finish(s, sp), { infusion = T("Infusion of Light", 0) }
@@ -149,7 +146,7 @@ function H.oom(s, key, mps, r, sp)
   local casts = psum(cv)
   local events = {}
   if cls == "Druid" then
-    local inn = (s.spirit_regen * (5 - s.cast_regen) * 20 - 0.05 * 1244 * M.lin()) * b2n(M.R("Innervate", "avail") > 0)
+    local inn = (s.spirit_regen * (5 - s.cast_regen) * 20 - 0.05 * H.BASE_MANA.Druid * M.lin()) * b2n(M.R("Innervate", "avail") > 0)
     events[#events + 1] = { 0.0, 360.0, inn }
     local avg_cost = mps / max(casts, 1e-9)
     local ctp = {}
@@ -284,7 +281,7 @@ function H.druid(s)
   end
   if truthy(T("Swiftmend")) then
     -- a full Rejuvenation's worth, 15 s cooldown
-    sp[#sp + 1] = spell("Swiftmend", rj, 0, 0.2 * 1244 * M.lin(), { cap = 1 / 15, crit = c })
+    sp[#sp + 1] = spell("Swiftmend", rj, 0, 0.2 * H.BASE_MANA.Druid * M.lin(), { cap = 1 / 15, crit = c })
   end
   return H.finish(s, sp), {}
 end

@@ -48,24 +48,18 @@ def gear_profile(items, level):
 
 
 def sheet(cls, talents, prof, level, mode='elite'):
-    """Character sheet numbers (base + gear + simple stat talents and self-buffs counted in the models)."""
+    """Character sheet numbers: base stats + gear + the intellect and spirit talent multipliers (no self-buffs)."""
     _reset(mode, level, talents)
     key = SPECS[cls][0][0]
     M.B[key] = (cls.lower(), talents); M.G[key] = prof
     s = M.char(key)
-    T = talents.get
-    for t_ in ('Divine Intellect', 'Mental Strength', 'Ancestral Knowledge', 'Heart of the Wild', 'Arcane Mind'):
-        if T(t_): s['intellect'] *= 1 + 0.02 * T(t_)
-    if T('Living Spirit'): s['spirit'] *= 1 + 0.05 * T('Living Spirit')
-    base_mana = {'Mage': 1213, 'Priest': 1436, 'Warlock': 1093, 'Druid': 1244, 'Shaman': 1240, 'Hunter': 1342, 'Paladin': 1512}
+    M.talent_stat_mults(s, talents.get)
     ap = {'Warrior': 3 * level - 20 + 2 * s['strength'], 'Paladin': 3 * level - 20 + 2 * s['strength'], 'Shaman': 3 * level - 20 + 2 * s['strength'],
           'Rogue': 2 * level - 20 + s['strength'] + s['agility'], 'Hunter': 2 * level - 20 + s['strength'] + s['agility'],
           'Druid': 2 * s['strength'] - 20}.get(cls, s['strength']) + s['attack_power']
     rap = 2 * level - 10 + 2 * s['agility'] + s['ranged_attack_power'] + s['attack_power'] if cls in ('Hunter',) else None
     mc = M.melee_crit(s) if cls in M.AGI_CRIT else None
-    if cls == 'Paladin':
-        mc = (0.65 + s['agility'] / (20 * max(0.2, level / 60)) + s['crit']) / 100
-    sc = M.spell_crit(s) if cls in M.SPELL_CRIT else ((3.3 + s['intellect'] / (54 * max(0.2, level / 60)) + s['crit']) / 100 if cls == 'Paladin' else None)
+    sc = M.spell_crit(s) if cls in M.SPELL_CRIT else None
     out = [('Level', level), ('Strength', s['strength']), ('Agility', s['agility']), ('Stamina', s['stamina']),
            ('Intellect', s['intellect']), ('Spirit', s['spirit']), ('Attack power', ap)]
     if rap is not None: out.append(('Ranged attack power', rap))
@@ -74,7 +68,7 @@ def sheet(cls, talents, prof, level, mode='elite'):
     if mc is not None: out.append(('Melee crit', '%.1f%%' % (mc * 100)))
     if sc is not None: out.append(('Spell crit', '%.1f%%' % (sc * 100)))
     out += [('Hit', '%g%%' % s['hit']), ('Haste', '%g%%' % s['haste']), ('MP5', s['mp5'])]
-    if cls in base_mana: out.append(('Mana', base_mana[cls] * M.lin() + 15 * s['intellect']))
+    if cls in M.BASE_MANA: out.append(('Mana', M.BASE_MANA[cls] * M.lin() + 15 * s['intellect']))
     out.append(('Armor', (prof['stats'].get('armor', 0)) + 2 * s['agility']))
     if prof['mh']: out.append(('Main hand', '%.1f DPS, %.1f s' % (prof['mh']['dps'], prof['mh']['speed'])))
     return [(k, round(v, 1) if isinstance(v, float) else v) for k, v in out]

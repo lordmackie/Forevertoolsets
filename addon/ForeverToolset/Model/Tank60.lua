@@ -14,7 +14,10 @@ T6.BASE = Py.od()
 for _, kv in ipairs({ { "strength", 105 }, { "agility", 65 }, { "stamina", 100 }, { "intellect", 70 }, { "spirit", 82 } }) do
   Py.set(T6.BASE, kv[1], kv[2])
 end
-T6.BASE_HP, T6.BASE_MANA = 1381, 1512
+T6.BASE_HP = 1381
+-- BASE_MANA, BASE_MELEE_CRIT, AGI_PER_CRIT, BASE_SPELL_CRIT, INT_PER_SCRIT: set by apply_level from the paladin table
+-- Paladin.lua passes (the model's BASE_MANA, MELEE_BASE_CRIT, AGI_CRIT, SPELL_CRIT); the crit values stay at level 60
+-- (char_stats scales agility and intellect per 1% crit with the level)
 T6.KINGS = 1.10
 T6.DEVOTION = 735
 
@@ -27,7 +30,7 @@ T6.SEALS = {
   fury = { swing = 35, swing_coef = 0.05, speed_scaled = false, judge = 175, judge_coef = 0.429, mana = 200, absorb = 0.5 },
 }
 T6.SEAL_ORDER = { "righteousness", "fury" }      -- Python dict order of SEALS
-T6.JUDGE_MANA = 0.06 * T6.BASE_MANA
+T6.JUDGE_MANA = nil   -- 0.06 * BASE_MANA, set by apply_level
 T6.JOTC_MANA = 160
 
 T6.TARGETS = {
@@ -80,8 +83,8 @@ function T6.char_stats(gear, tal)
   s.ap = 3 * T6.LEVEL - 20 + 2 * s.strength + s.attack_power
   s.sp = s.spell_power + s.spell_damage + s.holy_damage + s.spell_healing / 3
   local lv = max(0.2, T6.LEVEL / 60)
-  s.mcrit = (0.65 + s.agility / (20 * lv) + s.crit + tal.crit) / 100
-  s.scrit = (3.3 + s.intellect / (54 * lv) + s.crit + tal.crit) / 100
+  s.mcrit = (T6.BASE_MELEE_CRIT + s.agility / (T6.AGI_PER_CRIT * lv) + s.crit + tal.crit) / 100
+  s.scrit = (T6.BASE_SPELL_CRIT + s.intellect / (T6.INT_PER_SCRIT * lv) + s.crit + tal.crit) / 100
   s.block_value = (s.block + s.strength / 20) * (1 + tal.shield_spec_bv)
   return s
 end
@@ -227,13 +230,18 @@ end
 
 -- ---------------- level scaling (Python: apply_level; the originals are this file's level-60 values) ----------------
 local function deep(t) if type(t) ~= "table" then return t end local o = {} for k, v in pairs(t) do o[k] = deep(v) end return o end
+-- BASE_MANA comes from apply_level's first paladin table (Python: _ORIG, taken on the first call)
 local O = { BASE = deep(T6.BASE), HOLY_STRIKE = deep(T6.HOLY_STRIKE), HOLY_SHIELD = deep(T6.HOLY_SHIELD), CONSEC = deep(T6.CONSEC),
-  SEALS = deep(T6.SEALS), BASE_HP = T6.BASE_HP, BASE_MANA = T6.BASE_MANA, DEVOTION = T6.DEVOTION, TARGETS = deep(T6.TARGETS),
+  SEALS = deep(T6.SEALS), BASE_HP = T6.BASE_HP, DEVOTION = T6.DEVOTION, TARGETS = deep(T6.TARGETS),
   JOTC = T6.JOTC, KINGS = T6.KINGS }
 local function update(t, src) for k, v in pairs(src) do t[k] = v end end
 
-function T6.apply_level(level, R, lin)
+-- pal: the Paladin's level-60 BASE_MANA, BASE_MELEE_CRIT, AGI_PER_CRIT, BASE_SPELL_CRIT and INT_PER_SCRIT (model tables)
+function T6.apply_level(level, R, lin, pal)
+  if O.BASE_MANA == nil then O.BASE_MANA = pal.BASE_MANA end
   T6.LEVEL = level
+  T6.BASE_MELEE_CRIT, T6.AGI_PER_CRIT = pal.BASE_MELEE_CRIT, pal.AGI_PER_CRIT
+  T6.BASE_SPELL_CRIT, T6.INT_PER_SCRIT = pal.BASE_SPELL_CRIT, pal.INT_PER_SCRIT
   for k_, t in pairs(T6.TARGETS) do
     for k in pairs(t) do t[k] = nil end
     update(t, O.TARGETS[k_])

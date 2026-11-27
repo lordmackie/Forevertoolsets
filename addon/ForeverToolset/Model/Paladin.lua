@@ -5,12 +5,18 @@ local M, Py = ns.Model, ns.Py
 local truthy, b2n, iff = Py.truthy, Py.b, Py.iff
 local R6, T6 = ns.Ret60, ns.Tank60
 
+-- The Paladin's level-60 base mana and crit constants from the model's tables, for Ret60/Tank60.apply_level
+function M.paladin_consts()
+  return { BASE_MANA = M.BASE_MANA.Paladin, BASE_MELEE_CRIT = M.MELEE_BASE_CRIT.Paladin, AGI_PER_CRIT = M.AGI_CRIT.Paladin,
+    BASE_SPELL_CRIT = M.SPELL_CRIT.Paladin[1], INT_PER_SCRIT = M.SPELL_CRIT.Paladin[2] }
+end
+
 local function prep_tank()
   T6.POOL_SCALE = M.pool_scale()
   T6.DOT_CRIT = true
   M.CLS[1] = "paladin"
   T6.MODE = M.MODE
-  T6.apply_level(M.LV, M.R, M.lin)
+  T6.apply_level(M.LV, M.R, M.lin, M.paladin_consts())
 end
 
 local function paladin(key, tname)
@@ -18,7 +24,8 @@ local function paladin(key, tname)
   R6.DOT_CRIT = true; T6.DOT_CRIT = true
   M.CLS[1] = "paladin"
   R6.MODE = M.MODE; T6.MODE = M.MODE
-  R6.apply_level(M.LV, M.R, M.lin); T6.apply_level(M.LV, M.R, M.lin)
+  local pal = M.paladin_consts()
+  R6.apply_level(M.LV, M.R, M.lin, pal); T6.apply_level(M.LV, M.R, M.lin, pal)
   local g = M.G[key]; local tal = M.B[key][2]
   local stats = Py.copy(g.stats)
   stats.weapon_dps = nil
