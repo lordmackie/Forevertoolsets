@@ -10,10 +10,9 @@ ns.Heal = H
 
 H.FIGHT = 120.0
 H.PARTY = 1
-local D = ns.ModelData     -- heal's tables (tables.json "heal"), kept apart from the model's
-H.BASE_MANA = D.heal.BASE_MANA
-H.REGEN = D.heal.REGEN
-H.SPELL_CRIT = D.heal.SPELL_CRIT
+H.BASE_MANA = M.BASE_MANA     -- the model's tables (tables.json "model")
+H.REGEN = M.REGEN
+H.SPELL_CRIT = M.SPELL_CRIT
 
 local function Ra(name, talent) return M.R(name, nil, nil, talent or false) end
 local function Rc(name)

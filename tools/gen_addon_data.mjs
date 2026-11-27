@@ -142,7 +142,7 @@ for (const [cls, specs] of Object.entries(byClass)) {
   for (const [name, f] of [['RANKS', 'ranks.json'], ['LEARN', 'learn.json'], ['RANKCAST', 'rankcast.json']]) {
     s += `ns.ModelData.${name} = ${lit(py(f))}\n`;
   }
-  // tables.json: the model's data tables by module (engine, model, heal); keys starting with _ (the notes) are skipped
+  // tables.json: the model's data tables by module (engine, model); keys starting with _ (the notes) are skipped
   for (const [group, tables] of Object.entries(py('tables.json'))) {
     if (!group.startsWith('_')) s += `ns.ModelData.${group} = ${lit(tables)}\n`;
   }

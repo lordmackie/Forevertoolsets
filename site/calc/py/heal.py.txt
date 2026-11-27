@@ -15,10 +15,9 @@ from lp import linprog
 
 FIGHT = 120.0
 PARTY = 1                     # best case: only the tank needs healing, so party-wide heals count once
-TABLES = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tables.json')))['heal']   # kept apart from model's
-BASE_MANA = TABLES['BASE_MANA']
-REGEN = TABLES['REGEN']               # spirit regen: (base + spirit/div) per 2 s
-SPELL_CRIT = TABLES['SPELL_CRIT']
+BASE_MANA = A.BASE_MANA              # the model's tables (tables.json "model")
+REGEN = A.REGEN                      # spirit regen: (base + spirit/div) per 2 s
+SPELL_CRIT = A.SPELL_CRIT
 
 
 def Ra(name, talent=False):

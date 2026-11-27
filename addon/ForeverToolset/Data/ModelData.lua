@@ -1502,10 +1502,12 @@ ns.ModelData.model = {
     Hunter = 53,
     Shaman = 20,
     Druid = 20,
+    Paladin = 20,
   },
   MELEE_BASE_CRIT = {
     Shaman = 1.7,
     Druid = 0.9,
+    Paladin = 0.65,
   },
   SPELL_CRIT = {
     Mage = {0.2, 59.5},
@@ -1513,6 +1515,7 @@ ns.ModelData.model = {
     Warlock = {1.7, 60.6},
     Druid = {1.8, 60},
     Shaman = {2.3, 59.2},
+    Paladin = {3.3, 54},
   },
   AMMO_DPS = 17.5,
   COST = {
@@ -1576,6 +1579,7 @@ ns.ModelData.model = {
     Druid = 1244,
     Shaman = 1240,
     Hunter = 1342,
+    Paladin = 1512,
   },
   REGEN = {
     Mage = {13, 4},
@@ -1584,25 +1588,6 @@ ns.ModelData.model = {
     Druid = {15, 5},
     Shaman = {15, 5},
     Hunter = {15, 5},
-  },
-}
-ns.ModelData.heal = {
-  BASE_MANA = {
-    Paladin = 1512,
-    Priest = 1436,
-    Shaman = 1240,
-    Druid = 1244,
-  },
-  REGEN = {
     Paladin = {15, 5},
-    Priest = {13, 4},
-    Shaman = {15, 5},
-    Druid = {15, 5},
-  },
-  SPELL_CRIT = {
-    Paladin = {3.3, 54},
-    Priest = {0.8, 59.2},
-    Shaman = {2.3, 59.2},
-    Druid = {1.8, 60},
   },
 }
