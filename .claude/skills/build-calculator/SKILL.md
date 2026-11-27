@@ -16,7 +16,7 @@ Formerly the "DPS Calculator"; renamed because it determines more than DPS. Foll
 
 ## Fight rules
 
-- Calculate against one (or several, for AoE) **elite of the build's own level**, not a higher-level boss. (The DPS Charts use a level-63 boss instead — that's `model.MODE = 'chart'`.)
+- Calculate against one (or several, for AoE) **elite of the build's own level**, not a higher-level boss. (The DPS Charts use a level-63 boss instead — that's `engine.evaluate(..., mode='chart')`.)
 - Only use spells, abilities and ranks the build has at its level; talent-taught abilities only if that talent is taken.
 - Builds play their role first, even when calculating DPS: tanks play for threat and survivability. Paladin tanks use Seal of Fury (its Judgement taunts).
 - Single target, burst AoE and sustained AoE each pick the class's best rotation on their own. Switching forms is fine (a Feral Cat may shift out to Hurricane a pack), but re-entering Cat Form costs mana and is charged once per pull. A Survival Hunter may go ranged for AoE, and in single target when ranged does more (owner's decision, Nov 23, 2026).

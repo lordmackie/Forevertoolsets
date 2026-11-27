@@ -2,9 +2,13 @@
 Gear Finder's stat-weight simulation (site/gear/stat_weights_sim.txt).
 
     import calc_model as CM
-    E, M, H = CM.load()                      # engine, model, heal (model.MODE 'elite', the calculator's fight)
-    CM.set_character(key, L, CM.truncate(cls, build, L - 9), prof)
-    dps = E.FN[cls](key, 'boss')[0]
+    E, M, H = CM.load()                      # engine, model, heal
+    tal = CM.truncate(cls, build, L - 9)     # the build at level L (level = 9 + talent points)
+    r = E.evaluate(cls.capitalize(), tal, E.gear_profile(items, L), spec=key, results=('st',))
+    dps = r['dps']['st']['value']
+
+The model is used only through engine.evaluate (see its docstring): it sets the model's level, talents, gear and fight
+mode for every call, so nothing here touches model globals.
 
 The model is served as *.py.txt; load() copies it to a temp folder as .py files and imports it (removed at exit).
 """
@@ -15,8 +19,8 @@ ROOT = os.path.dirname(HERE)
 _TAL = None
 
 
-def load(model_dir=None, chart=False):
-    """Import the model from model_dir (default site/calc/py). chart=True: the DPS Charts' fight (MODE 'chart')."""
+def load(model_dir=None):
+    """Import the model from model_dir (default site/calc/py): returns (engine, model, heal)."""
     model_dir = os.path.abspath(model_dir or os.path.join(ROOT, 'site/calc/py'))
     work = tempfile.mkdtemp(prefix='fts-model-')
     atexit.register(shutil.rmtree, work, True)
@@ -24,7 +28,6 @@ def load(model_dir=None, chart=False):
         shutil.copy(os.path.join(model_dir, f), os.path.join(work, f[:-4] if f.endswith('.py.txt') else f))
     sys.path.insert(0, work)
     import engine, model, heal
-    if chart: model.MODE = 'chart'
     return engine, model, heal
 
 
@@ -38,14 +41,6 @@ def truncate(cls, tal, n):
         if left <= 0: break
         take = min(v, left); out[k] = take; left -= take
     return out
-
-
-def set_character(key, L, tal, prof):
-    """Make the model's spec `key` a level-L character with these talents and this gear profile (engine.gear_profile)."""
-    import model as M
-    from chart_builds import B
-    M.set_level(L); M.CUR_TAL[0] = tal
-    M.B[key] = (B[key][0], tal); M.G[key] = prof
 
 
 def items_from(g):

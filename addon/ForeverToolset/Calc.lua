@@ -33,7 +33,6 @@ function Calc.Run(st)
   if not ns.Engine then return nil, "the calculator model is not loaded" end
   local key = ns.Export.JSON(Calc.Payload(st))
   if cache.key == key then return cache.res end
-  ns.Model.MODE = "elite"
   local ok, res = pcall(ns.Engine.calculate, Calc.Payload(st))
   if not ok then return nil, tostring(res) end
   cache.key, cache.res = key, res

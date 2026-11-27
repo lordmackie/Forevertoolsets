@@ -84,11 +84,9 @@ local function paladin_tps(_, tname)
   local best = nil
   local seals = {}
   for _, x in ipairs(T6.SEAL_ORDER) do if M.K("Seal of " .. Py.capitalize(x), "paladin") then seals[#seals + 1] = x end end
-  if M.MODE ~= "chart" then
-    local has_fury = false
-    for _, x in ipairs(seals) do if x == "fury" then has_fury = true end end
-    if has_fury then seals = { "fury" } end
-  end
+  local has_fury = false             -- tanks use Seal of Fury once learned (its Judgement taunts)
+  for _, x in ipairs(seals) do if x == "fury" then has_fury = true end end
+  if has_fury then seals = { "fury" } end
   for _, seal in ipairs(seals) do
     for _, jotc in ipairs(iff(M.K("Seal of the Crusader", "paladin"), { false, true }, { false })) do
       local a

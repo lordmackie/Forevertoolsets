@@ -8,7 +8,7 @@ signature, so Alliance/Horde twins and filters still work).
 
 usage: python tools/gear_weapons.py <out.json> [--data site/gear/data.json] [--model site/calc/py] [--chart]
   --chart  the DPS Charts' search instead: level 60 only, against the charts' level-63 boss (model MODE 'chart'),
-           with the charts' rules (Paladin tanks use Seal of Fury).
+           (Paladin tanks use Seal of Fury, as everywhere).
 Talents: each spec's 51-point chart build (tools/chart_builds.py), cut to the level's points in tree order.
 The model is loaded through tools/calc_model.py (shared with the stat-weight simulation).
 Ported on Nov 25, 2026 from the original gf_weapons.py; the search itself is unchanged.
@@ -29,30 +29,20 @@ MODEL = os.path.abspath(opt('--model', os.path.join(ROOT, 'site/calc/py')))
 CHART = '--chart' in args
 
 import calc_model as CM
-E, M, _ = CM.load(MODEL, chart=CHART)
+E, M, _ = CM.load(MODEL)
 D = GR.load(DATA)
 truncate, items_from = CM.truncate, CM.items_from
-
-
-def paladin_tank_threat():
-    if not CHART: return M.paladin_tps('boss')[0]
-    _K = M.K                                     # the charts' Paladin tanks use Seal of Fury (as tools/run_charts.py)
-    M.K = lambda spell, cls=None: False if spell == 'Seal of Righteousness' else _K(spell, cls)
-    try: return M.paladin_tps('boss')[0]
-    finally: M.K = _K
-
-
-TANK = {'protection-warrior': lambda: M.warrior('protection-warrior', 'boss', tps=True)[0],
-        'protection-paladin': paladin_tank_threat,
-        'feral-tank-druid': lambda: M.druid('feral-tank-druid', 'boss', tps=True)[0]}
+MODE = 'chart' if CHART else 'elite'
+TANK = {'protection-warrior', 'protection-paladin', 'feral-tank-druid'}
 DUAL, TWO = GR.DUAL_SPECS, GR.TWOHAND_SPECS
-SPECS = sorted(DUAL | TWO | set(TANK) | {'survival-hunter'})
+SPECS = sorted(DUAL | TWO | TANK | {'survival-hunter'})
 
 
 def score(key, L, g, tal):
-    cls = BB[key][0].capitalize()
-    CM.set_character(key, L, tal, E.gear_profile(items_from(g), L))
-    return TANK[key]() if key in TANK else E.FN[cls](key, 'boss')[0]
+    """Single-target damage of the spec's own rotation (tanks: threat) with this gear, at level L (= 9 + talent points)."""
+    r = E.evaluate(BB[key][0].capitalize(), tal, E.gear_profile(items_from(g), L), spec=key, mode=MODE,
+                   results=('tps',) if key in TANK else ('st',))
+    return r['tps']['st']['value'] if key in TANK else r['dps']['st']['value']
 
 
 sig = lambda it: None if it is None else [it[1], it[2], GR.speed_of(it), sorted(it[11].items())]

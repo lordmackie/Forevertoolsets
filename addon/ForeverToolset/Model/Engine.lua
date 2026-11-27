@@ -1,4 +1,5 @@
 -- Forever Toolset model: Lua port of site/calc/py/engine.py (the Build Calculator's entry point).
+-- evaluate(cls, talents, gear_profile, opts) is the model's one entry point (it alone sets the model's state);
 -- calculate(payload) takes the same payload as the site ({cls, role, talents, gear}) and returns the same result table.
 -- Every class, tank and healer is ported; res.unported is kept only as a guard for a class or role without a model.
 local _, ns = ...
@@ -71,7 +72,8 @@ function E.gear_profile(items, level)
   return { stats = st, mh = g.mh, oh = g.oh, ranged = g.ranged, wand = g.wand, shield = g.shield }
 end
 
-function E.sheet(cls, talents, prof, level)
+function E.sheet(cls, talents, prof, level, mode)
+  E.reset(mode or "elite", level, talents)
   local key = E.SPECS[cls][1][1]
   M.B[key] = { cls:lower(), talents }; M.G[key] = prof
   local s = M.char(key)
@@ -177,26 +179,59 @@ local function raw(br)
   return out
 end
 
--- payload: {cls = "Mage", role = "dps", talents = {name = rank}, gear = {{slot, equip, type, stats, speed}, ...}}
-function E.calculate(p)
-  local cls = p.cls
-  local talents, points = {}, 0
-  for k, v in pairs(p.talents or {}) do
-    local r = math.floor(tonumber(v) or 0)
-    if r > 0 then talents[k] = r; points = points + r end
-  end
-  local role = p.role or "dps"
-  local level = E.level_for(points)
+-- =====================================================================================================================
+-- The model's one entry point (Python: engine.evaluate). Callers name a class (or a spec), talents and a gear profile;
+-- the model's state (level, talents, builds, gear, fight mode, tank damage, Cat Form reshift) is set here and nowhere else.
+-- =====================================================================================================================
+E.RESULTS = { "st", "aoe", "aoe_sus", "tps", "hps" }     -- single target, burst AoE, sustained AoE, threat, healing
+local FIGHTS = { st = { "boss" }, aoe = { "aoe", "elite1" }, aoe_sus = { "aoe_sus", "elite1_sus" } }
+
+local function clear(t) for k in pairs(t) do t[k] = nil end end
+
+-- the model's state for one evaluation (also used by E.sheet)
+function E.reset(mode, level, talents)
+  M.MODE = mode
+  clear(M.B); clear(M.G); clear(M.TANK_DMG)
+  M.RESHIFT[1] = false
   M.set_level(level)
   M.CUR_TAL[1] = talents
-  local prof = E.gear_profile(p.gear or {}, level)
-  local res = { cls = cls, level = level, role = role, points = points }
+end
+
+local function pick(value, breakdown, key, note) return { value = value, breakdown = breakdown, rotation = key, note = note } end
+
+-- own rotation: the spec plays its own rotation; survival_ranged: a Survival Hunter may switch to its ranged one
+local function own_dps(cls, spec, talents, prof, want, survival_ranged)
   local fn = M.FN[cls]
-  if not fn then res.unported = "class" return res end
-  res.sheet = E.sheet(cls, talents, prof, level)
-  local tank = role == "tank" and E.TANK[cls] ~= nil
-  if tank and not E.TANK_FN[cls] then res.unported = "tank" return res end
-  local best = nil
+  M.B[spec] = { cls:lower(), talents }; M.G[spec] = prof
+  local function best_of(key, names)
+    local out
+    for _, n in ipairs(names) do
+      local v, br = fn(key, n)
+      if out == nil or v > out[1] then out = { v, br, key } end
+    end
+    return out
+  end
+  local function names(r) if cls == "Paladin" then return { FIGHTS[r][1] } end return FIGHTS[r] end
+  local picks = {}
+  for _, r in ipairs({ "st", "aoe", "aoe_sus" }) do if want[r] then picks[r] = best_of(spec, names(r)) end end
+  if spec == "survival-hunter" and survival_ranged then
+    local rk = "beast-mastery-hunter"                 -- the ranged rotation, played with the Survival build
+    M.B[rk] = M.B[spec]; M.G[rk] = prof
+    for _, r in ipairs({ "aoe", "aoe_sus", "st" }) do
+      if picks[r] then
+        local alt = best_of(rk, names(r))
+        if alt[1] > picks[r][1] then picks[r] = alt end
+      end
+    end
+  end
+  local out = {}
+  for r, v in pairs(picks) do out[r] = pick(v[1], v[2], v[3]) end
+  return out
+end
+
+-- best rotation: every damage rotation the class has, the best per result; fills runs (every candidate) and errors
+local function best_dps(cls, talents, prof, tank, runs, errors)
+  local fn = M.FN[cls]
   local chart = M.MODE == "chart"
   local cands = {}
   if tank then
@@ -217,7 +252,6 @@ function E.calculate(p)
     end
     return ae, b2, aes, b4
   end
-  local runs = {}
   for _, c in ipairs(cands) do
     local key = c[1]
     M.B[key] = { cls:lower(), talents }; M.G[key] = prof
@@ -232,107 +266,183 @@ function E.calculate(p)
     if ok then
       runs[#runs + 1] = { key = key, st = st, b1 = b1, ae = ae, b2 = b2, aes = aes, b4 = b4 }
     else
-      res.errors = res.errors or {}
-      res.errors[#res.errors + 1] = key .. ": " .. tostring(st)
+      errors[#errors + 1] = key .. ": " .. tostring(st)
     end
   end
-  if #runs > 0 then
-    local top = Py.maxby(runs, function(r) return r.st end)
-    local pool
-    if chart then
-      pool = iff(cls == "Hunter" and top.key == "survival-hunter", runs, { top })
-    else
-      pool = runs
-    end
-    if cls == "Druid" and top.key == "feral-dps-druid" and truthy(M.R("Cat Form", "avail", "druid")) then
-      for _, r in ipairs(pool) do
-        if r.key == "balance-druid" then
-          M.RESHIFT[1] = true
-          local ok, a, b, c, d = pcall(aoe_runs, r.key)
-          M.RESHIFT[1] = false
-          if not ok then error(a, 0) end
-          r.ae, r.b2, r.aes, r.b4 = a, b, c, d
-          r.note = "Shifts out of Cat Form to cast, then back: one Cat Form shift per pull is charged."
-        end
+  if #runs == 0 then return nil end
+  local top = Py.maxby(runs, function(r) return r.st end)
+  local pool
+  if chart then
+    pool = iff(cls == "Hunter" and top.key == "survival-hunter", runs, { top })
+  else
+    pool = runs
+  end
+  if cls == "Druid" and top.key == "feral-dps-druid" and truthy(M.R("Cat Form", "avail", "druid")) then
+    for _, r in ipairs(pool) do
+      if r.key == "balance-druid" then
+        M.RESHIFT[1] = true
+        local ok, a, b, c, d = pcall(aoe_runs, r.key)
+        M.RESHIFT[1] = false
+        if not ok then error(a, 0) end
+        r.ae, r.b2, r.aes, r.b4 = a, b, c, d
+        r.note = "Shifts out of Cat Form to cast, then back: one Cat Form shift per pull is charged."
       end
     end
-    local ba = Py.maxby(pool, function(r) return r.ae end)
-    local bs = Py.maxby(pool, function(r) return r.aes end)
-    best = { st = top.st, rotation = E.rotation_name(cls, top.key, level, top.b1), st_detail = E.clean(top.b1),
-      aoe = ba.ae, rotation_aoe = E.rotation_name(cls, ba.key, level, ba.b2), aoe_detail = E.clean(ba.b2),
-      aoe_sus = bs.aes, rotation_aoe_sus = E.rotation_name(cls, bs.key, level, bs.b4), aoe_sus_detail = E.clean(bs.b4) }
-    if ba.note then best.note_aoe = ba.note end
-    if bs.note then best.note_aoe_sus = bs.note end
   end
-  -- ---- Tanks: the rotation is played for threat; its damage is the tank's DPS ----
-  local trun
-  if tank then
-    local key = E.TANK[cls]
+  local ba = Py.maxby(pool, function(r) return r.ae end)
+  local bs = Py.maxby(pool, function(r) return r.aes end)
+  return { st = pick(top.st, top.b1, top.key), aoe = pick(ba.ae, ba.b2, ba.key, ba.note), aoe_sus = pick(bs.aes, bs.b4, bs.key, bs.note) }
+end
+
+-- threat of a tank spec; with runs (the calculator's tank) every scenario is played and its damage kept too:
+-- returns tps, dps (the damage of the threat rotation)
+local function threat(cls, key, talents, prof, runs)
+  local fn, f = M.FN[cls], E.TANK_FN[cls]
+  M.B[key] = { cls:lower(), talents }; M.G[key] = prof
+  if not runs then
+    local st, sb = f(key, "boss")
+    local ae, ab = f(key, "aoe")
+    local e1, eb = f(key, "elite1")
+    if e1 > ae then ae, ab = e1, eb end
+    return { st = pick(st, sb, key), aoe = pick(ae, ab, key) }
+  end
+  for _, tn in ipairs({ "boss", "aoe", "elite1", "aoe_sus", "elite1_sus" }) do
+    local base_ = Py.replace(tn, "_sus", "")          -- the model files the tank's damage under the base scenario
+    M.TANK_DMG[base_] = nil
+    local tps_, tbr_ = f(key, tn)
+    local dm_ = M.TANK_DMG[base_]
+    if not dm_ then local a, b = fn(key, tn) dm_ = { a, b } end   -- no tank rotation yet: its damage is its threat
+    runs[tn] = { { tps_, tbr_ }, dm_ }
+  end
+  local aoe_t = iff(runs.elite1[1][1] > runs.aoe[1][1], "elite1", "aoe")
+  local tps = { st = pick(runs.boss[1][1], runs.boss[1][2], key), aoe = pick(runs[aoe_t][1][1], runs[aoe_t][1][2], key) }
+  local dps = { st = pick(runs.boss[2][1], runs.boss[2][2], key), aoe = pick(runs[aoe_t][2][1], runs[aoe_t][2][2], key),
+    aoe_sus = pick(runs[aoe_t .. "_sus"][2][1], runs[aoe_t .. "_sus"][2][2], key) }
+  return tps, dps
+end
+
+-- the best healing rotation among these healer specs: HPS, mana, and the time until out of mana
+local function healing(cls, keys, talents, prof)
+  local H = ns.Heal
+  local hbest
+  for _, key in ipairs(keys) do
     M.B[key] = { cls:lower(), talents }; M.G[key] = prof
-    local f = E.TANK_FN[cls]
-    trun = {}
-    for _, tn in ipairs({ "boss", "aoe", "elite1", "aoe_sus", "elite1_sus" }) do
-      local base_ = Py.replace(tn, "_sus", "")          -- the model files the tank's damage under the base scenario
-      M.TANK_DMG[base_] = nil
-      local tps_, tbr_ = f(key, tn)
-      local dm_ = M.TANK_DMG[base_]
-      if not dm_ then local a, b = fn(key, tn) dm_ = { a, b } end   -- no tank rotation yet: its damage is its threat
-      trun[tn] = { { tps_, tbr_ }, dm_ }
+    local s = H.stats(key)
+    for _, g_ in ipairs(H.SPECS[key]) do
+      local sp_, info_ = g_(s)
+      local hps_, br_, mps_, r_ = H.best_rotation(s, sp_, info_)
+      if hbest == nil or hps_ > hbest.hps then hbest = { hps = hps_, br = br_, mps = mps_, r = r_, sp = sp_, s = s, key = key } end
     end
-    local st, b1 = trun.boss[1][1], trun.boss[1][2]
-    local dst, d1 = trun.boss[2][1], trun.boss[2][2]
-    local aoe_t = iff(trun.elite1[1][1] > trun.aoe[1][1], "elite1", "aoe")
-    local ae, b2 = trun[aoe_t][1][1], trun[aoe_t][1][2]
-    local dae, d2 = trun[aoe_t][2][1], trun[aoe_t][2][2]
-    local daes, d4 = trun[aoe_t .. "_sus"][2][1], trun[aoe_t .. "_sus"][2][2]
-    res.tps = { st = st, aoe = ae, st_detail = E.clean(b1), aoe_detail = E.clean(b2),
-      rotation = E.rotation_name(cls, key, level, b1), rotation_aoe = E.rotation_name(cls, key, level, b2) }
+  end
+  local s = hbest.s
+  local t = H.oom(s, hbest.key, hbest.mps, hbest.r, hbest.sp)
+  return { rotation = hbest.key, value = hbest.hps, breakdown = hbest.br, mps = hbest.mps, casts = hbest.r, oom_s = t, mana = s.mana,
+    regen = s.mp5 / 5 + s.cast_regen * s.spirit_regen }
+end
+
+-- evaluate(cls, talents, gear_profile, opts): opts = {spec, role, mode, results, survival_ranged, char}; see engine.evaluate.
+-- spec: own rotation (a rotation it can't play raises); no spec: best rotation (rotations it can't play go to .errors).
+function E.evaluate(cls, talents, prof, opts)
+  opts = opts or {}
+  local points = 0
+  for _, v in pairs(talents) do points = points + v end
+  local level = E.level_for(points)
+  local mode = opts.mode or "elite"
+  E.reset(mode, level, talents)
+  local want = {}
+  for _, r in ipairs(opts.results or E.RESULTS) do want[r] = true end
+  local out = { level = level }
+  local spec = opts.spec
+  if spec then
+    if want.st or want.aoe or want.aoe_sus then out.dps = own_dps(cls, spec, talents, prof, want, opts.survival_ranged) end
+    if want.tps and E.TANK[cls] == spec then out.tps = threat(cls, spec, talents, prof) end
+    if want.hps and ns.Heal.SPECS[spec] then out.hps = healing(cls, { spec }, talents, prof) end
+    if opts.char then out.char = M.char(spec) end
+    return out
+  end
+  local role = opts.role or "dps"
+  local tank = role == "tank" and E.TANK[cls] ~= nil
+  out.runs, out.errors = {}, {}
+  out.dps = best_dps(cls, talents, prof, tank, out.runs, out.errors)
+  if tank then
+    out.tank_runs = {}
+    local dps
+    out.tps, dps = threat(cls, E.TANK[cls], talents, prof, out.tank_runs)
+    if mode ~= "chart" then
+      for _, r in pairs(dps) do r.note = "Tank rotation: abilities chosen for threat, not damage." end
+      out.dps = dps
+    end
+  end
+  if role == "heal" and E.HEALER[cls] then out.hps = healing(cls, E.HEALER[cls], talents, prof) end
+  return out
+end
+
+-- The Build Calculator: payload {cls = "Mage", role = "dps", talents = {name = rank}, gear = {{slot, equip, type, stats, speed}, ...}}
+-- -> the site's result table. mode "chart" is for the golden tests.
+function E.calculate(p, mode)
+  mode = mode or "elite"
+  local cls = p.cls
+  local talents, points = {}, 0
+  for k, v in pairs(p.talents or {}) do
+    local r = math.floor(tonumber(v) or 0)
+    if r > 0 then talents[k] = r; points = points + r end
+  end
+  local role = p.role or "dps"
+  local level = E.level_for(points)
+  local prof = E.gear_profile(p.gear or {}, level)
+  local res = { cls = cls, level = level, role = role, points = points }
+  if not M.FN[cls] then res.unported = "class" return res end
+  res.sheet = E.sheet(cls, talents, prof, level, mode)
+  if role == "tank" and E.TANK[cls] ~= nil and not E.TANK_FN[cls] then res.unported = "tank" return res end
+  local ev_role = role
+  if role == "heal" and E.HEALER[cls] then
+    for _, key in ipairs(E.HEALER[cls]) do if not ns.Heal.SPECS[key] then res.unported = "heal"; ev_role = "dps" end end
+  end
+  local ev = E.evaluate(cls, talents, prof, { role = ev_role, mode = mode })
+  if #ev.errors > 0 then res.errors = ev.errors end
+  local function name(r) return E.rotation_name(cls, r.rotation, level, r.breakdown) end
+  local d, best = ev.dps, nil
+  if d then
+    best = { st = d.st.value, rotation = name(d.st), st_detail = E.clean(d.st.breakdown),
+      aoe = d.aoe.value, rotation_aoe = name(d.aoe), aoe_detail = E.clean(d.aoe.breakdown),
+      aoe_sus = d.aoe_sus.value, rotation_aoe_sus = name(d.aoe_sus), aoe_sus_detail = E.clean(d.aoe_sus.breakdown) }
+    if d.st.note then                    -- a tank: the threat rotation's damage, named after its threat
+      best.note = d.st.note
+      best.rotation, best.rotation_aoe = name(ev.tps.st), name(ev.tps.aoe)
+    else
+      if d.aoe.note then best.note_aoe = d.aoe.note end
+      if d.aoe_sus.note then best.note_aoe_sus = d.aoe_sus.note end
+    end
+  end
+  if ev.tps then
+    local t = ev.tps
+    res.tps = { st = t.st.value, aoe = t.aoe.value, st_detail = E.clean(t.st.breakdown), aoe_detail = E.clean(t.aoe.breakdown),
+      rotation = name(t.st), rotation_aoe = name(t.aoe) }
     if cls == "Druid" and level < 10 then
       res.tps.note = "No Bear Form until level 10, so this is the threat from casting."
     end
-    if not chart then
-      best = { st = dst, aoe = dae, aoe_sus = daes, rotation = E.rotation_name(cls, key, level, b1),
-        rotation_aoe = E.rotation_name(cls, key, level, b2), rotation_aoe_sus = E.rotation_name(cls, key, level, d4),
-        st_detail = E.clean(d1), aoe_detail = E.clean(d2), aoe_sus_detail = E.clean(d4),
-        note = "Tank rotation: abilities chosen for threat, not damage." }
-    end
   end
   res.dps = best
-  -- ---- HPS ----
-  local hbest
-  if role == "heal" and E.HEALER[cls] then
-    local H = ns.Heal
-    for _, key in ipairs(E.HEALER[cls]) do if not H.SPECS[key] then res.unported = "heal" end end
-    if not res.unported then
-      for _, key in ipairs(E.HEALER[cls]) do
-        M.B[key] = { cls:lower(), talents }; M.G[key] = prof
-        local s = H.stats(key)
-        for _, g_ in ipairs(H.SPECS[key]) do
-          local sp_, info_ = g_(s)
-          local hps_, br_, mps_, r_ = H.best_rotation(s, sp_, info_)
-          if hbest == nil or hps_ > hbest.hps then hbest = { hps = hps_, br = br_, mps = mps_, r = r_, sp = sp_, s = s, key = key } end
-        end
-      end
-      local t = H.oom(hbest.s, hbest.key, hbest.mps, hbest.r, hbest.sp)
-      local casts = {}
-      for k, v in Py.items(hbest.r) do if v > 1e-9 then casts[k] = Py.round1(v * 60) end end
-      res.hps = { hps = hbest.hps, oom_s = t, mana = hbest.s.mana, spend = hbest.mps, detail = E.clean(hbest.br), casts = casts }
-    end
+  if ev.hps then
+    local h = ev.hps
+    local casts = {}
+    for k, v in Py.items(h.casts) do if v > 1e-9 then casts[k] = Py.round1(v * 60) end end
+    res.hps = { hps = h.value, oom_s = h.oom_s, mana = h.mana, spend = h.mps, detail = E.clean(h.breakdown), casts = casts }
   end
   local dbg = { runs = {} }
-  for i, r in ipairs(runs) do
+  for i, r in ipairs(ev.runs) do
     dbg.runs[i] = { key = r.key, st = r.st, ae = r.ae, aes = r.aes, b1 = raw(r.b1), b2 = raw(r.b2), b4 = raw(r.b4) }
   end
-  if trun then
+  if ev.tank_runs then
     dbg.tank = {}
-    for tn, v in pairs(trun) do
+    for tn, v in pairs(ev.tank_runs) do
       dbg.tank[tn] = { tps = v[1][1], tps_br = raw(v[1][2]), dps = v[2][1], dps_br = raw(v[2][2]) }
     end
   end
-  if hbest then
+  if ev.hps then
     local casts = {}
-    for k, v in Py.items(hbest.r) do casts[k] = v end
-    dbg.heal = { key = hbest.key, hps = hbest.hps, br = raw(hbest.br), mps = hbest.mps, casts = casts }
+    for k, v in Py.items(ev.hps.casts) do casts[k] = v end
+    dbg.heal = { key = ev.hps.rotation, hps = ev.hps.value, br = raw(ev.hps.breakdown), mps = ev.hps.mps, casts = casts }
   end
   res.debug = dbg
   return res

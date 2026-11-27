@@ -44,9 +44,9 @@ Also: Python evaluates dict-literal dispatch (`{...}[mode]()` / `.get(cls)`) —
 
 ## Golden harness details
 - `tools/golden/payloads.py`: 27 class/role cases × 15 levels (9–60) × talent presets (fill, second tree first, 2 seeded random legal, illegal spreads at 20/40/60) × gear presets (archetype best, none, random subset, 2H/1H flip). Deterministic.
-- `golden.py write|check [--src DIR]`: copies `*.py.txt` to a temp dir, runs `engine.calculate(json, debug=True)` in `elite` mode for all payloads and `chart` mode for the level-60 `fill/best` ones; compares exact JSON strings (bit-identical).
-- `run_golden.lua [Class ...]`: same payloads through the Lua engine (`M.MODE` set per run). JSON is read with `tools/golden/json.lua` (test-only).
-- Timing: Python ~12 s for all 5,373 on Windows; Lua 5.1 ~20 s for all 5,373 (about 4 ms a calculation).
+- `golden.py write|check [--src DIR]`: copies `*.py.txt` to a temp dir, runs `engine.calculate(json, debug=True)` in `elite` mode for all payloads and `chart` mode for the level-60 `fill/best` ones, plus one `chart-row` case per DPS Charts spec through `engine.evaluate`; compares exact JSON strings (bit-identical).
+- `run_golden.lua [Class ...]`: same payloads through the Lua engine (`E.calculate(payload, mode)`; `chart-row` cases through `E.evaluate`). JSON is read with `tools/golden/json.lua` (test-only).
+- Timing: Python ~13 s for all 5,401 on Windows; Lua 5.1 ~21 s for all 5,401 (about 4 ms a calculation).
 - Expected non-zero results (all classes ported, 2026-11-24): worst relative difference ~2e-16 where the model calls `math.exp`
   (Hunter Deadly Aspects, Warrior Deep Wounds): Lua's and Python's C math libraries can differ in the last bit when they are
   different builds (Windows); on the Mac both use the system libm and it was 0. Far inside the 1e-9 tolerance.

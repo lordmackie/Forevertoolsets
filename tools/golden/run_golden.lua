@@ -2,7 +2,8 @@
 --   luajit tools/golden/run_golden.lua [class ...]        (run from the repo root; LuaJIT = Lua 5.1, like WoW)
 -- Reads tools/golden/ref/{payloads,outputs}.jsonl (written by golden.py), runs addon/ForeverToolset/Model/*.lua on every
 -- payload of a ported class, and compares: headline DPS and every candidate rotation's raw totals and breakdowns
--- (relative 1e-9), rotation names and sheet (exact), rounded details (within 0.1).
+-- (relative 1e-9), rotation names and sheet (exact), rounded details (within 0.1). The 'chart-row' cases (the published
+-- DPS Charts) run E.evaluate with the same arguments and compare every result, breakdown and rotation raw.
 local ROOT = arg[0]:match("^(.*)/tools/golden/") or "."
 package.path = ROOT .. "/tools/golden/?.lua;" .. package.path
 local J = require("json")
@@ -14,7 +15,7 @@ for _, f in ipairs({ "Data/ModelData.lua", "Model/Py.lua", "Model/Lp.lua", "Mode
   "Model/Engine.lua" }) do
   assert(loadfile(ADDON .. f))("ForeverToolset", ns)
 end
-local M, E = ns.Model, ns.Engine
+local M, E, Py = ns.Model, ns.Engine, ns.Py
 
 local only = {}
 for i = 1, #arg do only[arg[i]] = true end
@@ -45,15 +46,69 @@ local function cmp_br(id, where, got, want)
   for k in pairs(got) do if want[k] == nil then fail(id, where .. " extra key " .. k) return end end
 end
 
+local function denull(t)            -- JSON null -> nil (a gear profile's empty off hand, ranged, wand)
+  if type(t) ~= "table" then return t end
+  for k, v in pairs(t) do if v == J.null then t[k] = nil else denull(v) end end
+  return t
+end
+local function lua_profile(g)       -- a chart gear profile as Lua sees it: null, and an empty {} (falsy in Python), are nil
+  denull(g)
+  for _, k in ipairs({ "mh", "oh", "ranged", "wand" }) do if type(g[k]) == "table" and next(g[k]) == nil then g[k] = nil end end
+  return g
+end
+local function nums(t)              -- the numbers of a breakdown (an insertion-ordered Py.od or a plain table)
+  local out = {}
+  if t == nil or t == J.null then return out end
+  if t.__k then for k, v in Py.items(t) do if type(v) == "number" then out[k] = v end end
+  else for k, v in pairs(t) do if type(v) == "number" then out[k] = v end end end
+  return out
+end
+
+-- the DPS Charts: one chart spec through E.evaluate, every result raw
+local function chart_row(id, a, want)
+  local ok, got = pcall(E.evaluate, a.cls, a.talents, lua_profile(a.gear_profile),
+    { spec = a.spec, mode = a.mode, survival_ranged = a.survival_ranged })
+  if not ok then fail(id, "error " .. tostring(got)) return end
+  if got.level ~= want.level then fail(id, "level " .. tostring(got.level)) end
+  for _, kind in ipairs({ "dps", "tps" }) do
+    local w, g = want[kind], got[kind]
+    if (w == nil) ~= (g == nil) then fail(id, kind .. " presence") elseif w then
+      for r, wr in pairs(w) do
+        local gr = g[r]
+        if not gr then fail(id, kind .. "." .. r .. " missing") else
+          if not close(gr.value, wr.value) then fail(id, kind .. "." .. r .. " " .. tostring(gr.value) .. " vs " .. tostring(wr.value)) end
+          local d = math.abs(gr.value - wr.value) / math.max(1, math.abs(wr.value))
+          if d > worst then worst = d end
+          if gr.rotation ~= wr.rotation then fail(id, kind .. "." .. r .. " rotation " .. tostring(gr.rotation)) end
+          cmp_br(id, kind .. "." .. r, nums(gr.breakdown), nums(wr.breakdown))
+        end
+      end
+    end
+  end
+  local wh, gh = want.hps, got.hps
+  if (wh == nil) ~= (gh == nil) then fail(id, "hps presence") elseif wh then
+    if gh.rotation ~= wh.rotation then fail(id, "hps rotation") end
+    for _, f in ipairs({ "value", "mps", "mana", "regen" }) do
+      if not close(gh[f], wh[f]) then fail(id, "hps." .. f .. " " .. tostring(gh[f]) .. " vs " .. tostring(wh[f])) end
+    end
+    if (wh.oom_s == J.null) ~= (gh.oom_s == nil) or (gh.oom_s ~= nil and not close(gh.oom_s, wh.oom_s)) then fail(id, "hps.oom_s") end
+    cmp_br(id, "hps.breakdown", nums(gh.breakdown), nums(wh.breakdown))
+    cmp_br(id, "hps.casts", nums(gh.casts), nums(wh.casts))
+  end
+end
+
 local t0 = os.clock()
 for i = 1, #P do
   local p, o = J.decode(P[i]), J.decode(O[i])
   local cls = p.payload.cls
-  if M.FN[cls] and (next(only) == nil or only[cls]) and (p.payload.role ~= "tank" or E.TANK_FN[cls]) then
+  if p.mode == "chart-row" then
+    if next(only) == nil or only[cls] then
+      checked = checked + 1
+      chart_row(p.mode .. " " .. p.id, p.payload, J.decode(o.out))
+    else skipped = skipped + 1 end
+  elseif M.FN[cls] and (next(only) == nil or only[cls]) and (p.payload.role ~= "tank" or E.TANK_FN[cls]) then
     local id = p.mode .. " " .. p.id
-    M.MODE = p.mode
-    local ok, res = pcall(E.calculate, p.payload)
-    M.MODE = "elite"
+    local ok, res = pcall(E.calculate, p.payload, p.mode)
     local want = J.decode(o.out)
     if not ok then fail(id, "error " .. tostring(res))
     else
