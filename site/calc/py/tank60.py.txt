@@ -13,7 +13,12 @@ DOT_CRIT = False      # Forever: periodic damage can crit; off by default so the
 import json, math, re, copy
 
 BASE = dict(strength=105, agility=65, stamina=100, intellect=70, spirit=82)   # Human paladin, level 60
-BASE_HP, BASE_MANA = 1381, 1512
+BASE_HP = 1381
+# set by apply_level from the paladin table model.py passes (model's BASE_MANA, MELEE_BASE_CRIT, AGI_CRIT, SPELL_CRIT);
+# the crit values stay at level 60 (char_stats scales agility and intellect per 1% crit with the level)
+BASE_MANA = None
+BASE_MELEE_CRIT = AGI_PER_CRIT = None
+BASE_SPELL_CRIT = INT_PER_SCRIT = None
 KINGS = 1.10
 DEVOTION = 735                     # Devotion Aura rank 7
 
@@ -26,8 +31,8 @@ SEALS = {   # per-swing proc, judgement, mana
                           judge=195, judge_coef=0.5, mana=200),
     'fury': dict(swing=35, swing_coef=0.05, speed_scaled=False, judge=175, judge_coef=0.429, mana=200, absorb=0.5),
 }
-JUDGE_MANA = 0.06 * BASE_MANA
-JOTC_MANA = 160                                                             # Seal of the Crusader before Judgement of the Crusader (rank at 52)
+JUDGE_MANA = None                                                           # 0.06 * BASE_MANA, set by apply_level
+JOTC_MANA = 160                                                            # Seal of the Crusader before Judgement of the Crusader (rank at 52)
 
 TARGETS = {
     'boss': dict(level=63, armor=3731, swing=5000, speed=2.0, miss=9, dodge=6.5, parry=14, glance=0.40,
@@ -72,8 +77,8 @@ def char_stats(gear, tal):
     s['ap'] = 3 * LEVEL - 20 + 2 * s['strength'] + s['attack_power']
     s['sp'] = s['spell_power'] + s['spell_damage'] + s['holy_damage'] + s['spell_healing'] / 3
     lv = max(0.2, LEVEL / 60)                    # Agility / Intellect per 1% crit scale with level
-    s['mcrit'] = (0.65 + s['agility'] / (20 * lv) + s['crit'] + tal['crit']) / 100
-    s['scrit'] = (3.3 + s['intellect'] / (54 * lv) + s['crit'] + tal['crit']) / 100
+    s['mcrit'] = (BASE_MELEE_CRIT + s['agility'] / (AGI_PER_CRIT * lv) + s['crit'] + tal['crit']) / 100
+    s['scrit'] = (BASE_SPELL_CRIT + s['intellect'] / (INT_PER_SCRIT * lv) + s['crit'] + tal['crit']) / 100
     s['block_value'] = (s['block'] + s['strength'] / 20) * (1 + tal['shield_spec_bv'])
     return s
 
@@ -320,14 +325,18 @@ HS_ON = J_ON = RF_ON = True     # Holy Strike (6), Judgement (4), Righteous Fury
 MODE = 'elite'     # set by model.py: 'elite' makes the single target an elite of your level
 
 
-def apply_level(level, R, lin):
-    global _ORIG, LEVEL, BASE_HP, BASE_MANA, DEVOTION, JUDGE_MANA, JOTC_MANA, JOTC, KINGS, HS_ON, J_ON, RF_ON
+def apply_level(level, R, lin, pal):
+    """Rescale the level-60 constants to `level` (pal: the Paladin's level-60 BASE_MANA, BASE_MELEE_CRIT, AGI_PER_CRIT,
+    BASE_SPELL_CRIT and INT_PER_SCRIT, from model.py's tables)."""
+    global _ORIG, LEVEL, BASE_HP, BASE_MANA, BASE_MELEE_CRIT, AGI_PER_CRIT, BASE_SPELL_CRIT, INT_PER_SCRIT, DEVOTION, JUDGE_MANA, JOTC_MANA, JOTC, KINGS, HS_ON, J_ON, RF_ON
     if _ORIG is None:
         _ORIG = copy.deepcopy(dict(BASE=BASE, HOLY_STRIKE=HOLY_STRIKE, HOLY_SHIELD=HOLY_SHIELD, CONSEC=CONSEC, SEALS=SEALS,
-                                   BASE_HP=BASE_HP, BASE_MANA=BASE_MANA, DEVOTION=DEVOTION, TARGETS=TARGETS,
+                                   BASE_HP=BASE_HP, BASE_MANA=pal['BASE_MANA'], DEVOTION=DEVOTION, TARGETS=TARGETS,
                                    JOTC=JOTC, KINGS=KINGS))
     O = _ORIG
     LEVEL = level
+    BASE_MELEE_CRIT, AGI_PER_CRIT = pal['BASE_MELEE_CRIT'], pal['AGI_PER_CRIT']
+    BASE_SPELL_CRIT, INT_PER_SCRIT = pal['BASE_SPELL_CRIT'], pal['INT_PER_SCRIT']
     for k_ in TARGETS: TARGETS[k_].clear(); TARGETS[k_].update(O['TARGETS'][k_])
     p = lambda n, m='amt', talent=False: R(n, m, 'paladin', talent)
     HS_ON, J_ON, RF_ON = p('Holy Strike', 'avail') > 0, p('Judgement', 'avail') > 0, p('Righteous Fury', 'avail') > 0

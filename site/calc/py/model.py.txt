@@ -1644,13 +1644,20 @@ def druid(key, tname, tps=False):
 # =====================================================================
 # PALADINS: the detailed models from the Ret and tank builds, fed with the gear finder's gear
 # =====================================================================
+def paladin_consts():
+    """The Paladin's level-60 base mana and crit constants from this module's tables, for ret60/tank60.apply_level."""
+    return dict(BASE_MANA=BASE_MANA['Paladin'], BASE_MELEE_CRIT=MELEE_BASE_CRIT['Paladin'], AGI_PER_CRIT=AGI_CRIT['Paladin'],
+                BASE_SPELL_CRIT=SPELL_CRIT['Paladin'][0], INT_PER_SCRIT=SPELL_CRIT['Paladin'][1])
+
+
 def paladin(key, tname):
     import ret60, tank60
     ret60.POOL_SCALE = tank60.POOL_SCALE = pool_scale()
     ret60.DOT_CRIT = tank60.DOT_CRIT = True
     CLS[0] = 'paladin'
     ret60.MODE = tank60.MODE = MODE
-    ret60.apply_level(LV, R, lin); tank60.apply_level(LV, R, lin)
+    pal = paladin_consts()
+    ret60.apply_level(LV, R, lin, pal); tank60.apply_level(LV, R, lin, pal)
     g = G[key]; tal = B[key][1]
     stats = dict(g['stats'])
     stats.pop('weapon_dps', None)
@@ -1716,7 +1723,7 @@ def paladin_tps(tname):
     tank60.DOT_CRIT = True
     CLS[0] = 'paladin'
     tank60.MODE = MODE
-    tank60.apply_level(LV, R, lin)
+    tank60.apply_level(LV, R, lin, paladin_consts())
     key = 'protection-paladin'; g = G[key]; tal = B[key][1]
     stats = dict(g['stats']); stats.pop('weapon_dps', None)
     te = tank60.talents_effects(tal)

@@ -13,9 +13,11 @@ import json, math, copy, re, sys
 
 # ---------------- base character (Human, level 60, Classic base values) ----------------
 BASE = dict(strength=105, agility=65, stamina=100, intellect=70, spirit=82)
-BASE_HP, BASE_MANA = 1381, 1512
-BASE_MELEE_CRIT, AGI_PER_CRIT = 0.65, 20
-BASE_SPELL_CRIT, INT_PER_SCRIT = 3.3, 54
+BASE_HP = 1381
+# set by apply_level from the paladin table model.py passes (model's BASE_MANA, MELEE_BASE_CRIT, AGI_CRIT, SPELL_CRIT)
+BASE_MANA = None
+BASE_MELEE_CRIT = AGI_PER_CRIT = None
+BASE_SPELL_CRIT = INT_PER_SCRIT = None
 
 # ---------------- live spell values (max rank, Wowhead WoW Forever) ----------------
 HOLY_STRIKE = dict(pct=0.50, flat=109, cd=10, mana=20, coef=0.429)          # 97-121 Holy, 10 s
@@ -28,8 +30,8 @@ EXORCISM = dict(dmg=518,   # trainable rank 6 (spell 10314): 491-545, Undead/Dem
                  coef=0.43, cd=15, mana=345)
 CONSEC = dict(dmg=96 + 216, coef=0.333, cd=8, mana=565)                       # Classic total coefficient (same as tank60.py)
 HOW = dict(dmg=513.5, coef=0.43, cd=6, mana=425)
-JUDGE_MANA = 0.06 * BASE_MANA
-JOTC_MANA = 160                                                             # Seal of the Crusader before Judgement of the Crusader (rank at 52)
+JUDGE_MANA = None                                                           # 0.06 * BASE_MANA, set by apply_level
+JOTC_MANA = 160                                                            # Seal of the Crusader before Judgement of the Crusader (rank at 52)
 BLESSING_OF_MIGHT_AP = 133
 BOSS_ARMOR = 3731                                                           # level-63 raid boss
 ARMOR_MULT = 1 - BOSS_ARMOR / (BOSS_ARMOR + 400 + 85 * 60)                   # physical damage taken by the boss (~0.596)
@@ -269,15 +271,17 @@ HS_ON = J_ON = True     # Holy Strike (level 6) and Judgement (level 4) learned 
 MODE = 'elite'     # set by model.py: 'elite' makes the single target an elite of your level
 
 
-def apply_level(level, R, lin):
-    """Rescale the level-60 constants to `level` (R: rank share of a paladin spell, lin: level scale)."""
-    global HS_ON, J_ON, _ORIG, LEVEL, BASE_HP, BASE_MANA, AGI_PER_CRIT, INT_PER_SCRIT, JOTC_BONUS, JOTC_MANA, JUDGE_MANA, BLESSING_OF_MIGHT_AP, ARMOR_MULT, TGT
+def apply_level(level, R, lin, pal):
+    """Rescale the level-60 constants to `level` (R: rank share of a paladin spell, lin: level scale; pal: the Paladin's
+    level-60 BASE_MANA, BASE_MELEE_CRIT, AGI_PER_CRIT, BASE_SPELL_CRIT and INT_PER_SCRIT, from model.py's tables)."""
+    global HS_ON, J_ON, _ORIG, LEVEL, BASE_HP, BASE_MANA, BASE_MELEE_CRIT, AGI_PER_CRIT, BASE_SPELL_CRIT, INT_PER_SCRIT, JOTC_BONUS, JOTC_MANA, JUDGE_MANA, BLESSING_OF_MIGHT_AP, ARMOR_MULT, TGT
     if _ORIG is None:
         _ORIG = copy.deepcopy(dict(BASE=BASE, HOLY_STRIKE=HOLY_STRIKE, JOC=JOC, SOC=SOC, SOR=SOR, JOR=JOR, EXORCISM=EXORCISM,
-                                   CONSEC=CONSEC, HOW=HOW, BASE_HP=BASE_HP, BASE_MANA=BASE_MANA, AGI=AGI_PER_CRIT,
-                                   INT=INT_PER_SCRIT, JOTC=JOTC_BONUS, BOM=BLESSING_OF_MIGHT_AP, TARGETS=TARGETS))
+                                   CONSEC=CONSEC, HOW=HOW, BASE_HP=BASE_HP, BASE_MANA=pal['BASE_MANA'], AGI=pal['AGI_PER_CRIT'],
+                                   INT=pal['INT_PER_SCRIT'], JOTC=JOTC_BONUS, BOM=BLESSING_OF_MIGHT_AP, TARGETS=TARGETS))
     O = _ORIG
     LEVEL = level
+    BASE_MELEE_CRIT, BASE_SPELL_CRIT = pal['BASE_MELEE_CRIT'], pal['BASE_SPELL_CRIT']
     for k_ in TARGETS: TARGETS[k_].clear(); TARGETS[k_].update(O['TARGETS'][k_])
     p = lambda n, m='amt', talent=False: R(n, m, 'paladin', talent)
     HS_ON, J_ON = p('Holy Strike', 'avail') > 0, p('Judgement', 'avail') > 0

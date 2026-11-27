@@ -88,7 +88,7 @@ def paladin(s):
         # Light's Vigil (1.5 s cast, 6 s cooldown) then a Holy Shock with no cooldown that also heals the whole party
         spell("Light's Vigil + Holy Shock", 0, 1.5 + 1.5, 1340 * Rc("Light's Vigil") + hs_cost, cap=1 / 6, crit=c + bl, cm=cm,
               mana_back=illum * (1340 * Rc("Light's Vigil") + 325 * Rc('Holy Shock')), extra=dict()),
-        spell('Divine Favor (crit Holy Light)', (1609 * Ra('Holy Light') + 0.714 * H) * hl_m * bool(T('Divine Favor')), 2.5, 660 * Rc('Holy Light') + 0.04 * 1512 * A.lin(), cap=cap_cd(120), crit=1.0, cm=cm,
+        spell('Divine Favor (crit Holy Light)', (1609 * Ra('Holy Light') + 0.714 * H) * hl_m * bool(T('Divine Favor')), 2.5, 660 * Rc('Holy Light') + 0.04 * BASE_MANA['Paladin'] * A.lin(), cap=cap_cd(120), crit=1.0, cm=cm,
               mana_back=illum * 660 * Rc('Holy Light')),
     ]
     vig = sp[3]; vig['heal'] = (hs_heal + PARTY * lv) * bool(T("Light's Vigil"))   # needs the Light's Vigil talent; crit applies to both parts

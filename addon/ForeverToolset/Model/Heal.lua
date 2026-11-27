@@ -93,7 +93,7 @@ function H.paladin(s)
     spell("Light's Vigil + Holy Shock", 0, 1.5 + 1.5, 1340 * Rc("Light's Vigil") + hs_cost, { cap = 1 / 6, crit = c + bl, cm = cm,
       mana_back = illum * (1340 * Rc("Light's Vigil") + 325 * Rc("Holy Shock")), extra = {} }),
     spell("Divine Favor (crit Holy Light)", (1609 * Ra("Holy Light") + 0.714 * Hp) * hl_m * b2n(T("Divine Favor")), 2.5,
-      660 * Rc("Holy Light") + 0.04 * 1512 * M.lin(), { cap = H.cap_cd(120), crit = 1.0, cm = cm, mana_back = illum * 660 * Rc("Holy Light") }),
+      660 * Rc("Holy Light") + 0.04 * H.BASE_MANA.Paladin * M.lin(), { cap = H.cap_cd(120), crit = 1.0, cm = cm, mana_back = illum * 660 * Rc("Holy Light") }),
   }
   local vig = sp[4]; vig.heal = (hs_heal + H.PARTY * lv) * b2n(T("Light's Vigil"))
   return H.finish(s, sp), { infusion = T("Infusion of Light", 0) }

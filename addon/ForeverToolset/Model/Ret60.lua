@@ -14,9 +14,9 @@ R6.BASE = Py.od()
 for _, kv in ipairs({ { "strength", 105 }, { "agility", 65 }, { "stamina", 100 }, { "intellect", 70 }, { "spirit", 82 } }) do
   Py.set(R6.BASE, kv[1], kv[2])
 end
-R6.BASE_HP, R6.BASE_MANA = 1381, 1512
-R6.BASE_MELEE_CRIT, R6.AGI_PER_CRIT = 0.65, 20
-R6.BASE_SPELL_CRIT, R6.INT_PER_SCRIT = 3.3, 54
+R6.BASE_HP = 1381
+-- BASE_MANA, BASE_MELEE_CRIT, AGI_PER_CRIT, BASE_SPELL_CRIT, INT_PER_SCRIT: set by apply_level from the paladin table
+-- Paladin.lua passes (the model's BASE_MANA, MELEE_BASE_CRIT, AGI_CRIT, SPELL_CRIT)
 
 R6.HOLY_STRIKE = { pct = 0.50, flat = 109, cd = 10, mana = 20, coef = 0.429 }
 R6.JOC = { dmg = 202.5, coef = 0.429 }
@@ -27,7 +27,7 @@ R6.JOTC_BONUS = 161 * 1.15
 R6.EXORCISM = { dmg = 518, coef = 0.43, cd = 15, mana = 345 }
 R6.CONSEC = { dmg = 96 + 216, coef = 0.333, cd = 8, mana = 565 }
 R6.HOW = { dmg = 513.5, coef = 0.43, cd = 6, mana = 425 }
-R6.JUDGE_MANA = 0.06 * R6.BASE_MANA
+R6.JUDGE_MANA = nil   -- 0.06 * BASE_MANA, set by apply_level
 R6.JOTC_MANA = 160
 R6.BLESSING_OF_MIGHT_AP = 133
 R6.BOSS_ARMOR = 3731
@@ -205,15 +205,18 @@ end
 
 -- ---------------- level scaling (Python: apply_level; the originals are this file's level-60 values) ----------------
 local function deep(t) if type(t) ~= "table" then return t end local o = {} for k, v in pairs(t) do o[k] = deep(v) end return o end
+-- BASE_MANA, AGI and INT come from apply_level's first paladin table (Python: _ORIG, taken on the first call)
 local O = { BASE = deep(R6.BASE), HOLY_STRIKE = deep(R6.HOLY_STRIKE), JOC = deep(R6.JOC), SOC = deep(R6.SOC), SOR = deep(R6.SOR),
   JOR = deep(R6.JOR), EXORCISM = deep(R6.EXORCISM), CONSEC = deep(R6.CONSEC), HOW = deep(R6.HOW), BASE_HP = R6.BASE_HP,
-  BASE_MANA = R6.BASE_MANA, AGI = R6.AGI_PER_CRIT, INT = R6.INT_PER_SCRIT, JOTC = R6.JOTC_BONUS, BOM = R6.BLESSING_OF_MIGHT_AP,
-  TARGETS = deep(R6.TARGETS) }
+  JOTC = R6.JOTC_BONUS, BOM = R6.BLESSING_OF_MIGHT_AP, TARGETS = deep(R6.TARGETS) }
 local function update(t, src) for k, v in pairs(src) do t[k] = v end end
 
--- Rescale the level-60 constants to level (R: rank share of a paladin spell, lin: level scale)
-function R6.apply_level(level, R, lin)
+-- Rescale the level-60 constants to level (R: rank share of a paladin spell, lin: level scale; pal: the Paladin's
+-- level-60 BASE_MANA, BASE_MELEE_CRIT, AGI_PER_CRIT, BASE_SPELL_CRIT and INT_PER_SCRIT, from the model's tables)
+function R6.apply_level(level, R, lin, pal)
+  if O.BASE_MANA == nil then O.BASE_MANA, O.AGI, O.INT = pal.BASE_MANA, pal.AGI_PER_CRIT, pal.INT_PER_SCRIT end
   R6.LEVEL = level
+  R6.BASE_MELEE_CRIT, R6.BASE_SPELL_CRIT = pal.BASE_MELEE_CRIT, pal.BASE_SPELL_CRIT
   for k_, t in pairs(R6.TARGETS) do
     for k in pairs(t) do t[k] = nil end
     update(t, O.TARGETS[k_])
