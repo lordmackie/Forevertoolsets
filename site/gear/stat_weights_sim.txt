@@ -183,28 +183,21 @@ def measures(key, L, items):
     cls = BUILDS[key][0].capitalize(); role = SPECS[key][0]
     if key in FREE_MANA: items = items + [dict(slot='Body', stats={'mp5': 100000})]
     prof = E.gear_profile(items, L)
-    CM.set_character(key, L, CM.truncate(BUILDS[key][0], BUILDS[key][1], L - 9), prof)
+    want = {'tank': ('tps',), 'heal': ('hps',)}.get(role, ('st',))
+    r = E.evaluate(cls, CM.truncate(BUILDS[key][0], BUILDS[key][1], L - 9), prof, spec=key, results=want, char=True)
     out = {}
     if role in ('melee', 'ranged', 'caster'):
-        out['dps'] = E.FN[cls](key, 'boss')[0]
+        out['dps'] = r['dps']['st']['value']
     elif role == 'tank':
-        out['threat'] = {'protection-warrior': lambda: M.warrior(key, 'boss', tps=True)[0],
-                         'protection-paladin': lambda: M.paladin_tps('boss')[0],
-                         'feral-tank-druid': lambda: M.druid(key, 'boss', tps=True)[0]}[key]()
+        out['threat'] = r['tps']['st']['value']
     else:
-        s = H.stats(key)
-        best = None
-        for f in (H.SPECS[key] if isinstance(H.SPECS[key], list) else [H.SPECS[key]]):
-            sp, info = f(s)
-            r = H.best_rotation(s, sp, info)
-            if best is None or r[0] > best[0][0]: best = (r, sp)
-        (hps, _, mps, rot), sp = best
+        h = r['hps']
+        hps, mps, regen = h['value'], h['mps'], h['regen']                # regen: while casting, as heal.oom counts it
         out['hps'] = hps
-        regen = s['mp5'] / 5 + s['cast_regen'] * s['spirit_regen']       # while casting, as heal.oom counts it
         need = max(0.0, (0.5 * mps - regen) * PULL)                       # mana one pull takes, healing as needed
-        lasts = min(1.0, s['mana'] / need) if need else 1.0              # a bar too small for the pull
+        lasts = min(1.0, h['mana'] / need) if need else 1.0              # a bar too small for the pull
         out['mana'] = 0.5 * hps * lasts * PULL / (PULL + need / drink_rate(L))   # healing per second, drinks included
-    c = M.char(key)
+    c = r['char']
     sv = {k: c[k] for k in ('strength', 'agility', 'stamina', 'block')}
     for k in ('armor', 'defense', 'dodge', 'parry', 'block_rating', 'hp5'):
         sv[k] = prof['stats'].get(k, 0.0)

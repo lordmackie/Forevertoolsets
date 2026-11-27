@@ -1738,8 +1738,7 @@ def paladin_tps(tname):
     w = dict(speed=g['mh']['speed'], dps=g['mh']['dps'])
     best = None
     seals = [x for x in tank60.SEALS if K('Seal of ' + x.capitalize(), 'paladin')]
-    if MODE != 'chart':                                     # calculator: tanks use Seal of Fury once learned (its Judgement taunts)
-        seals = ['fury'] if 'fury' in seals else seals
+    seals = ['fury'] if 'fury' in seals else seals          # tanks use Seal of Fury once learned (its Judgement taunts)
     for seal in seals:
         for jotc in ((False, True) if K('Seal of the Crusader', 'paladin') else (False,)):
             if tname == 'boss': a = tank60.tank(stats, w, te, seal, fight=FIGHT, jotc=jotc, detail=True)

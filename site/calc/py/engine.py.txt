@@ -70,8 +70,9 @@ def gear_profile(items, level):
     return dict(stats=st, mh=g['mh'], oh=g['oh'], ranged=g['ranged'], wand=g['wand'], shield=g['shield'])
 
 
-def sheet(cls, talents, prof, level):
+def sheet(cls, talents, prof, level, mode='elite'):
     """Character sheet numbers (base + gear + simple stat talents and self-buffs counted in the models)."""
+    _reset(mode, level, talents)
     key = SPECS[cls][0][0]
     M.B[key] = (cls.lower(), talents); M.G[key] = prof
     s = M.char(key)
@@ -139,21 +140,57 @@ def rotation_name(cls, key, level, detail):
     return (prefix + ': ' + body) if prefix else body
 
 
-def calculate(payload, debug=False):
-    """debug=True adds res['debug']: every candidate rotation's raw totals and unrounded breakdowns (golden tests)."""
-    p = json.loads(payload) if isinstance(payload, str) else payload
-    cls = p['cls']; talents = {k: int(v) for k, v in p.get('talents', {}).items() if int(v) > 0}
-    role = p.get('role', 'dps')
-    level = level_for(sum(talents.values()))
+# ======================================================================================================================
+# The model's one entry point. Callers name a class (or a spec), talents and a gear profile; the model's module state
+# (level, talents, builds, gear, fight mode, tank damage, Cat Form reshift) is set here and nowhere else.
+# ======================================================================================================================
+RESULTS = ('st', 'aoe', 'aoe_sus', 'tps', 'hps')    # single target, burst AoE, sustained AoE, threat, healing
+FIGHTS = {'st': ('boss',), 'aoe': ('aoe', 'elite1'), 'aoe_sus': ('aoe_sus', 'elite1_sus')}
+
+
+def _reset(mode, level, talents):
+    """The model's module state for one evaluation (also used by sheet())."""
+    M.MODE = mode
+    M.B.clear(); M.G.clear(); M.TANK_DMG.clear()
+    M.RESHIFT[0] = False
     M.set_level(level)
     M.CUR_TAL[0] = talents
-    prof = gear_profile(p.get('gear', []), level)
-    res = dict(cls=cls, level=level, role=role, points=sum(talents.values()))
-    res['sheet'] = sheet(cls, talents, prof, level)
+
+
+def _pick(value, breakdown, key, note=None):
+    out = dict(value=value, breakdown=breakdown, rotation=key)
+    if note: out['note'] = note
+    return out
+
+
+def _own_dps(cls, spec, talents, prof, want, survival_ranged):
+    """Own rotation: the spec plays its own rotation. survival_ranged: a Survival Hunter may switch to its ranged rotation
+    for any result where it does more (the DPS Charts, owner's decision of Nov 23, 2026)."""
     fn = FN[cls]
-    tank = role == 'tank' and cls in TANK
-    # ---- DPS: every damage rotation the class has; the best one wins (tanks: see below) ----
-    best = None
+    M.B[spec] = (cls.lower(), talents); M.G[spec] = prof
+
+    def best_of(key, names):
+        out = None
+        for n in names:
+            v, br = fn(key, n)
+            if out is None or v > out[0]: out = (v, br, key)
+        return out
+    names = lambda r: FIGHTS[r][:1] if cls == 'Paladin' else FIGHTS[r]
+    picks = {r: best_of(spec, names(r)) for r in ('st', 'aoe', 'aoe_sus') if r in want}
+    if spec == 'survival-hunter' and survival_ranged:
+        rk = 'beast-mastery-hunter'                       # the ranged rotation, played with the Survival build
+        M.B[rk] = M.B[spec]; M.G[rk] = prof
+        for r in ('aoe', 'aoe_sus', 'st'):
+            if r not in picks: continue
+            alt = best_of(rk, names(r))
+            if alt[0] > picks[r][0]: picks[r] = alt
+    return {r: _pick(*v) for r, v in picks.items()}
+
+
+def _best_dps(cls, talents, prof, tank, runs):
+    """Best rotation: every damage rotation the class has; each result takes the best one (tanks: see _threat).
+    Rotations the build can't play are skipped. Fills runs (every candidate, raw) for the debug output."""
+    fn = FN[cls]
     chart = M.MODE == 'chart'                       # tests: the DPS Charts rank tank specs by their damage rotation
     cands = ([x for x in SPECS[cls] if x[0] == TANK[cls]] if chart else []) if tank else [x for x in SPECS[cls] if x[2] == 'dps']
     def aoe_runs(key):
@@ -165,7 +202,6 @@ def calculate(payload, debug=False):
             e1s, b5 = fn(key, 'elite1_sus')
             if e1s > aes: aes, b4 = e1s, b5
         return ae, b2, aes, b4
-    runs = []
     for key, label, _ in cands:
         M.B[key] = (cls.lower(), talents); M.G[key] = prof
         try:
@@ -174,81 +210,159 @@ def calculate(payload, debug=False):
         except Exception as e:                                                # a rotation the build can't do
             continue
         runs.append(dict(key=key, st=st, b1=b1, ae=ae, b2=b2, aes=aes, b4=b4))
-    if runs:
-        top = max(runs, key=lambda r: r['st'])
-        if chart:
-            # the DPS Charts rank each spec by its own rotation: AoE comes from the rotation that wins single target
-            # (a Survival Hunter may switch to its ranged AoE when that is better)
-            pool = runs if (cls == 'Hunter' and top['key'] == 'survival-hunter') else [top]
-        else:
-            # the calculator: single target, burst AoE and sustained AoE each take the class's best rotation for that fight
-            # (a Cat may shift out to Hurricane a pack, a Survival Hunter may Volley it)
-            pool = runs
-        notes = {}
-        if cls == 'Druid' and top['key'] == 'feral-dps-druid' and M.R('Cat Form', 'avail', cls='druid'):
-            # a Cat that shifts out to cast has to shift back: one Cat Form (55% of base mana) per pull
-            for r in pool:
-                if r['key'] != 'balance-druid': continue
-                M.RESHIFT[0] = True
-                try:
-                    r['ae'], r['b2'], r['aes'], r['b4'] = aoe_runs(r['key'])
-                finally:
-                    M.RESHIFT[0] = False
-                r['note'] = 'Shifts out of Cat Form to cast, then back: one Cat Form shift per pull is charged.'
-        ba = max(pool, key=lambda r: r['ae']); bs = max(pool, key=lambda r: r['aes'])
-        best = dict(st=float(top['st']), rotation=rotation_name(cls, top['key'], level, top['b1']), st_detail=clean(top['b1']),
-                    aoe=float(ba['ae']), rotation_aoe=rotation_name(cls, ba['key'], level, ba['b2']), aoe_detail=clean(ba['b2']),
-                    aoe_sus=float(bs['aes']), rotation_aoe_sus=rotation_name(cls, bs['key'], level, bs['b4']), aoe_sus_detail=clean(bs['b4']))
-        if ba.get('note'): best['note_aoe'] = ba['note']
-        if bs.get('note'): best['note_aoe_sus'] = bs['note']
-    # ---- Tanks: the rotation is played for threat; its damage is the tank's DPS ----
-    if tank:
-        key = TANK[cls]
+    if not runs: return None
+    top = max(runs, key=lambda r: r['st'])
+    if chart:
+        # the DPS Charts rank each spec by its own rotation: AoE comes from the rotation that wins single target
+        # (a Survival Hunter may switch to its ranged AoE when that is better)
+        pool = runs if (cls == 'Hunter' and top['key'] == 'survival-hunter') else [top]
+    else:
+        # the calculator: single target, burst AoE and sustained AoE each take the class's best rotation for that fight
+        # (a Cat may shift out to Hurricane a pack, a Survival Hunter may Volley it)
+        pool = runs
+    if cls == 'Druid' and top['key'] == 'feral-dps-druid' and M.R('Cat Form', 'avail', cls='druid'):
+        # a Cat that shifts out to cast has to shift back: one Cat Form (55% of base mana) per pull
+        for r in pool:
+            if r['key'] != 'balance-druid': continue
+            M.RESHIFT[0] = True
+            try:
+                r['ae'], r['b2'], r['aes'], r['b4'] = aoe_runs(r['key'])
+            finally:
+                M.RESHIFT[0] = False
+            r['note'] = 'Shifts out of Cat Form to cast, then back: one Cat Form shift per pull is charged.'
+    ba = max(pool, key=lambda r: r['ae']); bs = max(pool, key=lambda r: r['aes'])
+    return dict(st=_pick(top['st'], top['b1'], top['key']), aoe=_pick(ba['ae'], ba['b2'], ba['key'], ba.get('note')),
+                aoe_sus=_pick(bs['aes'], bs['b4'], bs['key'], bs.get('note')))
+
+
+def _threat(cls, key, talents, prof, runs=None):
+    """Threat of a tank spec: single target and the better of the two AoE pulls. With runs (the calculator's tank),
+    every scenario is played and its damage kept too: the tank's DPS is the damage of its threat rotation."""
+    fn, f = FN[cls], M.TANKS[key]
+    M.B[key] = (cls.lower(), talents); M.G[key] = prof
+    if runs is None:
+        st = f('boss'); ae = f('aoe'); e1 = f('elite1')
+        best = e1 if e1[0] > ae[0] else ae
+        return dict(st=_pick(st[0], st[1], key), aoe=_pick(best[0], best[1], key))
+    for tn in ('boss', 'aoe', 'elite1', 'aoe_sus', 'elite1_sus'):
+        base_ = tn.replace('_sus', '')                 # the model files the tank's damage under the base scenario
+        M.TANK_DMG.pop(base_, None)
+        th_ = f(tn)
+        dm_ = M.TANK_DMG.get(base_) or fn(key, tn)       # no tank rotation yet (a Druid before Bear Form): its damage is its threat
+        runs[tn] = (th_, dm_)
+    (st, b1), (dst, d1) = runs['boss']
+    aoe_t = 'elite1' if runs['elite1'][0][0] > runs['aoe'][0][0] else 'aoe'
+    (ae, b2), (dae, d2) = runs[aoe_t]
+    (_, _), (daes, d4) = runs[aoe_t + '_sus']
+    tps = dict(st=_pick(st, b1, key), aoe=_pick(ae, b2, key))
+    dps = dict(st=_pick(dst, d1, key), aoe=_pick(dae, d2, key), aoe_sus=_pick(daes, d4, key))
+    return tps, dps
+
+
+def _healing(cls, keys, talents, prof):
+    """The best healing rotation among these healer specs: HPS, mana, and the time until out of mana."""
+    bestH = None
+    for key in keys:
         M.B[key] = (cls.lower(), talents); M.G[key] = prof
-        f = {'Warrior': lambda t: M.warrior(key, t, tps=True), 'Paladin': M.paladin_tps,
-             'Druid': lambda t: M.druid(key, t, tps=True), 'Shaman': lambda t: M.shaman(key, t, tps=True)}[cls]
-        run = {}
-        for tn in ('boss', 'aoe', 'elite1', 'aoe_sus', 'elite1_sus'):
-            base_ = tn.replace('_sus', '')                 # the model files the tank's damage under the base scenario
-            M.TANK_DMG.pop(base_, None)
-            th_ = f(tn)
-            dm_ = M.TANK_DMG.get(base_) or fn(key, tn)       # no tank rotation yet (a Druid before Bear Form): its damage is its threat
-            run[tn] = (th_, dm_)
-        (st, b1), (dst, d1) = run['boss']
-        aoe_t = 'elite1' if run['elite1'][0][0] > run['aoe'][0][0] else 'aoe'
-        (ae, b2), (dae, d2) = run[aoe_t]
-        (_, _), (daes, d4) = run[aoe_t + '_sus']
-        res['tps'] = dict(st=float(st), aoe=float(ae), st_detail=clean(b1), aoe_detail=clean(b2),
-                          rotation=rotation_name(cls, key, level, b1), rotation_aoe=rotation_name(cls, key, level, b2))
+        s = H.stats(key)
+        f = H.SPECS[key]
+        for g_ in (f if isinstance(f, list) else [f]):
+            sp_, info_ = g_(s)
+            r_ = H.best_rotation(s, sp_, info_)
+            if bestH is None or r_[0] > bestH[0][0]: bestH = (r_, sp_, s, key)
+    (hps, br, mps, r), sp, s, key = bestH
+    t = H.oom(s, key, mps, r, sp)
+    return dict(rotation=key, value=hps, breakdown=br, mps=mps, casts=r, oom_s=t, mana=s['mana'],
+                regen=s['mp5'] / 5 + s['cast_regen'] * s['spirit_regen'])
+
+
+def evaluate(cls, talents, gear_profile, spec=None, role='dps', mode='elite', results=RESULTS, survival_ranged=False, char=False):
+    """The model's entry point.
+
+    cls: 'Warrior', 'Mage', ...; talents: {talent name: rank} (the level is 9 + points spent, at most 60);
+    gear_profile: gear_profile() output. mode: 'elite' (the calculator's fight) or 'chart' (the DPS Charts' fight).
+    spec given (e.g. 'arms-warrior'): own rotation - that spec plays its own rotation; threat if it is a tank spec,
+    healing if it is a healer spec. A rotation it can't play raises. survival_ranged: a Survival Hunter may switch to its
+    ranged rotation where it does more (the DPS Charts do; the Gear Finder's tools don't).
+    spec None: best rotation - every rotation the class has, the best per result; role 'tank' gives threat (and the
+    damage of the threat rotation), role 'heal' healing. Rotations the build can't play are skipped.
+    results: which of RESULTS to compute (fewer is faster). char=True adds the model's character stats (spec only).
+
+    Returns {level, dps: {st|aoe|aoe_sus: {value, breakdown, rotation, note?}} or None, tps: {st|aoe: ...},
+    hps: {value, breakdown, rotation, mps, casts, oom_s, mana, regen}}; tps and hps only when they apply.
+    The best-rotation path also returns runs and tank_runs (every candidate, raw) for the debug output.
+    """
+    level = level_for(sum(talents.values()))
+    _reset(mode, level, talents)
+    want = set(results)
+    out = dict(level=level)
+    if spec is not None:
+        if want & {'st', 'aoe', 'aoe_sus'}: out['dps'] = _own_dps(cls, spec, talents, gear_profile, want, survival_ranged)
+        if 'tps' in want and spec in M.TANKS: out['tps'] = _threat(cls, spec, talents, gear_profile)
+        if 'hps' in want and spec in H.SPECS: out['hps'] = _healing(cls, [spec], talents, gear_profile)
+        if char: out['char'] = M.char(spec)
+        return out
+    tank = role == 'tank' and cls in TANK
+    out['runs'] = []
+    out['dps'] = _best_dps(cls, talents, gear_profile, tank, out['runs'])
+    if tank:
+        out['tank_runs'] = {}
+        out['tps'], dps = _threat(cls, TANK[cls], talents, gear_profile, out['tank_runs'])
+        if mode != 'chart':
+            out['dps'] = {r: dict(v, note='Tank rotation: abilities chosen for threat, not damage.') for r, v in dps.items()}
+    if role == 'heal' and cls in HEALER:
+        out['hps'] = _healing(cls, HEALER[cls], talents, gear_profile)
+    return out
+
+
+def calculate(payload, debug=False, mode='elite'):
+    """The Build Calculator: payload {cls, role, talents, gear} -> JSON for the page. mode 'chart' is for the golden tests.
+    debug=True adds res['debug']: every candidate rotation's raw totals and unrounded breakdowns (golden tests)."""
+    p = json.loads(payload) if isinstance(payload, str) else payload
+    cls = p['cls']; talents = {k: int(v) for k, v in p.get('talents', {}).items() if int(v) > 0}
+    role = p.get('role', 'dps')
+    level = level_for(sum(talents.values()))
+    prof = gear_profile(p.get('gear', []), level)
+    res = dict(cls=cls, level=level, role=role, points=sum(talents.values()))
+    res['sheet'] = sheet(cls, talents, prof, level, mode)
+    ev = evaluate(cls, talents, prof, role=role, mode=mode)
+    name = lambda r: rotation_name(cls, r['rotation'], level, r['breakdown'])
+    d = ev['dps']
+    best = None
+    if d:
+        best = dict(st=float(d['st']['value']), rotation=name(d['st']), st_detail=clean(d['st']['breakdown']),
+                    aoe=float(d['aoe']['value']), rotation_aoe=name(d['aoe']), aoe_detail=clean(d['aoe']['breakdown']),
+                    aoe_sus=float(d['aoe_sus']['value']), rotation_aoe_sus=name(d['aoe_sus']), aoe_sus_detail=clean(d['aoe_sus']['breakdown']))
+        if d['st'].get('note'):                         # a tank: the threat rotation's damage, named after its threat
+            t = ev['tps']
+            best = dict(st=best['st'], aoe=best['aoe'], aoe_sus=best['aoe_sus'], rotation=name(t['st']), rotation_aoe=name(t['aoe']),
+                        rotation_aoe_sus=best['rotation_aoe_sus'], st_detail=best['st_detail'], aoe_detail=best['aoe_detail'],
+                        aoe_sus_detail=best['aoe_sus_detail'], note=d['st']['note'])
+        else:
+            if d['aoe'].get('note'): best['note_aoe'] = d['aoe']['note']
+            if d['aoe_sus'].get('note'): best['note_aoe_sus'] = d['aoe_sus']['note']
+    if 'tps' in ev:
+        t = ev['tps']
+        res['tps'] = dict(st=float(t['st']['value']), aoe=float(t['aoe']['value']), st_detail=clean(t['st']['breakdown']),
+                          aoe_detail=clean(t['aoe']['breakdown']), rotation=name(t['st']), rotation_aoe=name(t['aoe']))
         if cls == 'Druid' and level < 10:
             res['tps']['note'] = 'No Bear Form until level 10, so this is the threat from casting.'
-        if not chart:
-            best = dict(st=float(dst), aoe=float(dae), aoe_sus=float(daes), rotation=rotation_name(cls, key, level, b1), rotation_aoe=rotation_name(cls, key, level, b2),
-                        rotation_aoe_sus=rotation_name(cls, key, level, d4), st_detail=clean(d1), aoe_detail=clean(d2), aoe_sus_detail=clean(d4),
-                        note='Tank rotation: abilities chosen for threat, not damage.')
     res['dps'] = best
-    # ---- HPS ----
-    if role == 'heal' and cls in HEALER:
-        bestH = None
-        for key in HEALER[cls]:
-            M.B[key] = (cls.lower(), talents); M.G[key] = prof
-            s = H.stats(key)
-            f = H.SPECS[key]
-            for g_ in (f if isinstance(f, list) else [f]):
-                sp_, info_ = g_(s)
-                r_ = H.best_rotation(s, sp_, info_)
-                if bestH is None or r_[0] > bestH[0][0]: bestH = (r_, sp_, s, key)
-        (hps, br, mps, r), sp, s, key = bestH
-        t = H.oom(s, key, mps, r, sp)
-        res['hps'] = dict(hps=float(hps), oom_s=(None if t is None else float(t)), mana=float(s['mana']), spend=float(mps),
-                          detail=clean(br), casts={k: round(v * 60, 1) for k, v in r.items() if v > 1e-9})
+    if 'hps' in ev:
+        h = ev['hps']
+        res['hps'] = dict(hps=float(h['value']), oom_s=(None if h['oom_s'] is None else float(h['oom_s'])), mana=float(h['mana']),
+                          spend=float(h['mps']), detail=clean(h['breakdown']),
+                          casts={k: round(v * 60, 1) for k, v in h['casts'].items() if v > 1e-9})
     if debug:
         raw = lambda br: {k: float(v) for k, v in (br or {}).items() if isinstance(v, (int, float))}
         dbg = dict(runs=[dict(key=r['key'], st=float(r['st']), ae=float(r['ae']), aes=float(r['aes']),
-                              b1=raw(r['b1']), b2=raw(r['b2']), b4=raw(r['b4'])) for r in runs])
-        if tank:
-            dbg['tank'] = {tn: dict(tps=float(v[0][0]), tps_br=raw(v[0][1]), dps=float(v[1][0]), dps_br=raw(v[1][1])) for tn, v in run.items()}
-        if role == 'heal' and cls in HEALER:
-            dbg['heal'] = dict(key=key, hps=float(hps), br=raw(br), mps=float(mps), casts={k: float(v) for k, v in r.items()})
+                              b1=raw(r['b1']), b2=raw(r['b2']), b4=raw(r['b4'])) for r in ev['runs']])
+        if 'tank_runs' in ev:
+            dbg['tank'] = {tn: dict(tps=float(v[0][0]), tps_br=raw(v[0][1]), dps=float(v[1][0]), dps_br=raw(v[1][1]))
+                           for tn, v in ev['tank_runs'].items()}
+        if 'hps' in ev:
+            h = ev['hps']
+            dbg['heal'] = dict(key=h['rotation'], hps=float(h['value']), br=raw(h['breakdown']), mps=float(h['mps']),
+                               casts={k: float(v) for k, v in h['casts'].items()})
         res['debug'] = dbg
     return json.dumps(res)

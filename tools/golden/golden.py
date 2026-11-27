@@ -4,15 +4,27 @@
   python3 tools/golden/golden.py check   [--src DIR]   recompute and compare with the reference: must be identical
 
 Each payload runs engine.calculate(payload, debug=True) in the calculator's mode ('elite'); the level-60 'fill'/'best'
-payloads also run in the DPS Charts' mode ('chart'). Outputs are compared as exact JSON strings (floats round-trip
-exactly), so "identical" means bit-identical. ref/payloads.jsonl is also the input for the Lua port's runner.
+payloads also run in the DPS Charts' mode ('chart'). The 'chart-row' cases are the published DPS Charts: every chart
+spec's build and gear (tools/chart_builds.py, tools/data/chart_gear60.json) through engine.evaluate exactly as
+tools/run_charts.py calls it (own rotation, chart mode, Survival may go ranged), raw values. Outputs are compared as
+exact JSON strings (floats round-trip exactly), so "identical" means bit-identical. ref/payloads.jsonl is also the
+input for the Lua port's runner.
 """
 import argparse, importlib, json, os, shutil, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, HERE)
+sys.path.insert(1, os.path.join(ROOT, 'tools'))
 import payloads as P
+import chart_builds
+
+
+def chart_rows():
+    """The DPS Charts' cases: (spec key, evaluate arguments), one per chart spec."""
+    gear = json.load(open(os.path.join(ROOT, 'tools', 'data', 'chart_gear60.json'), encoding='utf-8'))
+    return [(k, dict(cls=cls.capitalize(), talents=tal, gear_profile=gear[k], spec=k, mode='chart', survival_ranged=True))
+            for k, (cls, tal) in chart_builds.B.items()]
 
 
 def load_model(src):
@@ -32,13 +44,13 @@ def run(src):
     out = []
     t0 = time.perf_counter()
     for pid, p in cases:
-        M.MODE = 'elite'
         out.append((pid, 'elite', p, engine.calculate(json.dumps(p), debug=True)))
     for pid, p in cases:
         if '/L60/fill/best' in pid:
-            M.MODE = 'chart'
-            out.append((pid, 'chart', p, engine.calculate(json.dumps(p), debug=True)))
-    M.MODE = 'elite'
+            out.append((pid, 'chart', p, engine.calculate(json.dumps(p), debug=True, mode='chart')))
+    for k, a in chart_rows():
+        r = engine.evaluate(a['cls'], a['talents'], a['gear_profile'], spec=k, mode='chart', survival_ranged=True)
+        out.append((k, 'chart-row', a, json.dumps(r, default=str)))
     print(f'{len(out)} runs in {time.perf_counter() - t0:.1f} s', file=sys.stderr)
     return out
 
