@@ -46,6 +46,7 @@ Stats nothing measures (Spell Penetration, resistances) get no weight.
 """
 import json
 import gear_rank as GR     # tools/gear_rank.py: the Gear Finder's ranking (rank.js) in Python
+import classes as CL       # tools/classes.py: the class and spec tables (tools/data/classes.json)
 import items as IT         # tools/items.py: item rows, read by field name (it[G.stats])
 from items import G
 import calc_model as CM    # tools/calc_model.py: the Build Calculator's model (site/calc/py)
@@ -57,25 +58,20 @@ FREE_MANA = {'enhancement-shaman'}   # measured as if mana never runs out (see t
 PULL = 60.0                          # healers: one pull, in seconds
 DRINK = {5: 151, 15: 436, 25: 835, 35: 1344, 45: 1992, 55: 2934}   # Classic drinks: mana per drink (30 s) by level
 
-# spec -> (role, anchor stat)
-SPECS = {
-    'arms-warrior': ('melee', 'strength'), 'fury-warrior': ('melee', 'strength'),
-    'protection-warrior': ('tank', 'stamina'),
-    'holy-paladin': ('heal', 'spell_healing'), 'protection-paladin': ('tank', 'stamina'),
-    'retribution-paladin': ('melee', 'strength'),
-    'beast-mastery-hunter': ('ranged', 'agility'), 'marksmanship-hunter': ('ranged', 'agility'),
-    'survival-hunter': ('ranged', 'agility'),
-    'assassination-rogue': ('melee', 'agility'), 'combat-rogue': ('melee', 'agility'), 'subtlety-rogue': ('melee', 'agility'),
-    'discipline-priest': ('heal', 'spell_healing'), 'holy-priest': ('heal', 'spell_healing'),
-    'shadow-priest': ('caster', 'spell_power'),
-    'elemental-shaman': ('caster', 'spell_power'), 'enhancement-shaman': ('melee', 'strength'),
-    'restoration-shaman': ('heal', 'spell_healing'),
-    'arcane-mage': ('caster', 'spell_power'), 'fire-mage': ('caster', 'spell_power'), 'frost-mage': ('caster', 'spell_power'),
-    'affliction-warlock': ('caster', 'spell_power'), 'demonology-warlock': ('caster', 'spell_power'),
-    'destruction-warlock': ('caster', 'spell_power'),
-    'balance-druid': ('caster', 'spell_power'), 'feral-dps-druid': ('melee', 'agility'),
-    'feral-tank-druid': ('tank', 'stamina'), 'restoration-druid': ('heal', 'spell_healing'),
+# spec -> the stat its weights are measured against (1.0); the role is the Gear Finder role (tools/data/classes.json)
+ANCHOR = {
+    'arms-warrior': 'strength', 'fury-warrior': 'strength', 'protection-warrior': 'stamina',
+    'holy-paladin': 'spell_healing', 'protection-paladin': 'stamina', 'retribution-paladin': 'strength',
+    'beast-mastery-hunter': 'agility', 'marksmanship-hunter': 'agility', 'survival-hunter': 'agility',
+    'assassination-rogue': 'agility', 'combat-rogue': 'agility', 'subtlety-rogue': 'agility',
+    'discipline-priest': 'spell_healing', 'holy-priest': 'spell_healing', 'shadow-priest': 'spell_power',
+    'elemental-shaman': 'spell_power', 'enhancement-shaman': 'strength', 'restoration-shaman': 'spell_healing',
+    'arcane-mage': 'spell_power', 'fire-mage': 'spell_power', 'frost-mage': 'spell_power',
+    'affliction-warlock': 'spell_power', 'demonology-warlock': 'spell_power', 'destruction-warlock': 'spell_power',
+    'balance-druid': 'spell_power', 'feral-dps-druid': 'agility', 'feral-tank-druid': 'stamina',
+    'restoration-druid': 'spell_healing',
 }
+SPECS = {k: (CL.SPECS[k]['role'], a) for k, a in ANCHOR.items()}   # spec -> (role, anchor stat)
 
 STATS = ['strength', 'agility', 'stamina', 'intellect', 'spirit', 'armor', 'defense', 'spell_power',
          'spell_healing', 'spell_damage', 'fire_damage', 'frost_damage', 'shadow_damage', 'nature_damage',

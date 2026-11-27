@@ -3,7 +3,8 @@
 rank.js is the source of truth: the Gear Finder page and the in-game addon (tools/gen_addon_data.mjs) both use it.
 This module is the only Python copy. The stat-weight simulation (site/gear/stat_weights_sim.txt, Hunter re-pick loop)
 and the weapon-pick search (tools/gear_weapons.py) use it. tools/gear_rank_check.py checks that it ranks exactly like
-rank.js for every spec, level, faction and source setting: run it after changing either file.
+rank.js for every spec, level, faction and source setting: run it after changing either file. Its class and spec
+tables come from tools/classes.py (tools/data/classes.json).
 
 Items are data.json rows (the 'gear' layout), read by field name: it[G.equip] (tools/items.py).
 """
@@ -12,50 +13,13 @@ import math
 
 from items import G, speed_of, sig_of
 
-CLASS_BIT = dict(Warrior=1, Paladin=2, Hunter=4, Rogue=8, Priest=16, Shaman=32, Mage=64, Warlock=128, Druid=256)
-# ---- what each class can use (Classic proficiencies) ----
-MELEE = {
-    'Warrior': {'oneHand': ['Axe', 'Mace', 'Sword', 'Dagger', 'Fist Weapon', 'Miscellaneous'], 'twoHand': ['Axe', 'Mace', 'Sword', 'Polearm', 'Staff']},
-    'Paladin': {'oneHand': ['Axe', 'Mace', 'Sword', 'Miscellaneous'], 'twoHand': ['Axe', 'Mace', 'Sword', 'Polearm']},
-    'Hunter': {'oneHand': ['Axe', 'Sword', 'Dagger', 'Fist Weapon', 'Miscellaneous'], 'twoHand': ['Axe', 'Sword', 'Polearm', 'Staff']},
-    'Rogue': {'oneHand': ['Sword', 'Mace', 'Dagger', 'Fist Weapon', 'Miscellaneous'], 'twoHand': []},
-    'Priest': {'oneHand': ['Mace', 'Dagger', 'Miscellaneous'], 'twoHand': ['Staff']},
-    'Shaman': {'oneHand': ['Axe', 'Mace', 'Dagger', 'Fist Weapon', 'Miscellaneous'], 'twoHand': ['Axe', 'Mace', 'Staff']},
-    'Mage': {'oneHand': ['Sword', 'Dagger', 'Miscellaneous'], 'twoHand': ['Staff']},
-    'Warlock': {'oneHand': ['Sword', 'Dagger', 'Miscellaneous'], 'twoHand': ['Staff']},
-    'Druid': {'oneHand': ['Mace', 'Dagger', 'Fist Weapon', 'Miscellaneous'], 'twoHand': ['Mace', 'Staff']},
-}
-RANGED_OK = {'Warrior': ['Bow', 'Gun', 'Crossbow', 'Thrown'], 'Hunter': ['Bow', 'Gun', 'Crossbow', 'Thrown'],
-             'Rogue': ['Bow', 'Gun', 'Crossbow', 'Thrown'], 'Priest': ['Wand'], 'Mage': ['Wand'], 'Warlock': ['Wand']}
-RELIC = {'Paladin': 'Libram', 'Shaman': 'Totem', 'Druid': 'Idol'}
-SHIELD = {'Warrior', 'Paladin', 'Shaman'}
-DUAL = {'Warrior', 'Rogue', 'Hunter'}
-# specs that fight with two one-handers: their #1 and #2 weapons are worn together and the Off Hand row is not used
-DUAL_SPECS = {'fury-warrior', 'combat-rogue', 'assassination-rogue', 'subtlety-rogue'}
-# specs built around a two-handed weapon: never an off-hand
-TWOHAND_SPECS = {'arms-warrior', 'retribution-paladin', 'enhancement-shaman', 'feral-dps-druid', 'feral-tank-druid'}
-# Hunters: their melee weapon is mostly a stat stick, so compare a two-hander with a pair of one-handers
-PAIR_OR_2H = {'Hunter'}
+# the class and spec tables (proficiencies, class bits, dual/two-hand specs, armor), from tools/data/classes.json;
+# rank.js keeps its own copy, checked by tools/classes_check.mjs
+from classes import CLASS_BIT, MELEE, RANGED_OK, RELIC, SHIELD, DUAL, DUAL_SPECS, TWOHAND_SPECS, PAIR_OR_2H, armor_ok, armor_tiers
 ARMOR_ROWS = ['Head', 'Shoulder', 'Chest', 'Wrist', 'Hands', 'Waist', 'Legs', 'Feet']
 ROWS = ['Head', 'Neck', 'Shoulder', 'Back', 'Chest', 'Wrist', 'Hands', 'Waist', 'Legs', 'Feet', 'Rings', 'Trinkets',
         'Weapon', 'Off Hand', 'Ranged']
 ONE = ('One-Hand', 'Main Hand', 'Off Hand (Weapon)')
-
-
-def armor_ok(cls, typ, L):
-    if not typ or typ in ('Cloth', 'Miscellaneous'): return True
-    if typ == 'Leather': return cls not in ('Priest', 'Mage', 'Warlock')
-    if typ == 'Mail': return cls in ('Warrior', 'Paladin') or (cls in ('Hunter', 'Shaman') and L >= 40)
-    if typ == 'Plate': return cls in ('Warrior', 'Paladin') and L >= 40
-    return True
-
-
-def armor_tiers(cls, L):
-    """Best armor type first; a slot falls back to the next type only if it has nothing of the better one."""
-    if cls in ('Warrior', 'Paladin'): return ['Plate', 'Mail', 'Leather', 'Cloth'] if L >= 40 else ['Mail', 'Leather', 'Cloth']
-    if cls in ('Hunter', 'Shaman'): return ['Mail', 'Leather', 'Cloth'] if L >= 40 else ['Leather', 'Cloth']
-    if cls in ('Rogue', 'Druid'): return ['Leather', 'Cloth']
-    return ['Cloth']
 
 
 def rows_for(it, S, L):
