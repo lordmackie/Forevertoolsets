@@ -4,13 +4,13 @@ usage:
   python tools/regen.py [STAGE ...] [--from STAGE] [--refactor] [--skip-lua]   run stages (default: all, in order)
   python tools/regen.py --check [--deep]          exit 1 if any stage is stale (its inputs or outputs changed)
   python tools/regen.py stamp [STAGE ...]         record the current files as up to date, without running anything
-  python tools/regen.py baseline                  before a refactor: golden reference + charts, Gear Finder and one-round
-                                                  weights snapshots
+  python tools/regen.py baseline                  before a refactor: charts, Gear Finder and one-round weights snapshots
+                                                  (the golden outputs' baseline is committed: tools/golden/baseline/)
 
 Stages, in this order (each reads the files listed in STAGES below and writes its outputs):
   model    no outputs. Gate: the Lua port equals the Python model (golden.py write from the current Python, then
-           run_golden.lua). With --refactor: golden.py check against the reference `baseline` wrote before the edit
-           (must be 0 different), then run_golden.lua against that reference.
+           run_golden.lua). With --refactor: golden.py check against the committed golden baseline
+           (tools/golden/baseline/, must be 0 different), then run_golden.lua against that baseline.
   weights  site/gear/data.json's stat weights and simulated weapon picks. One round = stat_weights.py --write,
            gear_weapons.py, wsim_tools.py write; rounds repeat until no #1 weapon pick changes, or the picks repeat
            an earlier round (a circle), at most 5 rounds. What still alternates is printed. With --refactor: writes
@@ -24,7 +24,9 @@ The first failing gate stops the run; nothing after it is written. A stage's ent
 (tools/data/regen_stamp.json, committed) is updated only after the stage and its gate passed.
 
 --check compares sha256 hashes (line endings ignored) of every stage's inputs and outputs with the stamp, and names
-each stale stage. --check --deep also reruns the stages whose output is deterministic (addon, charts) and compares,
+each stale stage; it also runs golden.py check against the committed golden baseline (about 20 s), so any change to
+the model's output fails it until it is fixed, or promoted on purpose (golden.py promote, in the same commit).
+--check --deep also reruns the stages whose output is deterministic (addon, charts) and compares,
 leaving the files as they were. Item refreshes (tools/item_refresh.py apply) change data.json, so --check then names
 `weights` and `addon`: run `regen.py --from weights`.
 Tools: Python children use this interpreter (use 3.12, as the site's Pyodide). Node: PATH, then C:\\Program Files\\nodejs.
@@ -36,7 +38,7 @@ import glob, hashlib, json, os, shutil, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 STAMP = os.path.join(HERE, 'data', 'regen_stamp.json')
-REF = os.path.join(HERE, 'golden', 'ref')                       # git-ignored; `baseline` writes its snapshots here
+REF = os.path.join(HERE, 'golden', 'ref')                       # git-ignored scratch; `baseline` writes its snapshots here
 CHART_PAGE = 'site/charts/index.html'
 CHART_LINES = ('  const D=', '  const HD=', '  const TD=')
 
@@ -172,9 +174,8 @@ def golden_lua(opts):
 
 # ---------- stages ----------
 def stage_model(opts):
-    if opts['refactor']:
-        if not os.path.exists(os.path.join(REF, 'outputs.jsonl')): raise GateFailed('--refactor: no golden reference; run `regen.py baseline` before the edit')
-        run(py('tools/golden/golden.py', 'check'), 'python tools/golden/golden.py check  (against the pre-edit reference)')
+    if opts['refactor']:                                         # unpacks the committed baseline into ref/ for the Lua gate
+        run(py('tools/golden/golden.py', 'check'), 'python tools/golden/golden.py check  (against the committed baseline)')
     else:
         run(py('tools/golden/golden.py', 'write'), 'python tools/golden/golden.py write  (reference from the current Python)')
     return golden_lua(opts)
@@ -274,10 +275,23 @@ def check(deep):
             print(f'STALE {s}: ' + '; '.join(diff[:6]) + (f'; and {len(diff) - 6} more' if len(diff) > 6 else ''))
         else:
             print(f'ok    {s}')
+    bad += golden_check()
     if deep:
         bad += deep_addon() + deep_charts()
     if bad: print(f'{bad} stale. Rerun the stale stages: python tools/regen.py --from <first stale stage>')
     return 1 if bad else 0
+
+
+def golden_check():
+    """golden.py check against the committed baseline (tools/golden/baseline/): the model's outputs are unchanged."""
+    r = subprocess.run(py(tool('golden/golden.py'), 'check'), cwd=ROOT, capture_output=True, encoding='utf-8')
+    last = ((r.stdout or '').strip() or (r.stderr or '').strip() or 'no output').splitlines()[-1]   # the summary, or why it stopped
+    if r.returncode:
+        diffs = [l for l in (r.stdout or '').splitlines() if l.startswith('DIFF')][:3]
+        print('STALE golden: ' + '; '.join(diffs + [last]) + '. Fix it, or promote on purpose: python tools/golden/golden.py promote')
+        return 1
+    print(f'ok    golden ({last})')
+    return 0
 
 
 def deep_addon():
@@ -305,14 +319,15 @@ def deep_charts():
 
 
 def baseline():
-    run(py('tools/golden/golden.py', 'write'), 'python tools/golden/golden.py write')
+    os.makedirs(REF, exist_ok=True)                              # the golden outputs' baseline is committed, not written here
     open(os.path.join(REF, 'charts_before.json'), 'w', encoding='utf-8').write(
         run(py(tool('run_charts.py')), 'python tools/run_charts.py > tools/golden/ref/charts_before.json', capture=True))
     open(os.path.join(REF, 'gear_before.json'), 'w', encoding='utf-8').write(
         run([node(), tool('gear_snapshot.mjs')], 'node tools/gear_snapshot.mjs > tools/golden/ref/gear_before.json', capture=True))
     print('  $ one weights round on a copy of data.json > tools/golden/ref/weights_before.json  (about 1.5 min)', flush=True)
     open(WEIGHTS_BEFORE, 'w', encoding='utf-8', newline='\n').write(weights_one_round())
-    print('baseline written to tools/golden/ref/. After the edit: python tools/regen.py --refactor')
+    print('baseline written to tools/golden/ref/ (golden outputs: the committed tools/golden/baseline/). '
+          'After the edit: python tools/regen.py --refactor')
 
 
 def gear_same(when):
