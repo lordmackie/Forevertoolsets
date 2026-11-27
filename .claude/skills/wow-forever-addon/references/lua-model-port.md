@@ -50,6 +50,6 @@ Also: Python evaluates dict-literal dispatch (`{...}[mode]()` / `.get(cls)`) —
 - Expected non-zero results (all classes ported, 2026-11-24): worst relative difference ~2e-16 where the model calls `math.exp`
   (Hunter Deadly Aspects, Warrior Deep Wounds): Lua's and Python's C math libraries can differ in the last bit when they are
   different builds (Windows); on the Mac both use the system libm and it was 0. Far inside the 1e-9 tolerance.
-- Sheet text uses `Py.f1` (Python's `.1f`: exact ties like 11.25 round to even; Microsoft's C runtime rounds them away).
-  With the choco Lua 5.1 (old msvcrt.dll printf, not correctly rounded) one case still fails: a level-9 default weapon's
-  `Main hand 1.5 DPS` vs `1.4` (the value is just below 1.45). That is the test Lua's C runtime, not the addon.
+- Sheet text uses `Py.f1` and `Py.round1` (Python's `.1f` and `round(x, 1)`: the exact binary value, ties to even). They
+  don't use printf's `%.1f`, because Microsoft's old C runtime (choco Lua 5.1 and WoW on Windows) misrounds it, e.g. a
+  level-9 bare-hands weapon's 1.4499… as `1.5`. Don't format sheet decimals with `string.format("%.1f")`.
