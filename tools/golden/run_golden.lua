@@ -9,12 +9,17 @@ package.path = ROOT .. "/tools/golden/?.lua;" .. package.path
 local J = require("json")
 local ADDON = ROOT .. "/addon/ForeverToolset/"
 
-local ns = {}
-for _, f in ipairs({ "Data/ModelData.lua", "Model/Py.lua", "Model/Lp.lua", "Model/Core.lua", "Model/Priest.lua", "Model/Mage.lua",
-  "Model/Ret60.lua", "Model/Tank60.lua", "Model/Paladin.lua", "Model/Heal.lua", "Model/Druid.lua", "Model/Shaman.lua", "Model/Warrior.lua", "Model/Hunter.lua", "Model/Rogue.lua", "Model/Warlock.lua",
-  "Model/Engine.lua" }) do
-  assert(loadfile(ADDON .. f))("ForeverToolset", ns)
+-- The model's files in the addon's load order: the .toc's Data\ModelData.lua and Model\*.lua lines (the .toc is the one
+-- hand-written list of the addon's files).
+local ns, nload = {}, 0
+for l in io.lines(ADDON .. "ForeverToolset.toc") do
+  l = l:gsub("%s+$", "")
+  if l == "Data\\ModelData.lua" or l:match("^Model\\[^\\]+%.lua$") then
+    assert(loadfile(ADDON .. l:gsub("\\", "/")))("ForeverToolset", ns)
+    nload = nload + 1
+  end
 end
+assert(nload > 1, "no model files found in ForeverToolset.toc")
 local M, E, Py = ns.Model, ns.Engine, ns.Py
 
 local only = {}

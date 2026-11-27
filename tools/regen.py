@@ -4,7 +4,8 @@ usage:
   python tools/regen.py [STAGE ...] [--from STAGE] [--refactor] [--skip-lua]   run stages (default: all, in order)
   python tools/regen.py --check [--deep]          exit 1 if any stage is stale (its inputs or outputs changed)
   python tools/regen.py stamp [STAGE ...]         record the current files as up to date, without running anything
-  python tools/regen.py baseline                  before a refactor: golden reference + charts and Gear Finder snapshots
+  python tools/regen.py baseline                  before a refactor: golden reference + charts, Gear Finder and one-round
+                                                  weights snapshots
 
 Stages, in this order (each reads the files listed in STAGES below and writes its outputs):
   model    no outputs. Gate: the Lua port equals the Python model (golden.py write from the current Python, then
@@ -12,7 +13,9 @@ Stages, in this order (each reads the files listed in STAGES below and writes it
            (must be 0 different), then run_golden.lua against that reference.
   weights  site/gear/data.json's stat weights and simulated weapon picks. One round = stat_weights.py --write,
            gear_weapons.py, wsim_tools.py write; rounds repeat until no #1 weapon pick changes, or the picks repeat
-           an earlier round (a circle), at most 5 rounds. What still alternates is printed.
+           an earlier round (a circle), at most 5 rounds. What still alternates is printed. With --refactor: writes
+           nothing; one round runs on a copy of data.json and must equal the `baseline` snapshot (one round from a
+           fixed data.json is repeatable; the whole stage is not, because the picks circle).
   addon    addon/ForeverToolset/Data/*.lua (gen_addon_data.mjs). Gate: addon_test.mjs.
   charts   the DPS Charts arrays in site/charts/index.html (run_charts.py --write). With --refactor: the output must
            equal the `baseline` snapshot.
@@ -187,17 +190,45 @@ def picks(data_path):
             for k, lv in D['wsim'].items() for L, rows in lv.items()}
 
 
+DATA = os.path.join(ROOT, 'site', 'gear', 'data.json')
+WEIGHTS_BEFORE = os.path.join(REF, 'weights_before.json')
+
+
+def weights_round(data, work, rnd):
+    """One round of the weights stage on the data.json at `data` (rewritten in place); scratch files go to `work`."""
+    run(py(tool('stat_weights.py'), data, '--write'), 'python tools/stat_weights.py --write  (about a minute)', cwd=work, capture=True)
+    out = os.path.join(work, f'wsim{rnd}.json')
+    run(py(tool('gear_weapons.py'), out, '--data', data), 'python tools/gear_weapons.py  (about 20 s)', cwd=work, capture=True)
+    return run(py(tool('wsim_tools.py'), 'write', data, out, data), 'python tools/wsim_tools.py write', cwd=work, capture=True).strip()
+
+
+def weights_one_round():
+    """site/gear/data.json after one weights round, run on a temp copy (the real file is not touched). Unlike the
+    whole stage, one round from a fixed data.json is repeatable, so `baseline` records it and --refactor compares it."""
+    work = tempfile.mkdtemp(prefix='fts-regen-')
+    try:
+        data = os.path.join(work, 'data.json')
+        shutil.copy(DATA, data)
+        weights_round(data, work, 1)
+        return open(data, 'rb').read().replace(b'\r\n', b'\n').decode('utf-8')
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def stage_weights(opts):
-    data = os.path.join(ROOT, 'site', 'gear', 'data.json')
+    if opts['refactor']:                                         # compare only: a refactor writes no new weights
+        if not os.path.exists(WEIGHTS_BEFORE): raise GateFailed('--refactor: no weights snapshot; run `regen.py baseline` before the edit')
+        print('  one round on a copy of data.json (the whole stage circles, so it is not rerun under --refactor)')
+        if weights_one_round() != open(WEIGHTS_BEFORE, encoding='utf-8').read():
+            raise GateFailed('--refactor: one weights round gives other stat weights or picks than the baseline')
+        return
+    data = DATA
     work = tempfile.mkdtemp(prefix='fts-regen-')                 # stat_weights.py and the search write scratch files
     try:
         history = [picks(data)]
         for rnd in range(1, MAX_ROUNDS + 1):
             print(f'  round {rnd}')
-            run(py(tool('stat_weights.py'), data, '--write'), 'python tools/stat_weights.py --write  (about a minute)', cwd=work, capture=True)
-            out = os.path.join(work, f'wsim{rnd}.json')
-            run(py(tool('gear_weapons.py'), out, '--data', data), 'python tools/gear_weapons.py  (about 20 s)', cwd=work, capture=True)
-            print('   ', run(py(tool('wsim_tools.py'), 'write', data, out, data), 'python tools/wsim_tools.py write', cwd=work, capture=True).strip())
+            print('   ', weights_round(data, work, rnd))
             now = history[-1]
             new = picks(data)
             moved = sorted(k for k in new if new[k] != now.get(k))
@@ -279,7 +310,16 @@ def baseline():
         run(py(tool('run_charts.py')), 'python tools/run_charts.py > tools/golden/ref/charts_before.json', capture=True))
     open(os.path.join(REF, 'gear_before.json'), 'w', encoding='utf-8').write(
         run([node(), tool('gear_snapshot.mjs')], 'node tools/gear_snapshot.mjs > tools/golden/ref/gear_before.json', capture=True))
+    print('  $ one weights round on a copy of data.json > tools/golden/ref/weights_before.json  (about 1.5 min)', flush=True)
+    open(WEIGHTS_BEFORE, 'w', encoding='utf-8', newline='\n').write(weights_one_round())
     print('baseline written to tools/golden/ref/. After the edit: python tools/regen.py --refactor')
+
+
+def gear_same(when):
+    before = os.path.join(REF, 'gear_before.json')
+    if not os.path.exists(before): raise GateFailed('--refactor: no Gear Finder snapshot; run `regen.py baseline` before the edit')
+    if run([node(), tool('gear_snapshot.mjs')], f'node tools/gear_snapshot.mjs  (compare with the baseline, {when})', capture=True) != open(before, encoding='utf-8').read():
+        raise GateFailed(f'--refactor: the Gear Finder snapshot differs from the baseline ({when})')
 
 
 def main(argv):
@@ -308,11 +348,7 @@ def main(argv):
     opts = dict(refactor='--refactor' in flags, skip_lua='--skip-lua' in flags)
     try:
         pre_gate()
-        if opts['refactor']:                                     # a refactor also leaves the Gear Finder page identical
-            before = os.path.join(REF, 'gear_before.json')
-            if not os.path.exists(before): raise GateFailed('--refactor: no Gear Finder snapshot; run `regen.py baseline` before the edit')
-            if run([node(), tool('gear_snapshot.mjs')], 'node tools/gear_snapshot.mjs  (compare with the baseline)', capture=True) != open(before, encoding='utf-8').read():
-                raise GateFailed('--refactor: the Gear Finder snapshot differs from the baseline')
+        if opts['refactor']: gear_same('before the stages')     # a refactor also leaves the Gear Finder page identical
         for s in stages:
             print(f'stage: {s}')
             if RUN[s](opts) is False:                            # a gate was skipped: not stamped as checked
@@ -320,6 +356,7 @@ def main(argv):
                 continue
             save_stamp([s])
             print(f'  ok, stamped {s}')
+        if opts['refactor']: gear_same('after the stages')      # ...and no stage changed it
     except GateFailed as e:
         print(f'FAILED: {e}. Stopped; later stages were not run.', file=sys.stderr)
         return 1

@@ -10,7 +10,7 @@ tools/run_charts.py calls it (own rotation, chart mode, Survival may go ranged),
 exact JSON strings (floats round-trip exactly), so "identical" means bit-identical. ref/payloads.jsonl is also the
 input for the Lua port's runner.
 """
-import argparse, importlib, json, os, shutil, sys, tempfile, time
+import argparse, json, os, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
@@ -18,6 +18,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(1, os.path.join(ROOT, 'tools'))
 import payloads as P
 import chart_builds
+import calc_model as CM           # tools/calc_model.py: the one loader of the model (fresh import from --src)
 
 
 def chart_rows():
@@ -27,19 +28,8 @@ def chart_rows():
             for k, (cls, tal) in chart_builds.B.items()]
 
 
-def load_model(src):
-    tmp = tempfile.mkdtemp(prefix='fts-model-')
-    for f in os.listdir(src):
-        shutil.copy(os.path.join(src, f), os.path.join(tmp, f[:-4] if f.endswith('.py.txt') else f))
-    sys.path.insert(0, tmp)
-    for m in ('engine', 'model', 'heal', 'lp', 'ret60', 'tank60'):
-        sys.modules.pop(m, None)
-    engine = importlib.import_module('engine')
-    return engine, sys.modules['model']
-
-
 def run(src):
-    engine, M = load_model(src)
+    engine, M, _ = CM.load(src)
     cases = P.build()
     out = []
     t0 = time.perf_counter()

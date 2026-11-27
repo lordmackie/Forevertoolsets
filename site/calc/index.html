@@ -462,9 +462,12 @@ async function boot(){
           return new Response(a,{status:200,headers:{'content-type':'application/zip'}});});};
     py=await Promise.race([loadPyodide({indexURL:base}),new Promise((_,rej)=>setTimeout(()=>rej(new Error('timed out after 90 s')),90000))]);
     window.fetch=realFetch;
-    const files=['model.py','ret60.py','tank60.py','heal.py','lp.py','engine.py','ranks.json','learn.json','rankcast.json'];
+    // py/manifest.json lists the model's files as they are on disk; a .py.txt file is written out as .py
+    const get=f=>fetch('py/'+f).then(r=>{if(!r.ok)throw new Error(f);return r.text();});
+    const files=JSON.parse(await get('manifest.json'));
+    const texts=await Promise.all(files.map(get));
     py.FS.mkdirTree('/calc');
-    for(const f of files){const t=await fetch('py/'+f+(f.endsWith('.py')?'.txt':'')).then(r=>{if(!r.ok)throw new Error(f);return r.text();});py.FS.writeFile('/calc/'+f,t);}
+    files.forEach((f,i)=>py.FS.writeFile('/calc/'+(f.endsWith('.py.txt')?f.slice(0,-4):f),texts[i]));
     py.runPython("import sys; sys.path.insert(0,'/calc'); import engine");
     $('load').className='load ok'; $('load').querySelector('span').textContent='Calculator ready';
     $('calc').disabled=false; $('calc2').disabled=false;
