@@ -30,6 +30,7 @@ def pool_scale():
     return FIGHT / SUSTAIN_WINDOW if SUSTAIN and FIGHT < ST_FIGHT else 1.0
 B, G = {}, {}                  # filled by the engine: B[key] = (class, talents), G[key] = gear (stats, mh, oh, ranged, wand)
 RANKS = json.load(open(os.path.join(HERE, 'ranks.json')))
+TABLES = json.load(open(os.path.join(HERE, 'tables.json')))['model']   # this module's data tables (sources in tables.json's _notes)
 LV = 60                        # character level (the engine sets it)
 CLS = ['warrior']              # class whose spell ranks R() reads (set by char())
 TGT = {}
@@ -53,21 +54,10 @@ def set_level(level):
 
 
 # Abilities a talent teaches (from Wowhead's WoW Forever talent and spell data): unknown without the talent.
-TALENT_SPELLS = {
-    'warrior': {'Bloodthirst', 'Mortal Strike', 'Shield Slam'},
-    'paladin': {'Holy Shield', 'Holy Shock', "Light's Vigil", 'Seal of Command'},
-    'hunter': {'Counterattack', 'Sniper Shot', 'Summon Hawk', 'Trueshot Aura'},
-    'rogue': {'Death Mark', 'Mutilate'},
-    'priest': {'Blackout', 'Holy Nova', 'Mind Flay', 'Penance', 'Prayer of Mending'},
-    'shaman': {'Mana Tide Totem', 'Riptide'},
-    'mage': {'Arcane Blast', 'Arcane Wrath', 'Blast Wave', 'Ice Barrier', 'Ice Lance', 'Pyroblast'},
-    'warlock': {'Conflagrate', 'Incinerate', 'Shadowburn', 'Siphon Life'},
-    'druid': {'Insect Swarm', 'Lacerate', 'Primal Bite', 'Wild Growth'},
-}
+TALENT_SPELLS = {c: set(v) for c, v in TABLES['TALENT_SPELLS'].items()}
 CUR_TAL = [{}]      # the talents of the build being calculated (set by the calculator)
 TANK_DMG = {}       # the damage (dps, breakdown) of each tank threat rotation, by target name - set by the threat models
 LEARN = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'learn.json')))   # first-learned level of every spell
-LEARN['rogue']['Instant Poison'] = 20          # poisons: not in the Forever spell list; Classic gives them at level 20
 
 
 def K(spell, cls=None):
@@ -107,13 +97,11 @@ def lin(power=1.0):
 
 
 set_level(60)
-BASE = {'Paladin': (105, 65, 100, 70, 82), 'Warrior': (120, 80, 110, 30, 45), 'Rogue': (80, 130, 75, 35, 50), 'Hunter': (55, 130, 90, 65, 70),
-        'Shaman': (95, 55, 105, 85, 95), 'Mage': (30, 35, 45, 125, 120), 'Priest': (35, 40, 50, 120, 125),
-        'Warlock': (45, 50, 65, 110, 115), 'Druid': (65, 55, 70, 100, 110)}
-AGI_CRIT = {'Warrior': 20, 'Rogue': 29, 'Hunter': 53, 'Shaman': 20, 'Druid': 20}
-MELEE_BASE_CRIT = {'Shaman': 1.7, 'Druid': 0.9}
-SPELL_CRIT = {'Mage': (0.2, 59.5), 'Priest': (0.8, 59.2), 'Warlock': (1.7, 60.6), 'Druid': (1.8, 60), 'Shaman': (2.3, 59.2)}
-AMMO_DPS = 17.5     # Thorium-grade ammunition (Classic)
+BASE = TABLES['BASE']                       # class -> (strength, agility, stamina, intellect, spirit) at level 60
+AGI_CRIT = TABLES['AGI_CRIT']
+MELEE_BASE_CRIT = TABLES['MELEE_BASE_CRIT']
+SPELL_CRIT = TABLES['SPELL_CRIT']           # class -> (base %, intellect per 1%)
+AMMO_DPS = TABLES['AMMO_DPS']               # Thorium-grade ammunition (Classic)
 
 
 def lp_alloc(items, budget, gcd_budget=1.0):
@@ -703,20 +691,9 @@ def hunter(key, tname):
 # =====================================================================
 # MAGE / PRIEST / WARLOCK / CASTER SHAMAN AND DRUID / HEALERS
 # =====================================================================
-COST = {   # mana per cast at level 60 (Wowhead WoW Forever tooltips)
-    'Fireball': 410, 'Frostfire Bolt': 370, 'Fire Blast': 340, 'Pyroblast': 440, 'Scorch': 150, 'Blast Wave': 545,
-    'Flamestrike': 990, 'Arcane Explosion': 390, 'Frostbolt': 290, 'Ice Lance': 160, 'Cone of Cold': 555, 'Blizzard': 1400,
-    'Arcane Missiles': 655, 'Arcane Wrath': 395, 'Arcane Blast': 0.15 * 1213,
-    'Shadow Word: Pain': 470, 'Shadow Word: Pain x4': 4 * 470, 'Devouring Plague': 985, 'Mind Blast': 350, 'Shadow Word: Death': 340,
-    'Mind Flay': 205, 'Penance': 385, 'Holy Fire': 255, 'Smite': 280, 'Holy Nova': 750,
-    'Corruption': 340, 'Bane of Agony': 215, 'Bane of Doom': 300, 'Siphon Life': 365, 'Wrack': 200, 'Shadow Bolt': 380,
-    'Searing Pain (Demonic Brand)': 168, 'Immolate': 380, 'Conflagrate': 255, 'Shadowburn': 365, 'Incinerate': 325,
-    'Hellfire': 1300, 'Rain of Fire': 1185,
-    'Flame Shock': 410, 'Earth Shock': 450, 'Chain Lightning': 495, 'Lightning Bolt': 220, 'Magma Totem': 650, 'Fire Nova': 375,
-    'Moonfire': 375, 'Moonfire x4': 4 * 375, 'Insect Swarm': 160, 'Insect Swarm x4': 4 * 160, 'Starfire': 340, 'Wrath': 120, 'Wrath + 2 Starfire (Eclipse)': 120 + 2 * 340,
-    'Hurricane': 1495}
-BASE_MANA = {'Mage': 1213, 'Priest': 1436, 'Warlock': 1093, 'Druid': 1244, 'Shaman': 1240, 'Hunter': 1342}
-REGEN = {'Mage': (13, 4), 'Priest': (13, 4), 'Warlock': (15, 5), 'Druid': (15, 5), 'Shaman': (15, 5), 'Hunter': (15, 5)}
+COST = TABLES['COST']             # mana per cast at level 60 (Wowhead WoW Forever tooltips; formulas in tables.json's _notes)
+BASE_MANA = TABLES['BASE_MANA']
+REGEN = TABLES['REGEN']           # class -> (base, spirit divisor)
 
 
 def cost_mult(key, T, crit=0.0):

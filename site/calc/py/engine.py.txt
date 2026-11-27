@@ -3,39 +3,16 @@
 Runs the same models as the DPS Charts (model.py, ret60.py, tank60.py, heal.py), with spell ranks, base stats and enemies
 for the character's level. Level = 9 + talent points spent (no talents: level 9), capped at 60 (51 points).
 """
-import json, math
+import json, math, os
 import model as M
 import heal as H
 
-SPECS = {   # rotations each class can use: (key, label, kind)
-    'Warrior': [('arms-warrior', 'Battle Stance (Overpower, Mortal Strike, Slam)', 'dps'),
-                ('fury-warrior', 'Berserker Stance (Bloodthirst, Whirlwind)', 'dps'),
-                ('protection-warrior', 'Defensive Stance (Shield Slam, Revenge)', 'tank')],
-    'Paladin': [('retribution-paladin', 'Seals, Judgement, Holy Strike, Consecration', 'dps'),
-                ('holy-paladin', 'Seals, Judgement, Holy Shock', 'dps'),
-                ('protection-paladin', 'Righteous Fury, Holy Shield, Holy Strike', 'tank')],
-    'Hunter': [('beast-mastery-hunter', 'Ranged: Auto Shot, Aimed and Arcane Shot, pet', 'dps'),
-               ('survival-hunter', 'Melee: Raptor Strike, Mongoose Bite, pet', 'dps')],
-    'Rogue': [('combat-rogue', 'Builders, Slice and Dice, Eviscerate', 'dps')],
-    'Priest': [('shadow-priest', 'Shadow: Shadow Word: Pain, Mind Blast, Mind Flay', 'dps'),
-               ('holy-priest', 'Holy: Holy Fire, Smite', 'dps')],
-    'Shaman': [('elemental-shaman', 'Caster: Lightning Bolt, shocks, totems', 'dps'),
-               ('enhancement-shaman', 'Melee: Windfury, Stormstrike, totems', 'dps')],
-    'Mage': [('fire-mage', 'Fire: Fireball, Fire Blast, Pyroblast', 'dps'),
-             ('frost-mage', 'Frost: Frostbolt, Ice Lance', 'dps'),
-             ('arcane-mage', 'Arcane: Arcane Blast, Arcane Missiles', 'dps')],
-    'Warlock': [('affliction-warlock', 'Affliction: DoTs, Wrack or Shadow Bolt', 'dps'),
-                ('demonology-warlock', 'Demonology: DoTs, Searing Pain, Shadow Bolt', 'dps'),
-                ('destruction-warlock', 'Destruction: Immolate, Conflagrate, Incinerate', 'dps')],
-    'Druid': [('balance-druid', 'Caster: Moonfire, Starfire or Wrath', 'dps'),
-              ('feral-dps-druid', 'Cat Form: Shred or Claw, Rake, Rip', 'dps'),
-              ('feral-tank-druid', 'Bear Form: Maul, Lacerate, Swipe', 'tank')],
-}
+TABLES = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tables.json')))['engine']
+SPECS = TABLES['SPECS']     # rotations each class can use: (key, label, kind); the first is the sheet's and wins ties
 FN = {'Warrior': M.warrior, 'Rogue': M.rogue, 'Hunter': M.hunter, 'Mage': M.mage, 'Priest': M.priest, 'Warlock': M.warlock,
       'Shaman': M.shaman, 'Druid': M.druid, 'Paladin': M.paladin}
-TANK = {'Warrior': 'protection-warrior', 'Paladin': 'protection-paladin', 'Druid': 'feral-tank-druid', 'Shaman': 'enhancement-shaman'}
-HEALER = {'Paladin': ['holy-paladin'], 'Priest': ['holy-priest', 'discipline-priest'], 'Shaman': ['restoration-shaman'],
-          'Druid': ['restoration-druid']}
+TANK = TABLES['TANK']
+HEALER = TABLES['HEALER']
 ROLES = {c: ['dps'] + (['tank'] if c in TANK else []) + (['heal'] if c in HEALER else []) for c in SPECS}
 
 

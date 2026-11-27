@@ -10,9 +10,10 @@ ns.Heal = H
 
 H.FIGHT = 120.0
 H.PARTY = 1
-H.BASE_MANA = { Paladin = 1512, Priest = 1436, Shaman = 1240, Druid = 1244 }
-H.REGEN = { Paladin = { 15, 5 }, Priest = { 13, 4 }, Shaman = { 15, 5 }, Druid = { 15, 5 } }
-H.SPELL_CRIT = { Paladin = { 3.3, 54 }, Priest = { 0.8, 59.2 }, Shaman = { 2.3, 59.2 }, Druid = { 1.8, 60 } }
+local D = ns.ModelData     -- heal's tables (tables.json "heal"), kept apart from the model's
+H.BASE_MANA = D.heal.BASE_MANA
+H.REGEN = D.heal.REGEN
+H.SPELL_CRIT = D.heal.SPELL_CRIT
 
 local function Ra(name, talent) return M.R(name, nil, nil, talent or false) end
 local function Rc(name)
