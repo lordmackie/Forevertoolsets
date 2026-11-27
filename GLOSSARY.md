@@ -22,6 +22,24 @@ _Avoid_: selection policy, pool
 The model's view of gear: summed stats plus main-hand, off-hand, ranged, wand and shield.
 _Avoid_: gear set, loadout (when you mean the model input)
 
+**Gear entry**:
+One worn item as the model's input, `{slot, equip, type, stats, speed}`; a list of them becomes the **Gear profile**. Python builds one from an **Item row** with `items.gear_entry`.
+_Avoid_: gear item, payload item
+
+### Items
+
+**Item row**:
+One item as stored on disk: a compact array whose fields are read by name, in one of two **Layouts**.
+_Avoid_: item tuple, record (when you mean the stored array)
+
+**Layout**:
+The order of an **Item row**'s fields. *Gear* is the Gear Finder's `data.json` items; *calc* is the Build Calculator's `items.json`. Both are listed in `tools/data/item_fields.json`.
+_Avoid_: schema, format
+
+**Equip**:
+The slot an item goes into as the game names it (`Head`, `One-Hand`, `Off Hand (Shield)`). Not the calculator's or the Gear Finder's own slot or row (`Finger 1`, `Rings`).
+_Avoid_: slot (when you mean the item's own)
+
 ### How it is measured
 
 **Fight mode**:

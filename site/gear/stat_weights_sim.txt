@@ -162,8 +162,7 @@ def dress(key, L):
             oh = next((x for x in rows['Off Hand'] if x[1][G.name] != w[G.name]), None) if w[G.equip] != 'Two-Hand' else None
             gear['Weapon'], gear['Off Hand'] = [w], ([oh[1]] if oh else [])
     slot = {'Weapon': 'Main Hand', 'Off Hand': 'Off Hand', 'Ranged': 'Ranged'}
-    items = [dict(slot=slot.get(r, 'Body'), equip=it[G.equip], type=it[G.type], stats=dict(it[G.stats]), speed=IT.speed_of(it) or 0)
-             for r in GR.ROWS for it in gear[r]]
+    items = [IT.gear_entry(it, G, slot.get(r, 'Body')) for r in GR.ROWS for it in gear[r]]
     return items, {r: [it[G.name] for it in gear[r]] for r in GR.ROWS}
 
 

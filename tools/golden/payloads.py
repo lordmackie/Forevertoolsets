@@ -7,7 +7,7 @@ import json, os, random, sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
-from items import C     # calc items.json rows, read by field name
+from items import C, gear_entry     # calc items.json rows, read by field name
 SITE = os.path.join(ROOT, 'site', 'calc')
 TD = json.load(open(os.path.join(SITE, 'talents.json')))['classes']
 ITEMS = json.load(open(os.path.join(SITE, 'items.json')))
@@ -68,7 +68,7 @@ def pick_gear(c, L, arch, two_hand=None):
     best = lambda cands: max(cands, key=lambda it: (score(it, arch), -it[C.id])) if cands else None
     gear = []
     def add(slot, it):
-        if it: gear.append(dict(slot=slot, equip=it[C.equip], type=it[C.type], stats=it[C.stats], speed=it[C.speed]))
+        if it: gear.append(gear_entry(it, C, slot))
     for sl in ['Head', 'Shoulder', 'Chest', 'Wrist', 'Hands', 'Waist', 'Legs', 'Feet']:
         add(sl, best([it for it in ok(sl) if armor_ok(c, it[C.type], L)]))
     for sl in ['Neck', 'Back']: add(sl, best(ok(sl)))

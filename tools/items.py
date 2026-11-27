@@ -37,6 +37,15 @@ def sig_of(it):
     return (it[G.equip], it[G.type], speed_of(it), tuple(sorted(it[G.stats].items())))
 
 
+def gear_entry(row, layout, slot):
+    """An item row (layout G or C) as one entry of the model's gear list, {slot, equip, type, stats, speed}: what
+    engine.gear_profile reads and site/calc/index.html's calculate() sends. slot is the calculator's slot; only
+    'Main Hand', 'Off Hand' and 'Ranged' change how the item counts, any other slot just adds its stats. speed is 0
+    on items without one. stats is a copy, so the caller may change it."""
+    speed = (speed_of(row) or 0) if layout is G else row[C.speed]
+    return dict(slot=slot, equip=row[layout.equip], type=row[layout.type], stats=dict(row[layout.stats]), speed=speed)
+
+
 def _ints(stats):                                 # calc items.json writes whole numbers as ints
     return {k: (int(v) if float(v) == int(v) else v) for k, v in stats.items()}
 
