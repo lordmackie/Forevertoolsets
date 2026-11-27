@@ -32,9 +32,7 @@ function H.stats(key)
   local s = M.char(key)
   local T = M.Tget(s.tal)
   local cls = s.cls
-  local imult = 1 + 0.02 * (T("Divine Intellect", 0) + T("Mental Strength", 0) + T("Ancestral Knowledge", 0) + T("Heart of the Wild", 0))
-  s.intellect = s.intellect * imult
-  s.spirit = s.spirit * (1 + 0.05 * T("Living Spirit", 0))
+  M.talent_stat_mults(s, T)
   M.CLS[1] = cls:lower()
   if cls == "Paladin" then s.mp5 = s.mp5 + 40 * M.R("Blessing of Wisdom", nil, "paladin") end
   local b, per = H.SPELL_CRIT[cls][1], H.SPELL_CRIT[cls][2]

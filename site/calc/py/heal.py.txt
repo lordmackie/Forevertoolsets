@@ -39,9 +39,7 @@ def stats(key):
     s = A.char(key)
     T = s['tal'].get
     cls = s['cls']
-    imult = 1 + 0.02 * (T('Divine Intellect', 0) + T('Mental Strength', 0) + T('Ancestral Knowledge', 0) + T('Heart of the Wild', 0))
-    s['intellect'] *= imult
-    s['spirit'] *= 1 + 0.05 * T('Living Spirit', 0)
+    A.talent_stat_mults(s, T)
     A.CLS[0] = cls.lower()
     if cls == 'Paladin': s['mp5'] += 40 * A.R('Blessing of Wisdom', cls='paladin')        # Blessing of Wisdom on himself
     b, per = SPELL_CRIT[cls]

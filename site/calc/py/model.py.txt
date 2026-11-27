@@ -151,6 +151,14 @@ def char(key, extra=None):
     return s
 
 
+def talent_stat_mults(s, T):
+    """Intellect and spirit talents on char()'s stats, in place (T: the build's talents.get). Each intellect talent
+    belongs to one class, so one factor covers them all."""
+    s['intellect'] *= 1 + 0.02 * (T('Divine Intellect', 0) + T('Mental Strength', 0) + T('Ancestral Knowledge', 0)
+                                  + T('Heart of the Wild', 0) + T('Arcane Mind', 0))
+    s['spirit'] *= 1 + 0.05 * T('Living Spirit', 0)
+
+
 def spell_power(s, school=None):
     sp = s['spell_power'] + s['spell_damage'] + s['spell_healing'] / 3          # Forever: +healing gives 1/3 as damage
     if school: sp += s.get(school + '_damage', 0)

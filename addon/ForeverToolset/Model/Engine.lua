@@ -53,11 +53,7 @@ function E.sheet(cls, talents, prof, level, mode)
   local key = E.SPECS[cls][1][1]
   M.B[key] = { cls:lower(), talents }; M.G[key] = prof
   local s = M.char(key)
-  local T = M.Tget(talents)
-  for _, t_ in ipairs({ "Divine Intellect", "Mental Strength", "Ancestral Knowledge", "Heart of the Wild", "Arcane Mind" }) do
-    if truthy(T(t_)) then s.intellect = s.intellect * (1 + 0.02 * T(t_)) end
-  end
-  if truthy(T("Living Spirit")) then s.spirit = s.spirit * (1 + 0.05 * T("Living Spirit")) end
+  M.talent_stat_mults(s, M.Tget(talents))
   local ap
   if cls == "Warrior" or cls == "Paladin" or cls == "Shaman" then ap = 3 * level - 20 + 2 * s.strength
   elseif cls == "Rogue" or cls == "Hunter" then ap = 2 * level - 20 + s.strength + s.agility

@@ -147,6 +147,14 @@ function M.char(key, extra)
   return s
 end
 
+-- Intellect and spirit talents on char()'s stats, in place (T: M.Tget of the build's talents). Each intellect talent
+-- belongs to one class, so one factor covers them all.
+function M.talent_stat_mults(s, T)
+  s.intellect = s.intellect * (1 + 0.02 * (T("Divine Intellect", 0) + T("Mental Strength", 0) + T("Ancestral Knowledge", 0)
+    + T("Heart of the Wild", 0) + T("Arcane Mind", 0)))
+  s.spirit = s.spirit * (1 + 0.05 * T("Living Spirit", 0))
+end
+
 -- tal.get: T(name) is nil when the talent isn't taken; T(name, 0) gives the default
 function M.Tget(tal) return function(name, d) local v = tal[name] if v == nil then return d end return v end end
 

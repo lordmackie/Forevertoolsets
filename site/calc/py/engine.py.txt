@@ -53,11 +53,8 @@ def sheet(cls, talents, prof, level, mode='elite'):
     key = SPECS[cls][0][0]
     M.B[key] = (cls.lower(), talents); M.G[key] = prof
     s = M.char(key)
-    T = talents.get
-    for t_ in ('Divine Intellect', 'Mental Strength', 'Ancestral Knowledge', 'Heart of the Wild', 'Arcane Mind'):
-        if T(t_): s['intellect'] *= 1 + 0.02 * T(t_)
-    if T('Living Spirit'): s['spirit'] *= 1 + 0.05 * T('Living Spirit')
-    ap ={'Warrior': 3 * level - 20 + 2 * s['strength'], 'Paladin': 3 * level - 20 + 2 * s['strength'], 'Shaman': 3 * level - 20 + 2 * s['strength'],
+    M.talent_stat_mults(s, talents.get)
+    ap = {'Warrior': 3 * level - 20 + 2 * s['strength'], 'Paladin': 3 * level - 20 + 2 * s['strength'], 'Shaman': 3 * level - 20 + 2 * s['strength'],
           'Rogue': 2 * level - 20 + s['strength'] + s['agility'], 'Hunter': 2 * level - 20 + s['strength'] + s['agility'],
           'Druid': 2 * s['strength'] - 20}.get(cls, s['strength']) + s['attack_power']
     rap = 2 * level - 10 + 2 * s['agility'] + s['ranged_attack_power'] + s['attack_power'] if cls in ('Hunter',) else None
