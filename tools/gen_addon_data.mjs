@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
 const GearRank = require(path.join(ROOT, 'site/gear/rank.js'));
+const F = GearRank.F;   // item field names (data.json rows)
 const OUT = path.join(ROOT, 'addon/ForeverToolset/Data');
 const TOP_N = 10;
 const LEVELS = [10, 60];
@@ -47,13 +48,14 @@ const packStats = st => Object.entries(st || {}).map(([k, v]) => `${k}=${num(v)}
 }
 
 // ---------- Items: id -> "name\tslot\ttype\treqLevel\tquality\tfaction\tclassMask\tflags\tsource\tstats\tspeed" ----------
-// (speed is data.json's item field 15, weapons only; it equals the speed in site/calc/items.json, which the calculator uses)
+// (speed is data.json's speed field, weapons only; it equals the speed in site/calc/items.json, which the calculator uses)
 {
   let s = header('Gear Finder items, one packed string per item (decoded on demand by Ranking.lua).');
   s += 'ns.Items = {\n';
-  for (const it of [...D.items].sort((a, b) => a[10] - b[10])) {
-    const [name, slot, type, , req, src, , q, fac, mask, id, stats, , flags] = it;
-    s += `[${id}]=${lstr([clean(name), clean(slot), clean(type), req, q, fac, mask, flags, clean(src), packStats(stats), num(it[15] || 0)].join('\t'))},\n`;
+  for (const it of [...D.items].sort((a, b) => a[F.id] - b[F.id])) {
+    const f = [clean(it[F.name]), clean(it[F.equip]), clean(it[F.type]), it[F.req], it[F.quality], it[F.faction], it[F.mask],
+      it[F.flags], clean(it[F.source]), packStats(it[F.stats]), num(it[F.speed] || 0)];
+    s += `[${it[F.id]}]=${lstr(f.join('\t'))},\n`;
   }
   emit('Items.lua', s + '}\n');
 }
@@ -71,7 +73,7 @@ for (const k of Object.keys(D.specs).sort()) {
     for (let L = LEVELS[0]; L <= LEVELS[1]; L++) {
       const R = GearRank.rankRows(D, k, L, fac, false);
       const rows = GearRank.ROWS.map(r => {
-        const ids = (r === 'Off Hand' && R.ohMode !== 'normal') ? [] : R.rows[r].slice(0, TOP_N).map(x => x[1][10]);
+        const ids = (r === 'Off Hand' && R.ohMode !== 'normal') ? [] : R.rows[r].slice(0, TOP_N).map(x => x[1][F.id]);
         return `${r}:${ids.join(',')}`;
       });
       const body = [MODE[R.ohMode], R.weaponNotes.map(noteIx).join(','), ...rows].join('|');

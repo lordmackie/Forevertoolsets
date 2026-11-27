@@ -25,7 +25,7 @@ for (const line of out.filter(l => l.startsWith('R|'))) {
   if (!cache.has(k)) cache.set(k, GearRank.rankRows(D, spec, +L, +fac, false));
   const R = cache.get(k);
   assert.equal(MODE[mode] ?? mode, R.ohMode, k);
-  const want = (row === 'Off Hand' && R.ohMode !== 'normal') ? [] : R.rows[row].slice(0, 10).map(x => x[1][10]);
+  const want = (row === 'Off Hand' && R.ohMode !== 'normal') ? [] : R.rows[row].slice(0, 10).map(x => x[1][GearRank.F.id]);
   assert.deepEqual(ids ? ids.split(',').map(Number) : [], want, `${k} ${row}`);
   checked++;
 }

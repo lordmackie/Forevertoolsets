@@ -5,11 +5,12 @@ This module is the only Python copy. The stat-weight simulation (site/gear/stat_
 and the weapon-pick search (tools/gear_weapons.py) use it. tools/gear_rank_check.py checks that it ranks exactly like
 rank.js for every spec, level, faction and source setting: run it after changing either file.
 
-Items are data.json rows:
-[name, slot, type, ilvl, reqLevel, source, statsText, quality, faction, classMask, itemID, stats, profession, flags, needs]
+Items are data.json rows (the 'gear' layout), read by field name: it[G.equip] (tools/items.py).
 """
 import json
 import math
+
+from items import G, speed_of, sig_of
 
 CLASS_BIT = dict(Warrior=1, Paladin=2, Hunter=4, Rogue=8, Priest=16, Shaman=32, Mage=64, Warlock=128, Druid=256)
 # ---- what each class can use (Classic proficiencies) ----
@@ -59,7 +60,7 @@ def armor_tiers(cls, L):
 
 def rows_for(it, S, L):
     """Which finder row an item can fill."""
-    slot, typ, cls = it[1], it[2], S['cls']
+    slot, typ, cls = it[G.equip], it[G.type], S['cls']
     tank_no_2h = S['role'] == 'tank' and cls != 'Druid'
     if slot in ARMOR_ROWS: return [slot] if armor_ok(cls, typ, L) else []
     if slot in ('Neck', 'Back'): return [slot]
@@ -100,45 +101,35 @@ def weights_at(S, L):
 
 def score(it, W):
     s = 0
-    for k, v in it[11].items():
+    for k, v in it[G.stats].items():
         if W.get(k): s += v * W[k]
     return s
 
 
-def speed_of(it):
-    """Weapon speed (item field 15, weapons only), as rank.js's speedOf."""
-    return float(it[15]) if len(it) > 15 else None
-
-
-def sig_of(it):
-    """Item signature [slot, type, speed, sorted stats]: Alliance/Horde twins and copies match (as rank.js's sigOf)."""
-    return (it[1], it[2], speed_of(it), tuple(sorted(it[11].items())))
-
-
 def _by_score(pool):
-    return sorted(pool, key=lambda x: (-x[0], -x[1][3]))
+    return sorted(pool, key=lambda x: (-x[0], -x[1][G.ilvl]))
 
 
 def _pick2(pool):
     """Best valid main hand + off hand pair from one-handers, then the next best."""
     seen, cand = set(), []
     for x in _by_score(pool):
-        sl = x[1][1]
+        sl = x[1][G.equip]
         if sl not in ONE: continue
-        if x[1][0] in seen: continue
-        seen.add(x[1][0]); cand.append(x)
+        if x[1][G.name] in seen: continue
+        seen.add(x[1][G.name]); cand.append(x)
     mh_ok = lambda sl: sl != 'Off Hand (Weapon)'
     oh_ok = lambda sl: sl != 'Main Hand'
     best = None; lim = min(len(cand), 40)
     for i in range(lim):
         for j in range(i + 1, lim):
-            a, b = cand[i][1][1], cand[j][1][1]
+            a, b = cand[i][1][G.equip], cand[j][1][G.equip]
             if not ((mh_ok(a) and oh_ok(b)) or (mh_ok(b) and oh_ok(a))): continue
             v = cand[i][0] + cand[j][0]
             if best is None or v > best[0]: best = (v, i, j)
     if best is None: return dict(order=cand, score=cand[0][0] if cand else -math.inf)
     o = [cand[best[1]], cand[best[2]]]
-    if not mh_ok(o[0][1][1]) or not oh_ok(o[1][1][1]): o.reverse()
+    if not mh_ok(o[0][1][G.equip]) or not oh_ok(o[1][1][G.equip]): o.reverse()
     return dict(order=o + [x for k, x in enumerate(cand) if k not in (best[1], best[2])], score=best[0])
 
 
@@ -152,10 +143,10 @@ def rank_rows(D, key, L, fac=0, incl_no_src=False, use_wsim=True):
     pools = {r: [] for r in ROWS}
     usable = 0
     for it in D['items']:
-        if it[4] > L: continue
-        if it[9] and not (it[9] & bit): continue
-        if fac and it[8] and it[8] != fac: continue
-        if (it[13] & 2) and not incl_no_src: continue
+        if it[G.req] > L: continue
+        if it[G.mask] and not (it[G.mask] & bit): continue
+        if fac and it[G.faction] and it[G.faction] != fac: continue
+        if (it[G.flags] & 2) and not incl_no_src: continue
         rs = rows_for(it, S, L)
         if not rs: continue
         usable += 1; sc = score(it, W)
@@ -163,11 +154,11 @@ def rank_rows(D, key, L, fac=0, incl_no_src=False, use_wsim=True):
     tiers = armor_tiers(S['cls'], L); used_type = {}
     for r in ROWS:
         if r not in ARMOR_ROWS: continue
-        t = next((t for t in tiers if any(x[1][2] == t for x in pools[r])), None)
-        if t: pools[r] = [x for x in pools[r] if x[1][2] == t]; used_type[r] = t
+        t = next((t for t in tiers if any(x[1][G.type] == t for x in pools[r])), None)
+        if t: pools[r] = [x for x in pools[r] if x[1][G.type] == t]; used_type[r] = t
     # ---- weapons: two-hander alone, or a one-hander plus an off-hand, or two one-handers (dual-wield specs) ----
     orig_w, orig_o = list(pools['Weapon']), list(pools['Off Hand'])
-    top2h_all = _by_score([x for x in pools['Weapon'] if x[1][1] == 'Two-Hand'])
+    top2h_all = _by_score([x for x in pools['Weapon'] if x[1][G.equip] == 'Two-Hand'])
     is_dual = key in DUAL_SPECS
     if S['cls'] in PAIR_OR_2H:
         pr = _pick2(pools['Weapon'] + pools['Off Hand'])
@@ -182,11 +173,11 @@ def rank_rows(D, key, L, fac=0, incl_no_src=False, use_wsim=True):
         oh_mode = 'twohand'
         notes = ['Two-handed spec: no off-hand.']
     else:
-        top2h = _by_score([x for x in pools['Weapon'] if x[1][1] == 'Two-Hand'])
-        top1h = _by_score([x for x in pools['Weapon'] if x[1][1] != 'Two-Hand'])
+        top2h = _by_score([x for x in pools['Weapon'] if x[1][G.equip] == 'Two-Hand'])
+        top1h = _by_score([x for x in pools['Weapon'] if x[1][G.equip] != 'Two-Hand'])
         ohs = _by_score(pools['Off Hand'])
         if top1h:
-            oh = next((x for x in ohs if x[1][0] != top1h[0][1][0]), None)
+            oh = next((x for x in ohs if x[1][G.name] != top1h[0][1][G.name]), None)
             one_hand_best = top1h[0][0] + (oh[0] if oh else 0)
         else:
             one_hand_best = -math.inf
@@ -203,22 +194,22 @@ def rank_rows(D, key, L, fac=0, incl_no_src=False, use_wsim=True):
         for im, io in sims:
             sm = sig_of(D['items'][im]); so = sig_of(D['items'][io]) if io is not None else None
             xm = next((x for x in orig_w if sig_of(x[1]) == sm), None)
-            xo = next((x for x in orig_o + orig_w if sig_of(x[1]) == so and (not xm or x[1][0] != xm[1][0])), None) if so else None
+            xo = next((x for x in orig_o + orig_w if sig_of(x[1]) == so and (not xm or x[1][G.name] != xm[1][G.name])), None) if so else None
             if not xm or (so and not xo): continue                 # not available with the current filters: try the next best
-            if xm[1][1] == 'Two-Hand':
-                pools['Weapon'] = [xm] + _by_score([x for x in orig_w if x[1][1] == 'Two-Hand' and x is not xm])
+            if xm[1][G.equip] == 'Two-Hand':
+                pools['Weapon'] = [xm] + _by_score([x for x in orig_w if x[1][G.equip] == 'Two-Hand' and x is not xm])
                 pools['Off Hand'] = []; oh_mode = 'twohand'
                 notes = ['Two-handed spec: no off-hand.' if key in TWOHAND_SPECS else 'Two-handed: simulates higher than your best pair of one-handers.', sim_note]
-            elif xo and xo[1][1] in ONE and (key in DUAL_SPECS or S['cls'] in PAIR_OR_2H):
-                rest = _by_score([x for x in orig_w + orig_o if x[1][1] in ONE and x[1][0] != xm[1][0] and x[1][0] != xo[1][0]])
+            elif xo and xo[1][G.equip] in ONE and (key in DUAL_SPECS or S['cls'] in PAIR_OR_2H):
+                rest = _by_score([x for x in orig_w + orig_o if x[1][G.equip] in ONE and x[1][G.name] != xm[1][G.name] and x[1][G.name] != xo[1][G.name]])
                 seen, uniq = set(), []
                 for x in rest:
-                    if x[1][0] in seen: continue
-                    seen.add(x[1][0]); uniq.append(x)
+                    if x[1][G.name] in seen: continue
+                    seen.add(x[1][G.name]); uniq.append(x)
                 pools['Weapon'] = [xm, xo] + uniq; pools['Off Hand'] = []; oh_mode = 'dual'
                 notes = ['Dual wield: #1 main hand, #2 off hand, both chosen by damage simulation (weapon speed and type count).']
             else:
-                pools['Weapon'] = [xm] + _by_score([x for x in orig_w if x[1][1] != 'Two-Hand' and x is not xm])
+                pools['Weapon'] = [xm] + _by_score([x for x in orig_w if x[1][G.equip] != 'Two-Hand' and x is not xm])
                 if oh_mode != 'normal': pools['Off Hand'] = orig_o; oh_mode = 'normal'
                 notes = [sim_note]
             break
@@ -241,8 +232,8 @@ def bis(D, key, L, force=None, want_candidates=False):
     def top(r, n):
         got, names = [], set()
         for _, it in rows[r]:
-            if it[0] in names: continue
-            names.add(it[0]); got.append(it)
+            if it[G.name] in names: continue
+            names.add(it[G.name]); got.append(it)
             if len(got) == n: break
         return got
     gear = {r: top(r, 2 if r in ('Rings', 'Trinkets') else 1) for r in ROWS}
@@ -252,7 +243,7 @@ def bis(D, key, L, force=None, want_candidates=False):
         gear['Weapon'], gear['Off Hand'] = [rows['Weapon'][0][1]], []
     else:
         w = rows['Weapon'][0][1]
-        oh = next((x for x in rows['Off Hand'] if x[1][0] != w[0]), None)
+        oh = next((x for x in rows['Off Hand'] if x[1][G.name] != w[G.name]), None)
         gear['Weapon'], gear['Off Hand'] = [w], ([oh[1]] if oh else [])
     if want_candidates:                                   # top weapons by score, for the weapon search
         P = rank_rows_pools(D, key, L)
@@ -260,15 +251,15 @@ def bis(D, key, L, force=None, want_candidates=False):
         def uniq(lst, n):
             out, seen = [], set()
             for x in lst:
-                it = x[1]; s = (speed_of(it), it[2], tuple(sorted(it[11].items())))     # Alliance/Horde twins count once
+                it = x[1]; s = (speed_of(it), it[G.type], tuple(sorted(it[G.stats].items())))     # Alliance/Horde twins count once
                 if s in seen: continue
                 seen.add(s); out.append(it)
                 if len(out) == n: break
             return out
-        one = [x for x in _by_score(P['Weapon'] + P['Off Hand']) if x[1][1] in ONE]
-        return dict(mh=uniq([x for x in one if x[1][1] != 'Off Hand (Weapon)'], 10),
-                    oh=uniq([x for x in _by_score(P['Off Hand']) if x[1][1] != 'Main Hand'], 10),
-                    two=uniq(_by_score([x for x in P['Weapon'] if x[1][1] == 'Two-Hand']), 8),
+        one = [x for x in _by_score(P['Weapon'] + P['Off Hand']) if x[1][G.equip] in ONE]
+        return dict(mh=uniq([x for x in one if x[1][G.equip] != 'Off Hand (Weapon)'], 10),
+                    oh=uniq([x for x in _by_score(P['Off Hand']) if x[1][G.equip] != 'Main Hand'], 10),
+                    two=uniq(_by_score([x for x in P['Weapon'] if x[1][G.equip] == 'Two-Hand']), 8),
                     cur=(gear['Weapon'][0], gear['Off Hand'][0] if gear['Off Hand'] else None))
     if force is not None:
         gear['Weapon'], gear['Off Hand'] = [force[0]], ([force[1]] if force[1] else [])
@@ -276,19 +267,19 @@ def bis(D, key, L, force=None, want_candidates=False):
     stats = {}
     for r, its in gear.items():
         for it in its:
-            for k, v in it[11].items():
+            for k, v in it[G.stats].items():
                 if k == 'weapon_dps' and r == 'Off Hand': continue
                 stats[k] = stats.get(k, 0) + v
-    mh = dict(dps=w[11].get('weapon_dps', 0), speed=speed_of(w) or 2.6, twohand=w[1] == 'Two-Hand', type=w[2])
+    mh = dict(dps=w[G.stats].get('weapon_dps', 0), speed=speed_of(w) or 2.6, twohand=w[G.equip] == 'Two-Hand', type=w[G.type])
     ohw = {}
-    if gear['Off Hand'] and gear['Off Hand'][0][1] in ('One-Hand', 'Off Hand (Weapon)'):
-        o = gear['Off Hand'][0]; ohw = dict(dps=o[11].get('weapon_dps', 0), speed=speed_of(o) or 2.6)
+    if gear['Off Hand'] and gear['Off Hand'][0][G.equip] in ('One-Hand', 'Off Hand (Weapon)'):
+        o = gear['Off Hand'][0]; ohw = dict(dps=o[G.stats].get('weapon_dps', 0), speed=speed_of(o) or 2.6)
     r = gear['Ranged'][0] if gear['Ranged'] else None
-    rng = dict(dps=r[11].get('ranged_dps', 0), speed=speed_of(r) or 2.8) if r and r[2] != 'Wand' else {}
-    wand = dict(dps=r[11].get('ranged_dps', r[11].get('weapon_dps', 0)), speed=speed_of(r) or 1.5) if r and r[2] == 'Wand' else {}
-    names = {rr: [i[0] for i in its] for rr, its in gear.items()}
+    rng = dict(dps=r[G.stats].get('ranged_dps', 0), speed=speed_of(r) or 2.8) if r and r[G.type] != 'Wand' else {}
+    wand = dict(dps=r[G.stats].get('ranged_dps', r[G.stats].get('weapon_dps', 0)), speed=speed_of(r) or 1.5) if r and r[G.type] == 'Wand' else {}
+    names = {rr: [i[G.name] for i in its] for rr, its in gear.items()}
     return dict(stats=stats, mh=mh, oh=ohw, ranged=rng, wand=wand, items=names,
-                shield=bool(gear['Off Hand'] and gear['Off Hand'][0][1] == 'Off Hand (Shield)'))
+                shield=bool(gear['Off Hand'] and gear['Off Hand'][0][G.equip] == 'Off Hand (Shield)'))
 
 
 def rank_rows_pools(D, key, L, fac=0, incl_no_src=False):
@@ -296,7 +287,7 @@ def rank_rows_pools(D, key, L, fac=0, incl_no_src=False):
     S = D['specs'][key]; W = weights_at(S, L); bit = CLASS_BIT[S['cls']]
     pools = {'Weapon': [], 'Off Hand': []}
     for it in D['items']:
-        if it[4] > L or (it[9] and not (it[9] & bit)) or (fac and it[8] and it[8] != fac) or ((it[13] & 2) and not incl_no_src): continue
+        if it[G.req] > L or (it[G.mask] and not (it[G.mask] & bit)) or (fac and it[G.faction] and it[G.faction] != fac) or ((it[G.flags] & 2) and not incl_no_src): continue
         rs = [r for r in rows_for(it, S, L) if r in pools]
         if not rs: continue
         sc = score(it, W)

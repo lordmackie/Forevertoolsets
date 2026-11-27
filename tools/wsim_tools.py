@@ -7,12 +7,11 @@ data.json's wsim: {spec: {level: [[main-hand item index, off-hand item index or 
 matches each index back by signature [slot, type, speed, sorted stats], so any Alliance/Horde twin index works; the
 lowest index with the signature is used.
 """
-import json, sys
+import json, os, sys
 from collections import Counter
 
-
-def speed_of(it):          # item field 15 (weapons only)
-    return float(it[15]) if len(it) > 15 else None
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import items as IT
 
 
 def norm(sig):            # comparable form of a signature (float/int alike)
@@ -22,7 +21,7 @@ def norm(sig):            # comparable form of a signature (float/int alike)
 
 
 def sig_of(it):
-    return norm([it[1], it[2], speed_of(it), sorted(it[11].items())])
+    return norm(IT.sig_of(it))
 
 
 def load(data_p, run_p):

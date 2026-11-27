@@ -19,6 +19,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import gear_rank as GR
+import items as IT
+from items import G
 from chart_builds import B as BB
 
 args = sys.argv[1:]
@@ -45,7 +47,7 @@ def score(key, L, g, tal):
     return r['tps']['st']['value'] if key in TANK else r['dps']['st']['value']
 
 
-sig = lambda it: None if it is None else [it[1], it[2], GR.speed_of(it), sorted(it[11].items())]
+sig = lambda it: None if it is None else IT.sig_of(it)      # written as JSON: [equip, type, speed, [[stat, value], ...]]
 out, t0 = {}, time.time()
 for key in SPECS:
     out[key] = {}
@@ -53,10 +55,10 @@ for key in SPECS:
         tal = truncate(BB[key][0], BB[key][1], L - 9)
         c = GR.bis(D, key, L, want_candidates=True)
         cur_mh, cur_oh = c['cur']
-        if key in DUAL: combos = [(m, o) for m in c['mh'][:8] for o in c['oh'][:8] if m[0] != o[0]]
+        if key in DUAL: combos = [(m, o) for m in c['mh'][:8] for o in c['oh'][:8] if m[G.name] != o[G.name]]
         elif key in TWO: combos = [(w, None) for w in c['two'][:8]]
         elif key in TANK: combos = [(m, cur_oh) for m in c['mh'][:10]]
-        else: combos = [(m, o) for m in c['mh'][:8] for o in c['oh'][:8] if m[0] != o[0]] + [(w, None) for w in c['two'][:8]]
+        else: combos = [(m, o) for m in c['mh'][:8] for o in c['oh'][:8] if m[G.name] != o[G.name]] + [(w, None) for w in c['two'][:8]]
         base = GR.bis(D, key, L)
 
         def swap(m, o):                                   # base gear with these weapons (stats swapped, no rescan)
@@ -64,13 +66,13 @@ for key in SPECS:
             for it, sgn in ((cur_mh, -1), (cur_oh, -1), (m, 1), (o, 1)):
                 if not it: continue
                 hand_oh = it in (cur_oh, o) and it is not cur_mh and it is not m
-                for k_, v_ in it[11].items():
+                for k_, v_ in it[G.stats].items():
                     if k_ == 'weapon_dps' and hand_oh: continue
                     st[k_] = st.get(k_, 0) + sgn * v_
             g = dict(base, stats=st)
-            g['mh'] = dict(dps=m[11].get('weapon_dps', 0), speed=GR.speed_of(m) or 2.6, twohand=m[1] == 'Two-Hand', type=m[2])
-            g['oh'] = dict(dps=o[11].get('weapon_dps', 0), speed=GR.speed_of(o) or 2.6) if o and o[1] in ('One-Hand', 'Off Hand (Weapon)') else {}
-            g['shield'] = bool(o and o[1] == 'Off Hand (Shield)')
+            g['mh'] = dict(dps=m[G.stats].get('weapon_dps', 0), speed=IT.speed_of(m) or 2.6, twohand=m[G.equip] == 'Two-Hand', type=m[G.type])
+            g['oh'] = dict(dps=o[G.stats].get('weapon_dps', 0), speed=IT.speed_of(o) or 2.6) if o and o[G.equip] in ('One-Hand', 'Off Hand (Weapon)') else {}
+            g['shield'] = bool(o and o[G.equip] == 'Off Hand (Shield)')
             return g
         res = []
         for m, o in combos:
