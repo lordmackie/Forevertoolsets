@@ -3,15 +3,17 @@
 Payload shape is what site/calc/index.html calculate() sends: {cls, role, talents: {name: rank}, gear: [{slot, equip, type, stats, speed}]}.
 Adapted from research_notes/Python model port review/artifacts/bench.py.
 """
-import json, os, random
+import json, os, random, sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+from items import C, gear_entry     # calc items.json rows, read by field name
 SITE = os.path.join(ROOT, 'site', 'calc')
 TD = json.load(open(os.path.join(SITE, 'talents.json')))['classes']
 ITEMS = json.load(open(os.path.join(SITE, 'items.json')))
 BY_EQUIP = {}
 for _it in ITEMS:
-    BY_EQUIP.setdefault(_it[2], []).append(_it)
+    BY_EQUIP.setdefault(_it[C.equip], []).append(_it)
 
 BIT = dict(warrior=1, paladin=2, hunter=4, rogue=8, priest=16, shaman=32, mage=64, warlock=128, druid=256)
 MELEE = {'warrior': {'one': ['Axe', 'Mace', 'Sword', 'Dagger', 'Fist Weapon', 'Miscellaneous'], 'two': ['Axe', 'Mace', 'Sword', 'Polearm', 'Staff']},
@@ -57,35 +59,35 @@ def armor_ok(c, ty, L):
 
 
 def score(it, arch):
-    return sum(W[arch].get(k, 0) * v for k, v in it[8].items())
+    return sum(W[arch].get(k, 0) * v for k, v in it[C.stats].items())
 
 
 def pick_gear(c, L, arch, two_hand=None):
     def ok(eq):
-        return [it for it in BY_EQUIP.get(eq, []) if it[4] <= L and not (it[6] and not it[6] & BIT[c])]
-    best = lambda cands: max(cands, key=lambda it: (score(it, arch), -it[0])) if cands else None
+        return [it for it in BY_EQUIP.get(eq, []) if it[C.req] <= L and not (it[C.mask] and not it[C.mask] & BIT[c])]
+    best = lambda cands: max(cands, key=lambda it: (score(it, arch), -it[C.id])) if cands else None
     gear = []
     def add(slot, it):
-        if it: gear.append(dict(slot=slot, equip=it[2], type=it[3], stats=it[8], speed=it[9]))
+        if it: gear.append(gear_entry(it, C, slot))
     for sl in ['Head', 'Shoulder', 'Chest', 'Wrist', 'Hands', 'Waist', 'Legs', 'Feet']:
-        add(sl, best([it for it in ok(sl) if armor_ok(c, it[3], L)]))
+        add(sl, best([it for it in ok(sl) if armor_ok(c, it[C.type], L)]))
     for sl in ['Neck', 'Back']: add(sl, best(ok(sl)))
-    for it in sorted(ok('Finger'), key=lambda it: (-score(it, arch), it[0]))[:2]: add('Finger', it)
-    for it in sorted(ok('Trinket'), key=lambda it: (-score(it, arch), it[0]))[:2]: add('Trinket', it)
-    one = [it for it in ok('Main Hand') + ok('One-Hand') if it[3] in MELEE[c]['one']]
-    two = [it for it in ok('Two-Hand') if it[3] in MELEE[c]['two']]
+    for it in sorted(ok('Finger'), key=lambda it: (-score(it, arch), it[C.id]))[:2]: add('Finger', it)
+    for it in sorted(ok('Trinket'), key=lambda it: (-score(it, arch), it[C.id]))[:2]: add('Trinket', it)
+    one = [it for it in ok('Main Hand') + ok('One-Hand') if it[C.type] in MELEE[c]['one']]
+    two = [it for it in ok('Two-Hand') if it[C.type] in MELEE[c]['two']]
     if two_hand is True: mh = best(two) or best(one)
     elif two_hand is False: mh = best(one) or best(two)
     else: mh = best(one + two)
     add('Main Hand', mh)
-    if mh and mh[2] != 'Two-Hand':
+    if mh and mh[C.equip] != 'Two-Hand':
         if arch == 'tank' and c in SHIELD: add('Off Hand', best(ok('Off Hand (Shield)')))
         elif c in DUAL and arch in ('melee', 'hunter'):
-            add('Off Hand', best([it for it in one if it is not mh and it[2] == 'One-Hand'] + [it for it in ok('Off Hand (Weapon)') if it[3] in MELEE[c]['one']]))
+            add('Off Hand', best([it for it in one if it is not mh and it[C.equip] == 'One-Hand'] + [it for it in ok('Off Hand (Weapon)') if it[C.type] in MELEE[c]['one']]))
         elif arch in ('caster', 'healer'): add('Off Hand', best(ok('Held In Off-hand')))
         elif c in SHIELD: add('Off Hand', best(ok('Off Hand (Shield)')))
-    if c in RELIC: add('Ranged', best([it for it in ok('Relic') if it[3] == RELIC[c]]))
-    elif c in RANGED: add('Ranged', best([it for it in ok('Ranged') + ok('Thrown') if it[3] in RANGED[c]]))
+    if c in RELIC: add('Ranged', best([it for it in ok('Relic') if it[C.type] == RELIC[c]]))
+    elif c in RANGED: add('Ranged', best([it for it in ok('Ranged') + ok('Thrown') if it[C.type] in RANGED[c]]))
     return gear
 
 

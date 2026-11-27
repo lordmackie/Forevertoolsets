@@ -9,9 +9,8 @@
                                                      stamp data.json's 'pulled' with today's date
 
 The tooltip API (https://nether.wowhead.com/forever/tooltip/item/<id>) gives each item's item level, required level,
-quality, armor, stats, weapon damage and speed. Those are the fields this script refreshes:
-    data.json items  [3] ilvl, [4] reqLevel, [6] statsText, [7] quality, [11] stats, [15] speed
-    calc items.json  [4] reqLevel, [5] quality, [8] stats, [9] speed, [10] ilvl, [12] statsText
+quality, armor, stats, weapon damage and speed. Those are the fields this script refreshes, in both data.json's items
+and calc's items.json: ilvl, req, statsText, quality, stats, speed (field names: tools/items.py).
 Name, slot, type, source, faction, classes, profession and flags are not refreshed (the tooltip doesn't carry the
 source, and the rest doesn't change with stat patches). New items aren't added; compare lists the IDs it can't find.
 
@@ -22,6 +21,9 @@ repo; its raw pull is E:\\Claude\\Forever Tool Set\\wowhead-forever-gear.json.
 """
 import concurrent.futures as cf
 import json, os, re, sys, time, urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from items import G, C, copy_to_calc
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -268,13 +270,14 @@ def same_meaning(a, b):
 
 
 def is_ranged(r):
-    return r[1] in ('Ranged', 'Thrown') or r[2] == 'Wand'
+    return r[G.equip] in ('Ranged', 'Thrown') or r[G.type] == 'Wand'
 
 
 def proposal(r, p):
     """Our item row r (data.json) as the tooltip p shows it now: {field index: new value}."""
-    new = {3: p['ilvl'], 6: p['text'], 7: p['quality'], 11: our_stats(p['stats'], p['dps'], is_ranged(r)), 15: p['speed']}
-    if p['req'] is not None and not r[14]: new[4] = p['req']       # profession items keep the level from their skill
+    new = {G.ilvl: p['ilvl'], G.statsText: p['text'], G.quality: p['quality'],
+           G.stats: our_stats(p['stats'], p['dps'], is_ranged(r)), G.speed: p['speed']}
+    if p['req'] is not None and not r[G.needs]: new[G.req] = p['req']       # profession items keep the level from their skill
     return new
 
 
@@ -283,26 +286,26 @@ def classify(r, p):
     new = proposal(r, p)
     cur = {i: (r[i] if i < len(r) else None) for i in new}
     if all(new[i] == cur[i] for i in new): return 'exact'
-    others_same = all(new[i] == cur[i] for i in new if i not in (6, 11))
-    if others_same and same_meaning(new[11], r[11]): return 'same'
+    others_same = all(new[i] == cur[i] for i in new if i not in (G.statsText, G.stats))
+    if others_same and same_meaning(new[G.stats], r[G.stats]): return 'same'
     if any(STATISH.search(u) for u in p['unknown']): return 'review'
     return 'changed'
 
 
 def describe(r, p):
     new = proposal(r, p)
-    names = {3: 'item level', 4: 'required level', 7: 'quality', 15: 'speed'}
+    names = {G.ilvl: 'item level', G.req: 'required level', G.quality: 'quality', G.speed: 'speed'}
     out = []
     for i, n in names.items():
         old = r[i] if i < len(r) else None
         if i in new and new[i] != old: out.append(f'{n} {old} -> {new[i]}')
-    if new[6] != r[6]: out.append(f'"{r[6]}" -> "{new[6]}"')
+    if new[G.statsText] != r[G.statsText]: out.append(f'"{r[G.statsText]}" -> "{new[G.statsText]}"')
     return out
 
 
 def compare(D, ids, cache):
     rows = {}
-    for r in D['items']: rows.setdefault(r[10], []).append(r)
+    for r in D['items']: rows.setdefault(r[G.id], []).append(r)
     res = {'exact': [], 'same': [], 'changed': [], 'review': [], 'missing': []}
     for iid in ids:
         j = load_tooltip(cache, iid)
@@ -310,19 +313,15 @@ def compare(D, ids, cache):
         p = parse(j)
         for r in rows.get(iid, []):
             c = classify(r, p)
-            res[c].append(dict(id=iid, name=r[0], diff=describe(r, p), unknown=p['unknown']) if c in ('changed', 'review') else iid)
+            res[c].append(dict(id=iid, name=r[G.name], diff=describe(r, p), unknown=p['unknown']) if c in ('changed', 'review') else iid)
     return res
 
 
 # ---------- applying ----------
 
-def _ints(stats):                                 # calc items.json writes whole numbers as ints
-    return {k: (int(v) if float(v) == int(v) else v) for k, v in stats.items()}
-
-
-def write_calc(C, path, nl):
+def write_calc(rows, path, nl):
     open(path, 'w', encoding='utf-8', newline='').write(
-        '[' + nl + (',' + nl).join(json.dumps(r, ensure_ascii=False, separators=(',', ':')) for r in C) + nl + ']' + nl)
+        '[' + nl + (',' + nl).join(json.dumps(r, ensure_ascii=False, separators=(',', ':')) for r in rows) + nl + ']' + nl)
 
 
 def apply(D, ids, cache, force=False):
@@ -332,28 +331,27 @@ def apply(D, ids, cache, force=False):
     skipped = sorted(want - ok)
     calc_raw = open(CALC, encoding='utf-8', newline='').read()
     nl = '\r\n' if '\r\n' in calc_raw else '\n'
-    C = json.loads(calc_raw)
-    cmap = {c[0]: c for c in C}
+    calc = json.loads(calc_raw)
+    cmap = {c[C.id]: c for c in calc}
     done = 0
     for r in D['items']:
-        if r[10] not in ok: continue
-        p = parse(load_tooltip(cache, r[10]))
+        if r[G.id] not in ok: continue
+        p = parse(load_tooltip(cache, r[G.id]))
         for i, v in proposal(r, p).items():
-            if i == 15:
-                del r[15:]
+            if i == G.speed:                             # the last field, on weapons only
+                del r[G.speed:]
                 if v is not None: r.append(v)
             else:
                 r[i] = v
-        c = cmap.get(r[10])
-        if c:
-            c[4], c[5], c[8], c[9], c[10], c[12] = r[4], r[7], _ints(r[11]), (r[15] if len(r) > 15 else 0), r[3], r[6]
+        c = cmap.get(r[G.id])
+        if c: copy_to_calc(r, c)
         done += 1
     import datetime
     D['pulled'] = f"{D['pulled'].split(';')[0]}; item stats checked against Wowhead {datetime.date.today().isoformat()}"
     gear_raw = open(GEAR, encoding='utf-8', newline='').read()
     open(GEAR, 'w', encoding='utf-8', newline='').write(json.dumps(D, ensure_ascii=True, separators=(',', ':')) +
                                                           ('\n' if gear_raw.endswith('\n') else ''))
-    write_calc(C, CALC, nl)
+    write_calc(calc, CALC, nl)
     print(f'updated {done} item rows ({len(ok)} items) in site/gear/data.json and site/calc/items.json')
     if skipped: print(f'not changed (exact, same meaning, review without --force, or not found): {skipped[:30]}'
                       f'{" ..." if len(skipped) > 30 else ""}')
@@ -367,7 +365,7 @@ def main(argv):
     opt = lambda name, default=None: args[args.index(name) + 1] if name in args else default
     cache = os.path.abspath(opt('--cache', os.path.join(HERE, '.cache', 'wowhead-tooltips')))
     D = json.load(open(GEAR, encoding='utf-8'))
-    all_ids = sorted({r[10] for r in D['items']})
+    all_ids = sorted({r[G.id] for r in D['items']})
     ids = [int(x) for x in opt('--ids').split(',')] if opt('--ids') else all_ids
     if cmd == 'fetch':
         return fetch(ids, cache, force='--force' in args)

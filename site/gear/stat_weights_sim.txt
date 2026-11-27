@@ -46,6 +46,8 @@ Stats nothing measures (Spell Penetration, resistances) get no weight.
 """
 import json
 import gear_rank as GR     # tools/gear_rank.py: the Gear Finder's ranking (rank.js) in Python
+import items as IT         # tools/items.py: item rows, read by field name (it[G.stats])
+from items import G
 import calc_model as CM    # tools/calc_model.py: the Build Calculator's model (site/calc/py)
 from chart_builds import B as BUILDS   # tools/chart_builds.py: each spec's 51-point DPS Charts build
 
@@ -145,8 +147,8 @@ def dress(key, L):
     def top(r, n):
         got, names = [], set()
         for _, it in rows[r]:
-            if it[0] in names: continue
-            names.add(it[0]); got.append(it)
+            if it[G.name] in names: continue
+            names.add(it[G.name]); got.append(it)
             if len(got) == n: break
         return got
     gear = {r: top(r, 2 if r in ('Rings', 'Trinkets') else 1) for r in GR.ROWS}
@@ -157,12 +159,11 @@ def dress(key, L):
             gear['Weapon'], gear['Off Hand'] = [rows['Weapon'][0][1]], []
         else:
             w = rows['Weapon'][0][1]
-            oh = next((x for x in rows['Off Hand'] if x[1][0] != w[0]), None) if w[1] != 'Two-Hand' else None
+            oh = next((x for x in rows['Off Hand'] if x[1][G.name] != w[G.name]), None) if w[G.equip] != 'Two-Hand' else None
             gear['Weapon'], gear['Off Hand'] = [w], ([oh[1]] if oh else [])
     slot = {'Weapon': 'Main Hand', 'Off Hand': 'Off Hand', 'Ranged': 'Ranged'}
-    items = [dict(slot=slot.get(r, 'Body'), equip=it[1], type=it[2], stats=dict(it[11]), speed=GR.speed_of(it) or 0)
-             for r in GR.ROWS for it in gear[r]]
-    return items, {r: [it[0] for it in gear[r]] for r in GR.ROWS}
+    items = [IT.gear_entry(it, G, slot.get(r, 'Body')) for r in GR.ROWS for it in gear[r]]
+    return items, {r: [it[G.name] for it in gear[r]] for r in GR.ROWS}
 
 
 def with_delta(items, k, d):

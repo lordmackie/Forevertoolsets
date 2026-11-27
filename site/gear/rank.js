@@ -1,10 +1,11 @@
 // Gear Finder ranking: which items rank #1, #2, #3... for a spec, level and faction.
 // Shared by the Gear Finder page (site/gear/index.html) and the addon data generator (tools/gen_addon_data.mjs),
-// so the in-game rankings are the site's rankings. Items are data.json rows:
-// [name, slot, type, ilvl, reqLevel, source, statsText, quality, faction, classMask, itemID, stats, profession, flags, needs, speed]
-// (speed: weapon speed in seconds, only on weapons that have one; other rows end at needs)
+// so the in-game rankings are the site's rankings. Items are data.json rows (compact arrays), read by field name:
+// it[F.equip]. F is the 'gear' layout of tools/data/item_fields.json (checked by tools/item_fields_check.mjs).
+// speed is present only on weapons that have one; other rows end at needs.
 (function(root){
   'use strict';
+  const F={name:0,equip:1,type:2,ilvl:3,req:4,source:5,statsText:6,quality:7,faction:8,mask:9,id:10,stats:11,profession:12,flags:13,needs:14,speed:15};
   const CLASS_BIT={Warrior:1,Paladin:2,Hunter:4,Rogue:8,Priest:16,Shaman:32,Mage:64,Warlock:128,Druid:256};
   // ---- what each class can use (Classic proficiencies) ----
   const MELEE={
@@ -45,7 +46,7 @@
   const ARMOR_ROWS=new Set(['Head','Shoulder','Chest','Wrist','Hands','Waist','Legs','Feet']);
   // which finder row an item can fill
   function rowsFor(it,S,L){
-    const [name,slot,type]=it; const cls=S.cls;
+    const slot=it[F.equip], type=it[F.type], cls=S.cls;
     const tankNo2H = S.role==='tank' && cls!=='Druid';
     switch(slot){
       case 'Head':case 'Shoulder':case 'Chest':case 'Wrist':case 'Hands':case 'Waist':case 'Legs':case 'Feet':
@@ -74,7 +75,7 @@
     new Set([...Object.keys(wa),...Object.keys(wb)]).forEach(k=>{out[k]=Math.round(((wa[k]||0)+t*((wb[k]||0)-(wa[k]||0)))*100)/100;});
     return out;
   }
-  function score(it,W){const st=it[11]; let s=0; for(const k in st) if(W[k]) s+=st[k]*W[k]; return s;}
+  function score(it,W){const st=it[F.stats]; let s=0; for(const k in st) if(W[k]) s+=st[k]*W[k]; return s;}
 
   // Rank every usable item for one spec at one level. Returns the ordered pool for each row ([score, item] pairs),
   // plus what the page explains: weights, armor tiers, weapon mode (normal/dual/twohand) and weapon notes.
@@ -84,10 +85,10 @@
     const pools={}; ROWS.forEach(r=>pools[r]=[]);
     let usable=0;
     for(const it of D.items){
-      if(it[4]>L) continue;
-      if(it[9] && !(it[9] & bit)) continue;
-      if(fac && it[8] && it[8]!==fac) continue;
-      if((it[13]&2) && !inclNoSrc) continue;
+      if(it[F.req]>L) continue;
+      if(it[F.mask] && !(it[F.mask] & bit)) continue;
+      if(fac && it[F.faction] && it[F.faction]!==fac) continue;
+      if((it[F.flags]&2) && !inclNoSrc) continue;
       const rs=rowsFor(it,S,L); if(!rs.length) continue;
       usable++; const sc=score(it,W);
       for(const r of rs) pools[r].push([sc,it]);
@@ -95,30 +96,30 @@
     const tiers=armorTiers(S.cls,L), usedType={};
     for(const r of ROWS){
       if(!ARMOR_ROWS.has(r)) continue;
-      const t=tiers.find(t=>pools[r].some(x=>x[1][2]===t));
-      if(t){ pools[r]=pools[r].filter(x=>x[1][2]===t); usedType[r]=t; }
+      const t=tiers.find(t=>pools[r].some(x=>x[1][F.type]===t));
+      if(t){ pools[r]=pools[r].filter(x=>x[1][F.type]===t); usedType[r]=t; }
     }
     // ---- weapons: two-hander alone, or a one-hander plus an off-hand, or two one-handers (dual-wield specs) ----
-    const byScore=(a,b)=>b[0]-a[0]||b[1][3]-a[1][3];
+    const byScore=(a,b)=>b[0]-a[0]||b[1][F.ilvl]-a[1][F.ilvl];
     const pick2=(pool)=>{    // best valid main hand + off hand pair from one-handers, then the next best
       const seen=new Set(), cand=[];
       for(const x of pool.sort(byScore)){
-        const sl=x[1][1]; if(!['One-Hand','Main Hand','Off Hand (Weapon)'].includes(sl)) continue;
-        if(seen.has(x[1][0])) continue; seen.add(x[1][0]); cand.push(x);
+        const sl=x[1][F.equip]; if(!['One-Hand','Main Hand','Off Hand (Weapon)'].includes(sl)) continue;
+        if(seen.has(x[1][F.name])) continue; seen.add(x[1][F.name]); cand.push(x);
       }
       const mhOK=sl=>sl!=='Off Hand (Weapon)', ohOK=sl=>sl!=='Main Hand';
       let best=null; const lim=Math.min(cand.length,40);
       for(let i=0;i<lim;i++) for(let j=i+1;j<lim;j++){
-        const a=cand[i][1][1], b=cand[j][1][1];
+        const a=cand[i][1][F.equip], b=cand[j][1][F.equip];
         if(!((mhOK(a)&&ohOK(b))||(mhOK(b)&&ohOK(a)))) continue;
         const v=cand[i][0]+cand[j][0]; if(!best||v>best[0]) best=[v,i,j];
       }
       if(!best) return {order:cand, score:cand.length?cand[0][0]:-Infinity};
-      let o=[cand[best[1]],cand[best[2]]]; if(!mhOK(o[0][1][1])||!ohOK(o[1][1][1])) o.reverse();
+      let o=[cand[best[1]],cand[best[2]]]; if(!mhOK(o[0][1][F.equip])||!ohOK(o[1][1][F.equip])) o.reverse();
       return {order:o.concat(cand.filter((x,k)=>k!==best[1]&&k!==best[2])), score:best[0]};
     };
     const origW=pools['Weapon'].slice(), origO=pools['Off Hand'].slice();
-    const top2hAll=pools['Weapon'].filter(x=>x[1][1]==='Two-Hand').sort(byScore);
+    const top2hAll=pools['Weapon'].filter(x=>x[1][F.equip]==='Two-Hand').sort(byScore);
     let isDual=DUAL_SPECS.has(key);
     if(PAIR_OR_2H.has(S.cls)){
       const pr=pick2(pools['Weapon'].concat(pools['Off Hand']));
@@ -136,10 +137,10 @@
       ohMode='twohand';
       weaponNotes=['Two-handed spec: no off-hand.'];
     } else {
-      const top2h=pools['Weapon'].filter(x=>x[1][1]==='Two-Hand').sort(byScore);
-      const top1h=pools['Weapon'].filter(x=>x[1][1]!=='Two-Hand').sort(byScore);
+      const top2h=pools['Weapon'].filter(x=>x[1][F.equip]==='Two-Hand').sort(byScore);
+      const top1h=pools['Weapon'].filter(x=>x[1][F.equip]!=='Two-Hand').sort(byScore);
       const ohs=pools['Off Hand'].slice().sort(byScore);
-      const oneHandBest=top1h.length? top1h[0][0] + ((ohs.find(x=>x[1][0]!==top1h[0][1][0])||[0])[0]) : -Infinity;
+      const oneHandBest=top1h.length? top1h[0][0] + ((ohs.find(x=>x[1][F.name]!==top1h[0][1][F.name])||[0])[0]) : -Infinity;
       if(top2h.length && top2h[0][0] > oneHandBest){
         pools['Weapon']=top2h; pools['Off Hand']=[]; ohMode='twohand';
         weaponNotes=['Two-handed: scores higher than your best one-hander plus off-hand.'];
@@ -151,25 +152,25 @@
     // ---- weapons picked by damage simulation (precomputed for every level; stat weights can't see weapon speed or type) ----
     const sims=(D.wsim&&D.wsim[key]&&D.wsim[key][L])||[];
     if(sims.length){
-      const speedOf=it=>it[15]??null;
-      const sigOf=it=>JSON.stringify([it[1],it[2],speedOf(it),Object.entries(it[11]).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0)]);
+      const speedOf=it=>it[F.speed]??null;
+      const sigOf=it=>JSON.stringify([it[F.equip],it[F.type],speedOf(it),Object.entries(it[F.stats]).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0)]);
       const ONE=['One-Hand','Main Hand','Off Hand (Weapon)'];
       for(const [im,io] of sims){
         const sm=sigOf(D.items[im]), so=(io!==null&&io!==undefined)?sigOf(D.items[io]):null;
         const xm=origW.find(x=>sigOf(x[1])===sm);
-        const xo=so?origO.concat(origW).find(x=>sigOf(x[1])===so && (!xm||x[1][0]!==xm[1][0])):null;
+        const xo=so?origO.concat(origW).find(x=>sigOf(x[1])===so && (!xm||x[1][F.name]!==xm[1][F.name])):null;
         if(!xm || (so && !xo)) continue;                       // not available with the current filters: try the next best
         const simNote='#1 chosen by damage simulation (weapon speed and type count), the rest by score.';
-        if(xm[1][1]==='Two-Hand'){
-          pools['Weapon']=[xm].concat(origW.filter(x=>x[1][1]==='Two-Hand'&&x!==xm).sort(byScore)); pools['Off Hand']=[]; ohMode='twohand';
+        if(xm[1][F.equip]==='Two-Hand'){
+          pools['Weapon']=[xm].concat(origW.filter(x=>x[1][F.equip]==='Two-Hand'&&x!==xm).sort(byScore)); pools['Off Hand']=[]; ohMode='twohand';
           weaponNotes=[TWOHAND_SPECS.has(key)?'Two-handed spec: no off-hand.':'Two-handed: simulates higher than your best pair of one-handers.',simNote];
-        } else if(xo && ONE.includes(xo[1][1]) && (DUAL_SPECS.has(key)||PAIR_OR_2H.has(S.cls))){
-          const rest=origW.concat(origO).filter(x=>ONE.includes(x[1][1])&&x[1][0]!==xm[1][0]&&x[1][0]!==xo[1][0]).sort(byScore);
-          const seen=new Set(), uniq=[]; for(const x of rest){ if(seen.has(x[1][0])) continue; seen.add(x[1][0]); uniq.push(x); }
+        } else if(xo && ONE.includes(xo[1][F.equip]) && (DUAL_SPECS.has(key)||PAIR_OR_2H.has(S.cls))){
+          const rest=origW.concat(origO).filter(x=>ONE.includes(x[1][F.equip])&&x[1][F.name]!==xm[1][F.name]&&x[1][F.name]!==xo[1][F.name]).sort(byScore);
+          const seen=new Set(), uniq=[]; for(const x of rest){ if(seen.has(x[1][F.name])) continue; seen.add(x[1][F.name]); uniq.push(x); }
           pools['Weapon']=[xm,xo].concat(uniq); pools['Off Hand']=[]; ohMode='dual';
           weaponNotes=['Dual wield: #1 main hand, #2 off hand, both chosen by damage simulation (weapon speed and type count).'];
         } else {
-          pools['Weapon']=[xm].concat(origW.filter(x=>x[1][1]!=='Two-Hand'&&x!==xm).sort(byScore));
+          pools['Weapon']=[xm].concat(origW.filter(x=>x[1][F.equip]!=='Two-Hand'&&x!==xm).sort(byScore));
           if(ohMode!=='normal'){ pools['Off Hand']=origO; ohMode='normal'; }
           weaponNotes=[simNote];
         }
@@ -184,7 +185,7 @@
     return {S,W,tiers,usedType,usable,ohMode,weaponNotes,rows:ordered};
   }
 
-  const api={CLASS_BIT,MELEE,RANGED_OK,RELIC,SHIELD,DUAL,DUAL_SPECS,TWOHAND_SPECS,PAIR_OR_2H,ARMOR_ROWS,ROWS,
+  const api={F,CLASS_BIT,MELEE,RANGED_OK,RELIC,SHIELD,DUAL,DUAL_SPECS,TWOHAND_SPECS,PAIR_OR_2H,ARMOR_ROWS,ROWS,
     armorOK,armorTiers,rowsFor,weightsAt,score,rankRows};
   root.GearRank=api;
   if(typeof module==='object'&&module.exports) module.exports=api;

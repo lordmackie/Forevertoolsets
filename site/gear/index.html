@@ -135,15 +135,15 @@
   const CHAR_LVL={Apprentice:5,Journeyman:10,Expert:20,Artisan:35};
   let D=null;
 
-  const {ROWS,RELIC,RANGED_OK,ARMOR_ROWS}=GearRank;
+  const {F,ROWS,RELIC,RANGED_OK,ARMOR_ROWS}=GearRank;   // F: item field names (it[F.ilvl])
 
   function rankName(prof,skill){
     const r=(D.ranks[prof]||[]); for(const [n,[a,b]] of r){ if(skill>a && skill<=b) return n; }
     return r.length? (skill<=r[0][1][1]? r[0][0] : r[r.length-1][0]) : '';
   }
   function profBlock(it){
-    const crafted=/Crafted:/.test(it[5]); if(!crafted) return '';
-    const p=it[12];
+    const crafted=/Crafted:/.test(it[F.source]); if(!crafted) return '';
+    const p=it[F.profession];
     if(!p) return '<div class="prof"><span class="k">Profession skill level: not listed yet.</span></div>';
     const [prof,learn,skill,rank,charLvl,taught]=p;
     const [o,y,g]=Array.isArray(skill)?skill:[skill];
@@ -157,11 +157,12 @@
 
   function cell(n,it){
     if(!it) return `<td><span class="empty">${n===1?'Nothing usable at this level':'—'}</span></td>`;
-    const [name,slot,type,ilvl,req,src,stats,q,fac,mask,id]=it;
-    const bits=[`Req. level ${req}${(it[13]&1)?' (est.)':''}`,`ilvl ${ilvl}`];
+    const name=it[F.name], slot=it[F.equip], type=it[F.type], ilvl=it[F.ilvl], req=it[F.req], src=it[F.source],
+      stats=it[F.statsText], q=it[F.quality], fac=it[F.faction], id=it[F.id];
+    const bits=[`Req. level ${req}${(it[F.flags]&1)?' (est.)':''}`,`ilvl ${ilvl}`];
     if(type && !['Libram','Idol','Totem','Miscellaneous'].includes(type)) bits.push(type);
     if(['Two-Hand','One-Hand','Main Hand','Off Hand (Weapon)','Thrown'].includes(slot)) bits.push(slot);
-    if(it[14]) bits.push('needs '+it[14]);
+    if(it[F.needs]) bits.push('needs '+it[F.needs]);
     const ftag = fac? `<span class="tag ${fac===1?'A':'H'}">${fac===1?'Alliance':'Horde'}</span>`:'';
     const ix=it.ico, G=D.icoGrid;
     const pos= ix>=0 ? `background-size:${G.cols*36}px ${G.rows*36}px;background-position:-${(ix%G.cols)*36}px -${Math.floor(ix/G.cols)*36}px` : '';

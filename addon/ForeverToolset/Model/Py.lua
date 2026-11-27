@@ -118,17 +118,27 @@ function Py.split0(s, sep)   -- s.split(sep)[0]
 end
 function Py.capitalize(s) return s:sub(1, 1):upper() .. s:sub(2):lower() end
 
--- round(x, 1): both Python and C printf round the exact binary value
-function Py.round1(x) return tonumber(string.format("%.1f", x)) end
-
--- f"{x:.1f}": Python rounds an exact tie (2.25, 11.25) to even; Microsoft's C runtime (WoW on Windows) rounds it away
--- from zero. Every other value prints the same, so only ties are fixed. A double is an exact tie at one decimal
--- only if it ends in .25 or .75, i.e. x * 4 is an odd integer (exact: scaling by 4 never rounds). For .75 rounding
--- away is already even (.8); for .25 the even digit is the truncated one (.2).
+-- f"{x:.1f}": Python rounds the exact binary value of x to one decimal, ties to even. Microsoft's old C runtime
+-- (Lua 5.1 and WoW on Windows) doesn't: it rounds 1.45 (really 1.44999999999999995559) up to 1.5, and exact ties
+-- (2.25) away from zero. So the digit is decided here with exact arithmetic and printf only ever sees integers.
+-- 10|x| = 8|x| + 2|x|; both terms are exact (power-of-two scaling) and Knuth's two-sum gives s + e = 10|x| exactly.
+-- Then 10|x| is compared with the midpoint floor(s) + 0.5: (s - floor(s)) - 0.5 is exact (both are multiples of
+-- ulp(s) and the result is smaller than 0.5), and the sign of that plus e is the sign of the exact difference.
 function Py.f1(x)
-  local q = math.abs(x) * 4
-  if q == math.floor(q) and q % 2 == 1 and q % 4 == 1 then      -- ...25: round toward zero
-    return string.format("%.1f", x - (x < 0 and -0.05 or 0.05))
-  end
-  return string.format("%.1f", x)
+  local a = math.abs(x)
+  if a ~= a or a >= 2 ^ 49 then return string.format("%.1f", x) end   -- nan, inf, huge: never seen on the sheet
+  local u, v = 8 * a, 2 * a
+  local s = u + v
+  local bv = s - u
+  local e = (u - (s - bv)) + (v - bv)
+  local f = math.floor(s)
+  local d = ((s - f) - 0.5) + e
+  local r = f
+  if d > 0 or (d == 0 and f % 2 == 1) then r = f + 1 end              -- above the midpoint, or a tie with odd f
+  local digit = r % 10
+  local sign = (x < 0 or (x == 0 and 1 / x < 0)) and "-" or ""           -- Python keeps the sign: -0.04 -> -0.0
+  return sign .. string.format("%.0f", (r - digit) / 10) .. "." .. string.format("%.0f", digit)
 end
+
+-- round(x, 1): Python rounds the exact binary value; the result is the double nearest that one-decimal number
+function Py.round1(x) return tonumber(Py.f1(x)) end

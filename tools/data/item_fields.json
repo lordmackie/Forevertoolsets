@@ -1,0 +1,26 @@
+{
+  "about": "The item layouts: each item is a compact array on disk, read by field name in code. 'gear' is site/gear/data.json's items (also the Gear Finder page, rank.js, the addon generator and the Python tools); 'calc' is site/calc/items.json (the Build Calculator). Copies of these lists: GearRank.F in site/gear/rank.js and IF in site/calc/index.html; tools/items.py reads this file. Check with: node tools/item_fields_check.mjs",
+  "layouts": {
+    "gear": {
+      "fields": ["name", "equip", "type", "ilvl", "req", "source", "statsText", "quality", "faction", "mask", "id", "stats", "profession", "flags", "needs", "speed"],
+      "optional": ["speed"]
+    },
+    "calc": {
+      "fields": ["id", "name", "equip", "type", "req", "quality", "mask", "faction", "stats", "speed", "ilvl", "icon", "statsText", "flags", "source"],
+      "optional": []
+    }
+  },
+  "fieldNotes": {
+    "equip": "the slot the item equips to (Head, One-Hand, Off Hand (Shield), ...)",
+    "req": "required level",
+    "faction": "0 both, 1 Alliance, 2 Horde",
+    "mask": "class mask (bit per class, 0 = all)",
+    "stats": "{stat: value}; weapons carry weapon_dps (or ranged_dps)",
+    "statsText": "the stats as shown on the page",
+    "flags": "bit 1: required level is an estimate; bit 2: no source recorded (left out unless the page asks for them)",
+    "profession": "gear only: [profession, skill, [orange, yellow, green], rank, level, how learned] for crafted items, else null",
+    "needs": "gear only: the profession needed to use it, e.g. 'Engineering 100', else ''",
+    "speed": "weapon speed in seconds; gear: weapons only (other rows end at needs); calc: 0 on non-weapons",
+    "icon": "calc only: position in the icon sprite"
+  }
+}

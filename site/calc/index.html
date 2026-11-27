@@ -299,6 +299,9 @@ $('trees').addEventListener('focusout',()=>{$('tip').hidden=true;});
 $('reset').addEventListener('click',()=>{S.tal[S.cls]={};save();drawTrees();markDirty();});
 
 // ---------- gear ----------
+// items.json rows are compact arrays, read by field name: it[IF.stats]. IF is the 'calc' layout of
+// tools/data/item_fields.json (checked by tools/item_fields_check.mjs).
+const IF={id:0,name:1,equip:2,type:3,req:4,quality:5,mask:6,faction:7,stats:8,speed:9,ilvl:10,icon:11,statsText:12,flags:13,source:14};
 const byId=new Map();
 function armorOK(c,type,L){
   if(!type||type==='Cloth'||type==='Miscellaneous') return true;
@@ -308,8 +311,8 @@ function armorOK(c,type,L){
   return true;
 }
 function fits(it,slot,c){
-  const [id,name,es,type]=it;
-  if(it[6] && !(it[6]&BIT[c])) return false;
+  const es=it[IF.equip], type=it[IF.type];
+  if(it[IF.mask] && !(it[IF.mask]&BIT[c])) return false;
   const arm=['Head','Shoulder','Chest','Wrist','Hands','Waist','Legs','Feet'];
   if(arm.includes(slot)) return es===slot && armorOK(c,type,60);
   if(slot==='Neck'||slot==='Back') return es===slot;
@@ -325,15 +328,15 @@ function fits(it,slot,c){
   return false;
 }
 const statLine=st=>Object.entries(st).filter(([k])=>STATNAME[k]).map(([k,v])=>`${STATNAME[k]} ${v}`).join(', ');
-const twoHanded=()=>{const it=byId.get(Gr()['Main Hand']);return it&&it[2]==='Two-Hand';};
+const twoHanded=()=>{const it=byId.get(Gr()['Main Hand']);return it&&it[IF.equip]==='Two-Hand';};
 function drawSlots(){
   const L=level();
   $('slots').innerHTML=SLOTS.map(sl=>{
     const it=byId.get(Gr()[sl]); const off=sl==='Off Hand'&&twoHanded();
     if(off) return `<button type="button" class="slot" disabled data-s="${sl}"><span class="iico none"></span><span><span class="k">${sl}</span><span class="n" style="color:var(--muted)">Not used with a two-handed weapon</span></span></button>`;
     if(!it) return `<button type="button" class="slot" data-s="${sl}"><span class="iico none"></span><span><span class="k">${sl}</span><span class="n" style="color:var(--muted)">Empty</span></span></button>`;
-    const warn=it[4]>L?`<span class="w">Needs level ${it[4]} (you are ${L})</span>`:(!fits(it,sl,S.cls)?'<span class="w">Your class can\'t use this</span>':'');
-    return `<button type="button" class="slot" data-s="${sl}"><span class="iico bq${it[5]}" style="${it[11]>=0?ipos(it[11],36):''}"></span><span style="min-width:0"><span class="k">${sl}</span><span class="n q${it[5]}">${esc(it[1])}</span>${warn||`<span class="k">${esc(statLine(it[8]))}</span>`}</span></button>`;
+    const warn=it[IF.req]>L?`<span class="w">Needs level ${it[IF.req]} (you are ${L})</span>`:(!fits(it,sl,S.cls)?'<span class="w">Your class can\'t use this</span>':'');
+    return `<button type="button" class="slot" data-s="${sl}"><span class="iico bq${it[IF.quality]}" style="${it[IF.icon]>=0?ipos(it[IF.icon],36):''}"></span><span style="min-width:0"><span class="k">${sl}</span><span class="n q${it[IF.quality]}">${esc(it[IF.name])}</span>${warn||`<span class="k">${esc(statLine(it[IF.stats]))}</span>`}</span></button>`;
   }).join('');
 }
 let cur=null;
@@ -344,14 +347,14 @@ function drawList(){
   const res=[];
   for(const it of ID.items){
     if(!fits(it,cur,S.cls)) continue;
-    if(lv && it[4]>L) continue;
-    if(src && (it[13]&2)) continue;
-    if(words.length){const hay=(it[1]+' '+it[12]).toLowerCase(); if(!words.every(w=>hay.includes(w))) continue;}
+    if(lv && it[IF.req]>L) continue;
+    if(src && (it[IF.flags]&2)) continue;
+    if(words.length){const hay=(it[IF.name]+' '+it[IF.statsText]).toLowerCase(); if(!words.every(w=>hay.includes(w))) continue;}
     res.push(it);
   }
-  res.sort((a,b)=>b[10]-a[10]||b[5]-a[5]||a[1].localeCompare(b[1]));
+  res.sort((a,b)=>b[IF.ilvl]-a[IF.ilvl]||b[IF.quality]-a[IF.quality]||a[IF.name].localeCompare(b[IF.name]));
   const shown=res.slice(0,200);
-  $('list').innerHTML=shown.length?shown.map(it=>`<button type="button" class="it" data-id="${it[0]}"><span class="iico bq${it[5]}" style="${it[11]>=0?ipos(it[11],32):''}"></span><span style="min-width:0"><span class="q${it[5]}" style="font-weight:600">${esc(it[1])}</span><span class="meta"> · <span class="${it[4]>L?'bad':''}">level ${it[4]}</span> · ilvl ${it[10]}${it[3]&&!['Miscellaneous'].includes(it[3])?' · '+esc(it[3]):''}${it[7]?' · '+(it[7]===1?'Alliance':'Horde'):''}</span><div class="meta">${esc(it[12])}</div></span></button>`).join('')+(res.length>200?`<p class="empty">Showing 200 of ${res.length}. Search to narrow it down.</p>`:'')
+  $('list').innerHTML=shown.length?shown.map(it=>`<button type="button" class="it" data-id="${it[IF.id]}"><span class="iico bq${it[IF.quality]}" style="${it[IF.icon]>=0?ipos(it[IF.icon],32):''}"></span><span style="min-width:0"><span class="q${it[IF.quality]}" style="font-weight:600">${esc(it[IF.name])}</span><span class="meta"> · <span class="${it[IF.req]>L?'bad':''}">level ${it[IF.req]}</span> · ilvl ${it[IF.ilvl]}${it[IF.type]&&!['Miscellaneous'].includes(it[IF.type])?' · '+esc(it[IF.type]):''}${it[IF.faction]?' · '+(it[IF.faction]===1?'Alliance':'Horde'):''}</span><div class="meta">${esc(it[IF.statsText])}</div></span></button>`).join('')+(res.length>200?`<p class="empty">Showing 200 of ${res.length}. Search to narrow it down.</p>`:'')
     :`<p class="empty">No items match.${lv?' Try unticking "Only my level and below".':''}</p>`;
 }
 $('slots').addEventListener('click',e=>{const b=e.target.closest('.slot');if(b&&!b.disabled)openPick(b.dataset.s);});
@@ -403,7 +406,7 @@ async function calculate(){
   if(!py||busy) return; busy=true; for(const b of [$('calc'),$('calc2')]){b.disabled=true;b.textContent='Calculating…';}
   try{
     const gear=[]; for(const sl of SLOTS){const it=byId.get(Gr()[sl]); if(!it) continue; if(sl==='Off Hand'&&twoHanded()) continue;
-      gear.push({slot:sl.replace(/ \d$/,''),equip:it[2],type:it[3],stats:it[8],speed:it[9]});}
+      gear.push({slot:sl.replace(/ \d$/,''),equip:it[IF.equip],type:it[IF.type],stats:it[IF.stats],speed:it[IF.speed]});}
     const payload=JSON.stringify({cls:S.cls[0].toUpperCase()+S.cls.slice(1),talents:T(),gear,role:S.role});
     py.globals.set('payload',payload);
     await new Promise(r=>setTimeout(r,20));
@@ -444,7 +447,7 @@ $('loadcode').addEventListener('click',()=>{
 async function boot(){
   try{
     const [td,items]=await Promise.all([fetch('talents.json').then(r=>r.json()),fetch('items.json').then(r=>r.json())]);
-    TD=td; ID={grid:{size:36,cols:40,rows:36},items}; for(const it of ID.items) byId.set(it[0],it);
+    TD=td; ID={grid:{size:36,cols:40,rows:36},items}; for(const it of ID.items) byId.set(it[IF.id],it);
     drawClasses();drawRoles();drawTrees();drawSlots();
   }catch(e){$('out').innerHTML='<p class="note" style="color:var(--red)">Could not load the talent and item data.</p>';return;}
   try{
