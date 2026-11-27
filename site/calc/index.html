@@ -204,13 +204,13 @@ const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){retu
 const CLASSES=['warrior','paladin','hunter','rogue','priest','shaman','mage','warlock','druid'];
 const COL={paladin:'#F48CBA',warrior:'#C69B6D',hunter:'#AAD372',shaman:'#0070DD',druid:'#FF7C0A',rogue:'#FFF468',mage:'#3FC7EB',priest:'#FFFFFF',warlock:'#8788EE'};
 const ROLES={warrior:['dps','tank'],paladin:['dps','tank','heal'],hunter:['dps'],rogue:['dps'],priest:['dps','heal'],shaman:['dps','tank','heal'],mage:['dps'],warlock:['dps'],druid:['dps','tank','heal']};
-const BIT={warrior:1,paladin:2,hunter:4,rogue:8,priest:16,shaman:32,mage:64,warlock:128,druid:256};
-const MELEE={warrior:{one:['Axe','Mace','Sword','Dagger','Fist Weapon','Miscellaneous'],two:['Axe','Mace','Sword','Polearm','Staff']},
-  paladin:{one:['Axe','Mace','Sword','Miscellaneous'],two:['Axe','Mace','Sword','Polearm']},hunter:{one:['Axe','Sword','Dagger','Fist Weapon','Miscellaneous'],two:['Axe','Sword','Polearm','Staff']},
-  rogue:{one:['Sword','Mace','Dagger','Fist Weapon','Miscellaneous'],two:[]},priest:{one:['Mace','Dagger','Miscellaneous'],two:['Staff']},
-  shaman:{one:['Axe','Mace','Dagger','Fist Weapon','Miscellaneous'],two:['Axe','Mace','Staff']},mage:{one:['Sword','Dagger','Miscellaneous'],two:['Staff']},
-  warlock:{one:['Sword','Dagger','Miscellaneous'],two:['Staff']},druid:{one:['Mace','Dagger','Fist Weapon','Miscellaneous'],two:['Mace','Staff']}};
-const RANGED={warrior:['Bow','Gun','Crossbow','Thrown'],hunter:['Bow','Gun','Crossbow','Thrown'],rogue:['Bow','Gun','Crossbow','Thrown'],priest:['Wand'],mage:['Wand'],warlock:['Wand']};
+const CLASS_BIT={warrior:1,paladin:2,hunter:4,rogue:8,priest:16,shaman:32,mage:64,warlock:128,druid:256};
+const MELEE={warrior:{oneHand:['Axe','Mace','Sword','Dagger','Fist Weapon','Miscellaneous'],twoHand:['Axe','Mace','Sword','Polearm','Staff']},
+  paladin:{oneHand:['Axe','Mace','Sword','Miscellaneous'],twoHand:['Axe','Mace','Sword','Polearm']},hunter:{oneHand:['Axe','Sword','Dagger','Fist Weapon','Miscellaneous'],twoHand:['Axe','Sword','Polearm','Staff']},
+  rogue:{oneHand:['Sword','Mace','Dagger','Fist Weapon','Miscellaneous'],twoHand:[]},priest:{oneHand:['Mace','Dagger','Miscellaneous'],twoHand:['Staff']},
+  shaman:{oneHand:['Axe','Mace','Dagger','Fist Weapon','Miscellaneous'],twoHand:['Axe','Mace','Staff']},mage:{oneHand:['Sword','Dagger','Miscellaneous'],twoHand:['Staff']},
+  warlock:{oneHand:['Sword','Dagger','Miscellaneous'],twoHand:['Staff']},druid:{oneHand:['Mace','Dagger','Fist Weapon','Miscellaneous'],twoHand:['Mace','Staff']}};
+const RANGED_OK={warrior:['Bow','Gun','Crossbow','Thrown'],hunter:['Bow','Gun','Crossbow','Thrown'],rogue:['Bow','Gun','Crossbow','Thrown'],priest:['Wand'],mage:['Wand'],warlock:['Wand']};
 const RELIC={paladin:'Libram',shaman:'Totem',druid:'Idol'};
 const SHIELD=new Set(['warrior','paladin','shaman']), DUAL=new Set(['warrior','rogue','hunter']);
 const SLOTS=['Head','Neck','Shoulder','Back','Chest','Wrist','Hands','Waist','Legs','Feet','Finger 1','Finger 2','Trinket 1','Trinket 2','Main Hand','Off Hand','Ranged'];
@@ -312,19 +312,19 @@ function armorOK(c,type,L){
 }
 function fits(it,slot,c){
   const es=it[IF.equip], type=it[IF.type];
-  if(it[IF.mask] && !(it[IF.mask]&BIT[c])) return false;
+  if(it[IF.mask] && !(it[IF.mask]&CLASS_BIT[c])) return false;
   const arm=['Head','Shoulder','Chest','Wrist','Hands','Waist','Legs','Feet'];
   if(arm.includes(slot)) return es===slot && armorOK(c,type,60);
   if(slot==='Neck'||slot==='Back') return es===slot;
   if(slot.startsWith('Finger')) return es==='Finger';
   if(slot.startsWith('Trinket')) return es==='Trinket';
-  if(slot==='Main Hand') return (es==='Main Hand'||es==='One-Hand')?MELEE[c].one.includes(type):es==='Two-Hand'?MELEE[c].two.includes(type):false;
+  if(slot==='Main Hand') return (es==='Main Hand'||es==='One-Hand')?MELEE[c].oneHand.includes(type):es==='Two-Hand'?MELEE[c].twoHand.includes(type):false;
   if(slot==='Off Hand'){
     if(es==='Off Hand (Shield)') return SHIELD.has(c);
     if(es==='Held In Off-hand') return true;
-    if(es==='One-Hand'||es==='Off Hand (Weapon)') return DUAL.has(c)&&MELEE[c].one.includes(type);
+    if(es==='One-Hand'||es==='Off Hand (Weapon)') return DUAL.has(c)&&MELEE[c].oneHand.includes(type);
     return false; }
-  if(slot==='Ranged'){ if(es==='Relic') return RELIC[c]===type; if(es==='Ranged'||es==='Thrown') return (RANGED[c]||[]).includes(type); return false; }
+  if(slot==='Ranged'){ if(es==='Relic') return RELIC[c]===type; if(es==='Ranged'||es==='Thrown') return (RANGED_OK[c]||[]).includes(type); return false; }
   return false;
 }
 const statLine=st=>Object.entries(st).filter(([k])=>STATNAME[k]).map(([k,v])=>`${STATNAME[k]} ${v}`).join(', ');

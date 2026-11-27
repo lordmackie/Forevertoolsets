@@ -15,17 +15,17 @@ BY_EQUIP = {}
 for _it in ITEMS:
     BY_EQUIP.setdefault(_it[C.equip], []).append(_it)
 
-BIT = dict(warrior=1, paladin=2, hunter=4, rogue=8, priest=16, shaman=32, mage=64, warlock=128, druid=256)
-MELEE = {'warrior': {'one': ['Axe', 'Mace', 'Sword', 'Dagger', 'Fist Weapon', 'Miscellaneous'], 'two': ['Axe', 'Mace', 'Sword', 'Polearm', 'Staff']},
-         'paladin': {'one': ['Axe', 'Mace', 'Sword', 'Miscellaneous'], 'two': ['Axe', 'Mace', 'Sword', 'Polearm']},
-         'hunter': {'one': ['Axe', 'Sword', 'Dagger', 'Fist Weapon', 'Miscellaneous'], 'two': ['Axe', 'Sword', 'Polearm', 'Staff']},
-         'rogue': {'one': ['Sword', 'Mace', 'Dagger', 'Fist Weapon', 'Miscellaneous'], 'two': []},
-         'priest': {'one': ['Mace', 'Dagger', 'Miscellaneous'], 'two': ['Staff']},
-         'shaman': {'one': ['Axe', 'Mace', 'Dagger', 'Fist Weapon', 'Miscellaneous'], 'two': ['Axe', 'Mace', 'Staff']},
-         'mage': {'one': ['Sword', 'Dagger', 'Miscellaneous'], 'two': ['Staff']},
-         'warlock': {'one': ['Sword', 'Dagger', 'Miscellaneous'], 'two': ['Staff']},
-         'druid': {'one': ['Mace', 'Dagger', 'Fist Weapon', 'Miscellaneous'], 'two': ['Mace', 'Staff']}}
-RANGED = dict(warrior=['Bow', 'Gun', 'Crossbow', 'Thrown'], hunter=['Bow', 'Gun', 'Crossbow', 'Thrown'], rogue=['Bow', 'Gun', 'Crossbow', 'Thrown'],
+CLASS_BIT = dict(warrior=1, paladin=2, hunter=4, rogue=8, priest=16, shaman=32, mage=64, warlock=128, druid=256)
+MELEE = {'warrior': {'oneHand': ['Axe', 'Mace', 'Sword', 'Dagger', 'Fist Weapon', 'Miscellaneous'], 'twoHand': ['Axe', 'Mace', 'Sword', 'Polearm', 'Staff']},
+         'paladin': {'oneHand': ['Axe', 'Mace', 'Sword', 'Miscellaneous'], 'twoHand': ['Axe', 'Mace', 'Sword', 'Polearm']},
+         'hunter': {'oneHand': ['Axe', 'Sword', 'Dagger', 'Fist Weapon', 'Miscellaneous'], 'twoHand': ['Axe', 'Sword', 'Polearm', 'Staff']},
+         'rogue': {'oneHand': ['Sword', 'Mace', 'Dagger', 'Fist Weapon', 'Miscellaneous'], 'twoHand': []},
+         'priest': {'oneHand': ['Mace', 'Dagger', 'Miscellaneous'], 'twoHand': ['Staff']},
+         'shaman': {'oneHand': ['Axe', 'Mace', 'Dagger', 'Fist Weapon', 'Miscellaneous'], 'twoHand': ['Axe', 'Mace', 'Staff']},
+         'mage': {'oneHand': ['Sword', 'Dagger', 'Miscellaneous'], 'twoHand': ['Staff']},
+         'warlock': {'oneHand': ['Sword', 'Dagger', 'Miscellaneous'], 'twoHand': ['Staff']},
+         'druid': {'oneHand': ['Mace', 'Dagger', 'Fist Weapon', 'Miscellaneous'], 'twoHand': ['Mace', 'Staff']}}
+RANGED_OK = dict(warrior=['Bow', 'Gun', 'Crossbow', 'Thrown'], hunter=['Bow', 'Gun', 'Crossbow', 'Thrown'], rogue=['Bow', 'Gun', 'Crossbow', 'Thrown'],
               priest=['Wand'], mage=['Wand'], warlock=['Wand'])
 RELIC = dict(paladin='Libram', shaman='Totem', druid='Idol')
 SHIELD = {'warrior', 'paladin', 'shaman'}
@@ -64,7 +64,7 @@ def score(it, arch):
 
 def pick_gear(c, L, arch, two_hand=None):
     def ok(eq):
-        return [it for it in BY_EQUIP.get(eq, []) if it[C.req] <= L and not (it[C.mask] and not it[C.mask] & BIT[c])]
+        return [it for it in BY_EQUIP.get(eq, []) if it[C.req] <= L and not (it[C.mask] and not it[C.mask] & CLASS_BIT[c])]
     best = lambda cands: max(cands, key=lambda it: (score(it, arch), -it[C.id])) if cands else None
     gear = []
     def add(slot, it):
@@ -74,8 +74,8 @@ def pick_gear(c, L, arch, two_hand=None):
     for sl in ['Neck', 'Back']: add(sl, best(ok(sl)))
     for it in sorted(ok('Finger'), key=lambda it: (-score(it, arch), it[C.id]))[:2]: add('Finger', it)
     for it in sorted(ok('Trinket'), key=lambda it: (-score(it, arch), it[C.id]))[:2]: add('Trinket', it)
-    one = [it for it in ok('Main Hand') + ok('One-Hand') if it[C.type] in MELEE[c]['one']]
-    two = [it for it in ok('Two-Hand') if it[C.type] in MELEE[c]['two']]
+    one = [it for it in ok('Main Hand') + ok('One-Hand') if it[C.type] in MELEE[c]['oneHand']]
+    two = [it for it in ok('Two-Hand') if it[C.type] in MELEE[c]['twoHand']]
     if two_hand is True: mh = best(two) or best(one)
     elif two_hand is False: mh = best(one) or best(two)
     else: mh = best(one + two)
@@ -83,11 +83,11 @@ def pick_gear(c, L, arch, two_hand=None):
     if mh and mh[C.equip] != 'Two-Hand':
         if arch == 'tank' and c in SHIELD: add('Off Hand', best(ok('Off Hand (Shield)')))
         elif c in DUAL and arch in ('melee', 'hunter'):
-            add('Off Hand', best([it for it in one if it is not mh and it[C.equip] == 'One-Hand'] + [it for it in ok('Off Hand (Weapon)') if it[C.type] in MELEE[c]['one']]))
+            add('Off Hand', best([it for it in one if it is not mh and it[C.equip] == 'One-Hand'] + [it for it in ok('Off Hand (Weapon)') if it[C.type] in MELEE[c]['oneHand']]))
         elif arch in ('caster', 'healer'): add('Off Hand', best(ok('Held In Off-hand')))
         elif c in SHIELD: add('Off Hand', best(ok('Off Hand (Shield)')))
     if c in RELIC: add('Ranged', best([it for it in ok('Relic') if it[C.type] == RELIC[c]]))
-    elif c in RANGED: add('Ranged', best([it for it in ok('Ranged') + ok('Thrown') if it[C.type] in RANGED[c]]))
+    elif c in RANGED_OK: add('Ranged', best([it for it in ok('Ranged') + ok('Thrown') if it[C.type] in RANGED_OK[c]]))
     return gear
 
 
