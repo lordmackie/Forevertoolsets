@@ -48,6 +48,7 @@ function E.gear_profile(items, level)
   return { stats = st, mh = g.mh, oh = g.oh, ranged = g.ranged, wand = g.wand, shield = g.shield }
 end
 
+-- Character sheet numbers: base stats + gear + the intellect and spirit talent multipliers (no self-buffs)
 function E.sheet(cls, talents, prof, level, mode)
   E.reset(mode or "elite", level, talents)
   local key = E.SPECS[cls][1][1]

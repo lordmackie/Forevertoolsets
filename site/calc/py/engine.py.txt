@@ -48,7 +48,7 @@ def gear_profile(items, level):
 
 
 def sheet(cls, talents, prof, level, mode='elite'):
-    """Character sheet numbers (base + gear + simple stat talents and self-buffs counted in the models)."""
+    """Character sheet numbers: base stats + gear + the intellect and spirit talent multipliers (no self-buffs)."""
     _reset(mode, level, talents)
     key = SPECS[cls][0][0]
     M.B[key] = (cls.lower(), talents); M.G[key] = prof
