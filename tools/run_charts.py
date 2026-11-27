@@ -20,6 +20,7 @@ SURVIVAL_RANGED = True      # Survival Hunters use their ranged rotation when it
 # the model: loaded through calc_model (copies *.py.txt out and imports it)
 sys.path.insert(0, HERE)
 import calc_model as CM
+import classes as CL        # the class and spec tables (tools/data/classes.json)
 E, M, H = CM.load(src)
 
 import chart_builds
@@ -35,16 +36,7 @@ def chart(k, results):
     return E.evaluate(cls.capitalize(), tal, G[k], spec=k, mode='chart', results=results, survival_ranged=SURVIVAL_RANGED)
 
 
-NAMES = [('arms-warrior', 'Arms Warrior'), ('fury-warrior', 'Fury Warrior'), ('protection-warrior', 'Protection Warrior'),
-         ('combat-rogue', 'Combat Rogue'), ('assassination-rogue', 'Assassination Rogue'), ('subtlety-rogue', 'Subtlety Rogue'),
-         ('beast-mastery-hunter', 'Beast Mastery Hunter'), ('marksmanship-hunter', 'Marksmanship Hunter'), ('survival-hunter', 'Survival Hunter'),
-         ('fire-mage', 'Fire Mage'), ('frost-mage', 'Frost Mage'), ('arcane-mage', 'Arcane Mage'),
-         ('shadow-priest', 'Shadow Priest'), ('holy-priest', 'Holy Priest'), ('discipline-priest', 'Discipline Priest'),
-         ('elemental-shaman', 'Elemental Shaman'), ('enhancement-shaman', 'Enhancement Shaman'), ('restoration-shaman', 'Restoration Shaman'),
-         ('affliction-warlock', 'Affliction Warlock'), ('demonology-warlock', 'Demonology Warlock'), ('destruction-warlock', 'Destruction Warlock'),
-         ('balance-druid', 'Balance Druid'), ('feral-dps-druid', 'Feral (Cat) Druid'), ('feral-tank-druid', 'Feral (Bear) Druid'),
-         ('restoration-druid', 'Restoration Druid'),
-         ('retribution-paladin', 'Retribution Paladin'), ('protection-paladin', 'Protection Paladin'), ('holy-paladin', 'Holy Paladin')]
+NAMES = [(k, s['label']) for k, s in CL.SPECS.items()]   # the chart rows, in order (tools/data/classes.json)
 
 D, DETAIL = [], {}
 for k, label in NAMES:

@@ -8,6 +8,7 @@ import json, os, random, sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 from items import C, gear_entry     # calc items.json rows, read by field name
+import classes as CL                # the class tables (tools/data/classes.json), keyed 'Warrior'
 SITE = os.path.join(ROOT, 'site', 'calc')
 TD = json.load(open(os.path.join(SITE, 'talents.json')))['classes']
 ITEMS = json.load(open(os.path.join(SITE, 'items.json')))
@@ -15,21 +16,6 @@ BY_EQUIP = {}
 for _it in ITEMS:
     BY_EQUIP.setdefault(_it[C.equip], []).append(_it)
 
-CLASS_BIT = dict(warrior=1, paladin=2, hunter=4, rogue=8, priest=16, shaman=32, mage=64, warlock=128, druid=256)
-MELEE = {'warrior': {'oneHand': ['Axe', 'Mace', 'Sword', 'Dagger', 'Fist Weapon', 'Miscellaneous'], 'twoHand': ['Axe', 'Mace', 'Sword', 'Polearm', 'Staff']},
-         'paladin': {'oneHand': ['Axe', 'Mace', 'Sword', 'Miscellaneous'], 'twoHand': ['Axe', 'Mace', 'Sword', 'Polearm']},
-         'hunter': {'oneHand': ['Axe', 'Sword', 'Dagger', 'Fist Weapon', 'Miscellaneous'], 'twoHand': ['Axe', 'Sword', 'Polearm', 'Staff']},
-         'rogue': {'oneHand': ['Sword', 'Mace', 'Dagger', 'Fist Weapon', 'Miscellaneous'], 'twoHand': []},
-         'priest': {'oneHand': ['Mace', 'Dagger', 'Miscellaneous'], 'twoHand': ['Staff']},
-         'shaman': {'oneHand': ['Axe', 'Mace', 'Dagger', 'Fist Weapon', 'Miscellaneous'], 'twoHand': ['Axe', 'Mace', 'Staff']},
-         'mage': {'oneHand': ['Sword', 'Dagger', 'Miscellaneous'], 'twoHand': ['Staff']},
-         'warlock': {'oneHand': ['Sword', 'Dagger', 'Miscellaneous'], 'twoHand': ['Staff']},
-         'druid': {'oneHand': ['Mace', 'Dagger', 'Fist Weapon', 'Miscellaneous'], 'twoHand': ['Mace', 'Staff']}}
-RANGED_OK = dict(warrior=['Bow', 'Gun', 'Crossbow', 'Thrown'], hunter=['Bow', 'Gun', 'Crossbow', 'Thrown'], rogue=['Bow', 'Gun', 'Crossbow', 'Thrown'],
-              priest=['Wand'], mage=['Wand'], warlock=['Wand'])
-RELIC = dict(paladin='Libram', shaman='Totem', druid='Idol')
-SHIELD = {'warrior', 'paladin', 'shaman'}
-DUAL = {'warrior', 'rogue', 'hunter'}
 W = {'caster': dict(intellect=1, spirit=.4, stamina=.3, spell_power=1.3, spell_damage=1.3, fire_damage=.6, frost_damage=.6, shadow_damage=.6,
                     arcane_damage=.4, nature_damage=.4, holy_damage=.3, spell_healing=.5, crit=12, hit=12, mp5=2),
      'melee': dict(strength=1, agility=1.1, stamina=.3, attack_power=.5, crit=15, hit=15, weapon_dps=12, haste=10),
@@ -50,44 +36,37 @@ CASES = [('Warrior', 'dps', 0, 1, 'melee', True), ('Warrior', 'dps', 1, 0, 'mele
 LEVELS = [9, 10, 11, 12, 15, 20, 25, 30, 35, 40, 45, 50, 55, 58, 60]
 
 
-def armor_ok(c, ty, L):
-    if not ty or ty in ('Cloth', 'Miscellaneous'): return True
-    if ty == 'Leather': return c not in ('priest', 'mage', 'warlock')
-    if ty == 'Mail': return c in ('warrior', 'paladin') or (c in ('hunter', 'shaman') and L >= 40)
-    if ty == 'Plate': return c in ('warrior', 'paladin') and L >= 40
-    return True
-
-
 def score(it, arch):
     return sum(W[arch].get(k, 0) * v for k, v in it[C.stats].items())
 
 
 def pick_gear(c, L, arch, two_hand=None):
+    k = c.capitalize()              # c is lower-case ('warrior'); the class tables use 'Warrior'
     def ok(eq):
-        return [it for it in BY_EQUIP.get(eq, []) if it[C.req] <= L and not (it[C.mask] and not it[C.mask] & CLASS_BIT[c])]
+        return [it for it in BY_EQUIP.get(eq, []) if it[C.req] <= L and not (it[C.mask] and not it[C.mask] & CL.CLASS_BIT[k])]
     best = lambda cands: max(cands, key=lambda it: (score(it, arch), -it[C.id])) if cands else None
     gear = []
     def add(slot, it):
         if it: gear.append(gear_entry(it, C, slot))
     for sl in ['Head', 'Shoulder', 'Chest', 'Wrist', 'Hands', 'Waist', 'Legs', 'Feet']:
-        add(sl, best([it for it in ok(sl) if armor_ok(c, it[C.type], L)]))
+        add(sl, best([it for it in ok(sl) if CL.armor_ok(k, it[C.type], L)]))
     for sl in ['Neck', 'Back']: add(sl, best(ok(sl)))
     for it in sorted(ok('Finger'), key=lambda it: (-score(it, arch), it[C.id]))[:2]: add('Finger', it)
     for it in sorted(ok('Trinket'), key=lambda it: (-score(it, arch), it[C.id]))[:2]: add('Trinket', it)
-    one = [it for it in ok('Main Hand') + ok('One-Hand') if it[C.type] in MELEE[c]['oneHand']]
-    two = [it for it in ok('Two-Hand') if it[C.type] in MELEE[c]['twoHand']]
+    one = [it for it in ok('Main Hand') + ok('One-Hand') if it[C.type] in CL.MELEE[k]['oneHand']]
+    two = [it for it in ok('Two-Hand') if it[C.type] in CL.MELEE[k]['twoHand']]
     if two_hand is True: mh = best(two) or best(one)
     elif two_hand is False: mh = best(one) or best(two)
     else: mh = best(one + two)
     add('Main Hand', mh)
     if mh and mh[C.equip] != 'Two-Hand':
-        if arch == 'tank' and c in SHIELD: add('Off Hand', best(ok('Off Hand (Shield)')))
-        elif c in DUAL and arch in ('melee', 'hunter'):
-            add('Off Hand', best([it for it in one if it is not mh and it[C.equip] == 'One-Hand'] + [it for it in ok('Off Hand (Weapon)') if it[C.type] in MELEE[c]['oneHand']]))
+        if arch == 'tank' and k in CL.SHIELD: add('Off Hand', best(ok('Off Hand (Shield)')))
+        elif k in CL.DUAL and arch in ('melee', 'hunter'):
+            add('Off Hand', best([it for it in one if it is not mh and it[C.equip] == 'One-Hand'] + [it for it in ok('Off Hand (Weapon)') if it[C.type] in CL.MELEE[k]['oneHand']]))
         elif arch in ('caster', 'healer'): add('Off Hand', best(ok('Held In Off-hand')))
-        elif c in SHIELD: add('Off Hand', best(ok('Off Hand (Shield)')))
-    if c in RELIC: add('Ranged', best([it for it in ok('Relic') if it[C.type] == RELIC[c]]))
-    elif c in RANGED_OK: add('Ranged', best([it for it in ok('Ranged') + ok('Thrown') if it[C.type] in RANGED_OK[c]]))
+        elif k in CL.SHIELD: add('Off Hand', best(ok('Off Hand (Shield)')))
+    if k in CL.RELIC: add('Ranged', best([it for it in ok('Relic') if it[C.type] == CL.RELIC[k]]))
+    elif k in CL.RANGED_OK: add('Ranged', best([it for it in ok('Ranged') + ok('Thrown') if it[C.type] in CL.RANGED_OK[k]]))
     return gear
 
 

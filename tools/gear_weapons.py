@@ -19,6 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import gear_rank as GR
+import classes as CL
 import items as IT
 from items import G
 from chart_builds import B as BB
@@ -36,7 +37,7 @@ D = GR.load(DATA)
 truncate, items_from = CM.truncate, CM.items_from
 MODE = 'chart' if CHART else 'elite'
 TANK = {'protection-warrior', 'protection-paladin', 'feral-tank-druid'}
-DUAL, TWO = GR.DUAL_SPECS, GR.TWOHAND_SPECS
+DUAL, TWO = CL.DUAL_SPECS, CL.TWOHAND_SPECS
 SPECS = sorted(DUAL | TWO | TANK | {'survival-hunter'})
 
 

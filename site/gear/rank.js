@@ -8,6 +8,7 @@
   const F={name:0,equip:1,type:2,ilvl:3,req:4,source:5,statsText:6,quality:7,faction:8,mask:9,id:10,stats:11,profession:12,flags:13,needs:14,speed:15};
   const CLASS_BIT={Warrior:1,Paladin:2,Hunter:4,Rogue:8,Priest:16,Shaman:32,Mage:64,Warlock:128,Druid:256};
   // ---- what each class can use (Classic proficiencies) ----
+  // The class and spec tables below are copies of tools/data/classes.json, checked by tools/classes_check.mjs.
   const MELEE={
     Warrior:{oneHand:['Axe','Mace','Sword','Dagger','Fist Weapon','Miscellaneous'],twoHand:['Axe','Mace','Sword','Polearm','Staff']},
     Paladin:{oneHand:['Axe','Mace','Sword','Miscellaneous'],twoHand:['Axe','Mace','Sword','Polearm']},
@@ -29,20 +30,21 @@
   const TWOHAND_SPECS=new Set(['arms-warrior','retribution-paladin','enhancement-shaman','feral-dps-druid','feral-tank-druid']);
   // Hunters: their melee weapon is mostly a stat stick, so compare a two-hander with a pair of one-handers
   const PAIR_OR_2H=new Set(['Hunter']);
-  function armorOK(cls,type,L){
-    if(!type||type==='Cloth'||type==='Miscellaneous') return true;
-    if(type==='Leather') return !['Priest','Mage','Warlock'].includes(cls);
-    if(type==='Mail') return cls==='Warrior'||cls==='Paladin'||((cls==='Hunter'||cls==='Shaman')&&L>=40);
-    if(type==='Plate') return (cls==='Warrior'||cls==='Paladin')&&L>=40;
-    return true;
-  }
-  // best armor type first; a slot falls back to the next type only if it has nothing of the better one
-  function armorTiers(cls,L){
-    if(cls==='Warrior'||cls==='Paladin') return L>=40?['Plate','Mail','Leather','Cloth']:['Mail','Leather','Cloth'];
-    if(cls==='Hunter'||cls==='Shaman') return L>=40?['Mail','Leather','Cloth']:['Leather','Cloth'];
-    if(cls==='Rogue'||cls==='Druid') return ['Leather','Cloth'];
-    return ['Cloth'];
-  }
+  // the armor types each class wears, best first; a slot falls back to the next type only if it has nothing of the better one
+  const ARMOR={
+    Warrior:{below40:['Mail','Leather','Cloth'],from40:['Plate','Mail','Leather','Cloth']},
+    Paladin:{below40:['Mail','Leather','Cloth'],from40:['Plate','Mail','Leather','Cloth']},
+    Hunter:{below40:['Leather','Cloth'],from40:['Mail','Leather','Cloth']},
+    Rogue:{below40:['Leather','Cloth'],from40:['Leather','Cloth']},
+    Priest:{below40:['Cloth'],from40:['Cloth']},
+    Shaman:{below40:['Leather','Cloth'],from40:['Mail','Leather','Cloth']},
+    Mage:{below40:['Cloth'],from40:['Cloth']},
+    Warlock:{below40:['Cloth'],from40:['Cloth']},
+    Druid:{below40:['Leather','Cloth'],from40:['Leather','Cloth']}
+  };
+  function armorTiers(cls,L){ const a=ARMOR[cls]; return (L>=40?a.from40:a.below40).slice(); }
+  // only Leather, Mail and Plate are limited; anything else (no type, Cloth, Miscellaneous) everyone can wear
+  function armorOK(cls,type,L){ return !['Leather','Mail','Plate'].includes(type) || armorTiers(cls,L).includes(type); }
   const ARMOR_ROWS=new Set(['Head','Shoulder','Chest','Wrist','Hands','Waist','Legs','Feet']);
   // which finder row an item can fill
   function rowsFor(it,S,L){
@@ -185,7 +187,7 @@
     return {S,W,tiers,usedType,usable,ohMode,weaponNotes,rows:ordered};
   }
 
-  const api={F,CLASS_BIT,MELEE,RANGED_OK,RELIC,SHIELD,DUAL,DUAL_SPECS,TWOHAND_SPECS,PAIR_OR_2H,ARMOR_ROWS,ROWS,
+  const api={F,CLASS_BIT,MELEE,RANGED_OK,RELIC,SHIELD,DUAL,DUAL_SPECS,TWOHAND_SPECS,PAIR_OR_2H,ARMOR,ARMOR_ROWS,ROWS,
     armorOK,armorTiers,rowsFor,weightsAt,score,rankRows};
   root.GearRank=api;
   if(typeof module==='object'&&module.exports) module.exports=api;

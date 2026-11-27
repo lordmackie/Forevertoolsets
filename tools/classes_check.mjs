@@ -3,8 +3,9 @@
 // The Python tools read the JSON itself (tools/classes.py), so they can't drift. The copies checked here stay inline
 // because each tool folder is published on its own:
 // - site/gear/rank.js: CLASS_BIT, MELEE, RANGED_OK, RELIC, SHIELD, DUAL, PAIR_OR_2H, DUAL_SPECS, TWOHAND_SPECS, and the
-//   armor rules (armorTiers, armorOK at levels 39 and 40);
-// - site/calc/index.html: ROLES, CLASS_BIT, MELEE, RANGED_OK, RELIC, SHIELD, DUAL (lower-case class names);
+//   ARMOR, and the armor rules that read it (armorTiers, armorOK at levels 39 and 40);
+// - site/calc/index.html: ROLES, CLASS_BIT, MELEE, RANGED_OK, RELIC, SHIELD, DUAL (lower-case class names), and its
+//   armorOK at levels 39 and 40;
 // - addon/ForeverToolset/Ranking.lua: CLASS_BIT;
 // - site/gear/data.json: each spec's cls and role (the Gear Finder role), and the same 28 specs.
 // Run it after changing any of them. Exits non-zero on any mismatch.
@@ -43,6 +44,7 @@ for (const k of Object.keys(W)) same(`rank.js ${k}`, GR[k], W[k]);
 same('rank.js PAIR_OR_2H', GR.PAIR_OR_2H, classesWhere(c => c.pairOr2h));
 same('rank.js DUAL_SPECS', GR.DUAL_SPECS, new Set(Object.keys(S).filter(k => S[k].hands === 'dual')));
 same('rank.js TWOHAND_SPECS', GR.TWOHAND_SPECS, new Set(Object.keys(S).filter(k => S[k].hands === 'two')));
+same('rank.js ARMOR', GR.ARMOR, byClass(c => c.armor));
 for (const c of CLS) for (const [L, tiers] of [[39, C[c].armor.below40], [40, C[c].armor.from40]]) {
   same(`rank.js armorTiers(${c}, ${L})`, GR.armorTiers(c, L), tiers);
   for (const t of ['Leather', 'Mail', 'Plate', 'Cloth', 'Miscellaneous', ''])
@@ -61,6 +63,14 @@ else try { consts = Function(`${block[0]}\nreturn {ROLES, ${Object.keys(WL).join
 if (consts) {
   for (const k of Object.keys(WL)) same(`calc/index.html ${k}`, consts[k], WL[k]);
   same('calc/index.html ROLES', consts.ROLES, byClass(c => c.calcRoles, c => c.toLowerCase()));
+}
+const armorFn = calc.match(/^function armorOK\(c,type,L\)\{[\s\S]*?\r?\n\}/m);
+if (!armorFn) problems.push('site/calc/index.html: no "function armorOK(c,type,L){...}" found');
+else {
+  const ok = Function(`${armorFn[0]}\nreturn armorOK;`)();
+  for (const c of CLS) for (const [L, tiers] of [[39, C[c].armor.below40], [40, C[c].armor.from40]])
+    for (const t of ['Leather', 'Mail', 'Plate', 'Cloth', 'Miscellaneous', ''])
+      same(`calc/index.html armorOK(${c.toLowerCase()}, '${t}', ${L})`, ok(c.toLowerCase(), t, L), !['Leather', 'Mail', 'Plate'].includes(t) || tiers.includes(t));
 }
 
 // addon/ForeverToolset/Ranking.lua

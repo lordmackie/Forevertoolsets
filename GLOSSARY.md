@@ -10,6 +10,10 @@ The damage, threat and healing model behind the Build Calculator, the DPS Charts
 One of the 28 named builds of a class (for example `arms-warrior`), identified by its key, with its own **Rotation**.
 _Avoid_: build key, talent spec (when you mean the key)
 
+**Gear Finder role**:
+What a **Spec**'s gear is ranked for: `melee`, `ranged`, `caster`, `tank` or `heal` (`tools/data/classes.json`, and `data.json`'s specs). Not the model's role (`dps`, `tank`, `healer`), which says which **Results** a request is for.
+_Avoid_: role (alone, when both could be meant), archetype
+
 **Rotation**:
 The abilities a **Spec** plays in a fight, which is what the model computes a **Result** for.
 _Avoid_: priority, sim
