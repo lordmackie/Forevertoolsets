@@ -181,7 +181,7 @@ def druid(s):
         sp.append(spell('Wild Growth', (769 * Ra('Wild Growth', True) + 0.462 * H) * (gon + gen), 3.0 - 0.1 * T('Naturalist', 0), 1050 * Rc('Wild Growth'), cap=1 / 6, targets=PARTY, crit=c, hot=True))
     if T('Swiftmend'):
         # Forever's tooltip no longer says it consumes the heal over time: a full Rejuvenation's worth, 15 s cooldown
-        sp.append(spell('Swiftmend', rj, 0, 0.2 * 1244 * A.lin(), cap=1 / 15, crit=c))
+        sp.append(spell('Swiftmend', rj, 0, 0.2 * BASE_MANA['Druid'] * A.lin(), cap=1 / 15, crit=c))
     return finish(s, sp), {}
 
 
@@ -216,7 +216,7 @@ def oom(s, key, mps, r, sp):
     events = []                                                               # (time, mana) bursts on cooldowns
     if cls == 'Druid':
         # Innervate on cooldown (6 min): +400% spirit regen and full regen while casting for 20 s; Omen of Clarity
-        inn = (s['spirit_regen'] * (5 - s['cast_regen']) * 20 - 0.05 * 1244 * A.lin()) * (A.R('Innervate', 'avail') > 0)
+        inn = (s['spirit_regen'] * (5 - s['cast_regen']) * 20 - 0.05 * BASE_MANA['Druid'] * A.lin()) * (A.R('Innervate', 'avail') > 0)
         events.append((0.0, 360.0, inn))
         avg_cost = mps / max(casts, 1e-9)
         ct = sum(r[x['name']] * x['time'] for x in sp) / max(casts, 1e-9)

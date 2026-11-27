@@ -90,8 +90,8 @@ local function druid(key, tname, tps)
     Py.set(br, "Melee swings", haste / 1.0 * nd * wm * arm * (1 + nat))
     local energy = 10.0
     if truthy(T("Shifting Power")) then
-      local mana = 1244 * M.lin() + 15 * s.intellect + s.mp5 / 5 * M.FIGHT
-      local cost = 0.55 * 1244 * M.lin() * (1 - 0.1 * T("Natural Shapeshifter", 0))
+      local mana = M.BASE_MANA.Druid * M.lin() + 15 * s.intellect + s.mp5 / 5 * M.FIGHT
+      local cost = 0.55 * M.BASE_MANA.Druid * M.lin() * (1 - 0.1 * T("Natural Shapeshifter", 0))
       energy = energy + 40 * min(M.FIGHT / 8, mana / cost) / M.FIGHT
     end
     local land, c = Mt.land_y, Mt.crit

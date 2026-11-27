@@ -1516,8 +1516,8 @@ def druid(key, tname, tps=False):
         br = {'Melee swings': haste / 1.0 * nd * wm * arm * (1 + nat)}
         energy = 10.0
         if T('Shifting Power'):   # +40 Energy, 8 s cooldown, costs 55% of base mana (Natural Shapeshifter cuts it)
-            mana = 1244 * lin() + 15 * s['intellect'] + s['mp5'] / 5 * FIGHT
-            cost = 0.55 * 1244 * lin() * (1 - 0.1 * T('Natural Shapeshifter', 0))
+            mana = BASE_MANA['Druid'] * lin() + 15 * s['intellect'] + s['mp5'] / 5 * FIGHT
+            cost = 0.55 * BASE_MANA['Druid'] * lin() * (1 - 0.1 * T('Natural Shapeshifter', 0))
             energy += 40 * min(FIGHT / 8, mana / cost) / FIGHT
         land, c = M.land_y, M.crit
         cmult = 1 + c * (cm_ab - 1)                                       # crit factor on a landed hit

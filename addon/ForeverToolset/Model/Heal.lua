@@ -146,7 +146,7 @@ function H.oom(s, key, mps, r, sp)
   local casts = psum(cv)
   local events = {}
   if cls == "Druid" then
-    local inn = (s.spirit_regen * (5 - s.cast_regen) * 20 - 0.05 * 1244 * M.lin()) * b2n(M.R("Innervate", "avail") > 0)
+    local inn = (s.spirit_regen * (5 - s.cast_regen) * 20 - 0.05 * H.BASE_MANA.Druid * M.lin()) * b2n(M.R("Innervate", "avail") > 0)
     events[#events + 1] = { 0.0, 360.0, inn }
     local avg_cost = mps / max(casts, 1e-9)
     local ctp = {}
@@ -281,7 +281,7 @@ function H.druid(s)
   end
   if truthy(T("Swiftmend")) then
     -- a full Rejuvenation's worth, 15 s cooldown
-    sp[#sp + 1] = spell("Swiftmend", rj, 0, 0.2 * 1244 * M.lin(), { cap = 1 / 15, crit = c })
+    sp[#sp + 1] = spell("Swiftmend", rj, 0, 0.2 * H.BASE_MANA.Druid * M.lin(), { cap = 1 / 15, crit = c })
   end
   return H.finish(s, sp), {}
 end
