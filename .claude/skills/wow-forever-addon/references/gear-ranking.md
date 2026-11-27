@@ -6,7 +6,7 @@
 3. `node tools/gen_addon_data.mjs` → `addon/ForeverToolset/Data/`:
    - `Rank_<Class>.lua`: per spec and faction (1 Alliance, 2 Horde), strings `"from-to|mode(n/d/t)|noteIds|Row:id,id,...|..."` for levels 10–60, top 10, identical consecutive levels merged. Each file starts with `if ns.loadClass ~= "<CLASS>" then return end` so only the player's class stays in memory.
    - `Items.lua`: `[id] = "name\tslot\ttype\treq\tquality\tfaction\tclassMask\tflags\tsource\tstats\tspeed"` (stats `k=v,...`; speed from data.json's item `speed` field, weapons only, which equals `site/calc/items.json`'s speed).
-   - `Specs.lua` (weights per level, precomputed with `GearRank.weightsAt`), `RankMeta.lua` (notes, row list, top N), `Talents.lua` (from `site/calc/talents.json`), `ModelData.lua` (ranks/learn/rankcast for the model; `null` → `false`, numbers in JS shortest round-trip form so Lua reads identical doubles).
+   - `Specs.lua` (weights per level, precomputed with `GearRank.weightsAt`), `RankMeta.lua` (notes, row list, top N), `Talents.lua` (from `site/calc/talents.json`), `ModelData.lua` (ranks/learn/rankcast and `tables.json`'s engine/model/heal tables for the model; `null` → `false`, numbers in JS shortest round-trip form so Lua reads identical doubles).
    Data ≈ 4.8 MB total; generator is deterministic.
 4. `Ranking.lua` decodes lazily (caches): `R.Item(id)`, `R.Weights(spec, L)`, `R.Lists(spec, L, faction)`, `R.Rank(id, st)` → `{row, pos, score, pct of #1, why}`, `R.Describe`.
 

@@ -9,15 +9,16 @@ Spell values: top-rank tooltips from Wowhead's WoW Forever data; healing coeffic
 spell data. Heals crit for 150% (Holy Power raises the bonus); heal-over-time ticks can crit as damage over time does.
 Absorbs (Power Word: Shield, Divine Aegis) count as healing.
 """
-import sys, math
+import sys, math, json, os
 import model as A
 from lp import linprog
 
 FIGHT = 120.0
 PARTY = 1                     # best case: only the tank needs healing, so party-wide heals count once
-BASE_MANA = {'Paladin': 1512, 'Priest': 1436, 'Shaman': 1240, 'Druid': 1244}
-REGEN = {'Paladin': (15, 5), 'Priest': (13, 4), 'Shaman': (15, 5), 'Druid': (15, 5)}      # spirit regen: (base + spirit/div) per 2 s
-SPELL_CRIT = {'Paladin': (3.3, 54), 'Priest': (0.8, 59.2), 'Shaman': (2.3, 59.2), 'Druid': (1.8, 60)}
+TABLES = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tables.json')))['heal']   # kept apart from model's
+BASE_MANA = TABLES['BASE_MANA']
+REGEN = TABLES['REGEN']               # spirit regen: (base + spirit/div) per 2 s
+SPELL_CRIT = TABLES['SPELL_CRIT']
 
 
 def Ra(name, talent=False):

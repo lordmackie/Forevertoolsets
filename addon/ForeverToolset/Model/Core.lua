@@ -42,21 +42,11 @@ function M.set_level(level)
 end
 
 local function set(list) local s = {} for _, x in ipairs(list) do s[x] = true end return s end
-M.TALENT_SPELLS = {
-  warrior = set({ "Bloodthirst", "Mortal Strike", "Shield Slam" }),
-  paladin = set({ "Holy Shield", "Holy Shock", "Light's Vigil", "Seal of Command" }),
-  hunter = set({ "Counterattack", "Sniper Shot", "Summon Hawk", "Trueshot Aura" }),
-  rogue = set({ "Death Mark", "Mutilate" }),
-  priest = set({ "Blackout", "Holy Nova", "Mind Flay", "Penance", "Prayer of Mending" }),
-  shaman = set({ "Mana Tide Totem", "Riptide" }),
-  mage = set({ "Arcane Blast", "Arcane Wrath", "Blast Wave", "Ice Barrier", "Ice Lance", "Pyroblast" }),
-  warlock = set({ "Conflagrate", "Incinerate", "Shadowburn", "Siphon Life" }),
-  druid = set({ "Insect Swarm", "Lacerate", "Primal Bite", "Wild Growth" }),
-}
+M.TALENT_SPELLS = {}   -- class -> set of abilities a talent teaches (lists in tables.json)
+for c, list in pairs(D.model.TALENT_SPELLS) do M.TALENT_SPELLS[c] = set(list) end
 M.CUR_TAL = { {} }
 M.TANK_DMG = {}
 M.LEARN = D.LEARN
-M.LEARN.rogue["Instant Poison"] = 20
 
 function M.K(spell, cls) return M.R(spell, "avail", cls) > 0 end
 
@@ -101,13 +91,11 @@ end
 function M.lin(power) return (M.LV / 60.0) ^ (power or 1.0) end
 
 M.set_level(60)
-M.BASE = { Paladin = { 105, 65, 100, 70, 82 }, Warrior = { 120, 80, 110, 30, 45 }, Rogue = { 80, 130, 75, 35, 50 },
-  Hunter = { 55, 130, 90, 65, 70 }, Shaman = { 95, 55, 105, 85, 95 }, Mage = { 30, 35, 45, 125, 120 },
-  Priest = { 35, 40, 50, 120, 125 }, Warlock = { 45, 50, 65, 110, 115 }, Druid = { 65, 55, 70, 100, 110 } }
-M.AGI_CRIT = { Warrior = 20, Rogue = 29, Hunter = 53, Shaman = 20, Druid = 20 }
-M.MELEE_BASE_CRIT = { Shaman = 1.7, Druid = 0.9 }
-M.SPELL_CRIT = { Mage = { 0.2, 59.5 }, Priest = { 0.8, 59.2 }, Warlock = { 1.7, 60.6 }, Druid = { 1.8, 60 }, Shaman = { 2.3, 59.2 } }
-M.AMMO_DPS = 17.5
+M.BASE = D.model.BASE
+M.AGI_CRIT = D.model.AGI_CRIT
+M.MELEE_BASE_CRIT = D.model.MELEE_BASE_CRIT
+M.SPELL_CRIT = D.model.SPELL_CRIT
+M.AMMO_DPS = D.model.AMMO_DPS
 
 function M.lp_alloc(items, budget, gcd_budget)
   gcd_budget = gcd_budget or 1.0
@@ -215,20 +203,9 @@ function M.spell_mult(t, hit, crit, cm)
 end
 
 -- ---------------- casters: mana ----------------
-M.COST = {
-  ["Fireball"] = 410, ["Frostfire Bolt"] = 370, ["Fire Blast"] = 340, ["Pyroblast"] = 440, ["Scorch"] = 150, ["Blast Wave"] = 545,
-  ["Flamestrike"] = 990, ["Arcane Explosion"] = 390, ["Frostbolt"] = 290, ["Ice Lance"] = 160, ["Cone of Cold"] = 555, ["Blizzard"] = 1400,
-  ["Arcane Missiles"] = 655, ["Arcane Wrath"] = 395, ["Arcane Blast"] = 0.15 * 1213,
-  ["Shadow Word: Pain"] = 470, ["Shadow Word: Pain x4"] = 4 * 470, ["Devouring Plague"] = 985, ["Mind Blast"] = 350, ["Shadow Word: Death"] = 340,
-  ["Mind Flay"] = 205, ["Penance"] = 385, ["Holy Fire"] = 255, ["Smite"] = 280, ["Holy Nova"] = 750,
-  ["Corruption"] = 340, ["Bane of Agony"] = 215, ["Bane of Doom"] = 300, ["Siphon Life"] = 365, ["Wrack"] = 200, ["Shadow Bolt"] = 380,
-  ["Searing Pain (Demonic Brand)"] = 168, ["Immolate"] = 380, ["Conflagrate"] = 255, ["Shadowburn"] = 365, ["Incinerate"] = 325,
-  ["Hellfire"] = 1300, ["Rain of Fire"] = 1185,
-  ["Flame Shock"] = 410, ["Earth Shock"] = 450, ["Chain Lightning"] = 495, ["Lightning Bolt"] = 220, ["Magma Totem"] = 650, ["Fire Nova"] = 375,
-  ["Moonfire"] = 375, ["Moonfire x4"] = 4 * 375, ["Insect Swarm"] = 160, ["Insect Swarm x4"] = 4 * 160, ["Starfire"] = 340, ["Wrath"] = 120,
-  ["Wrath + 2 Starfire (Eclipse)"] = 120 + 2 * 340, ["Hurricane"] = 1495 }
-M.BASE_MANA = { Mage = 1213, Priest = 1436, Warlock = 1093, Druid = 1244, Shaman = 1240, Hunter = 1342 }
-M.REGEN = { Mage = { 13, 4 }, Priest = { 13, 4 }, Warlock = { 15, 5 }, Druid = { 15, 5 }, Shaman = { 15, 5 }, Hunter = { 15, 5 } }
+M.COST = D.model.COST
+M.BASE_MANA = D.model.BASE_MANA
+M.REGEN = D.model.REGEN
 
 function M.cost_mult(key, T, crit)
   crit = crit or 0.0

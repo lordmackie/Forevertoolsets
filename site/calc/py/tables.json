@@ -1,0 +1,174 @@
+{
+ "_notes": {
+  "about": "Data tables of the Build Calculator model (site/calc/py), read by engine.py, model.py and heal.py with json.load, and written into the addon by tools/gen_addon_data.mjs (Data/ModelData.lua: ns.ModelData.engine, .model, .heal). Top-level keys that start with _ are skipped. Lists stand for the Python tuples they replaced.",
+  "engine.SPECS": "Rotations each class can use: [key, label, kind]. Order matters: the first spec is the character-sheet key and wins ties.",
+  "engine.HEALER": "Healer specs per class, in order (the first wins ties).",
+  "model.TALENT_SPELLS": "Abilities a talent teaches (from Wowhead's WoW Forever talent and spell data): unknown without the talent. Lists here; Python and Lua turn them into sets.",
+  "model.BASE": "Base stats at level 60: [strength, agility, stamina, intellect, spirit].",
+  "model.SPELL_CRIT": "Spell crit: [base %, intellect per 1% at level 60].",
+  "model.AMMO_DPS": "Thorium-grade ammunition (Classic).",
+  "model.COST": "Mana per cast at level 60 (Wowhead WoW Forever tooltips). Computed values: Arcane Blast = 0.15 * 1213 (15% of the Mage base mana; exactly 181.95), Shadow Word: Pain x4 = 4 * 470, Moonfire x4 = 4 * 375, Insect Swarm x4 = 4 * 160, Wrath + 2 Starfire (Eclipse) = 120 + 2 * 340.",
+  "model.REGEN": "Spirit regen: [base, spirit divisor], (base + spirit/div) per 2 s.",
+  "heal": "Kept apart from model's BASE_MANA, REGEN and SPELL_CRIT on purpose: merging them changes Paladin's routing (ticket 07).",
+  "heal.REGEN": "Spirit regen: (base + spirit/div) per 2 s.",
+  "heal.SPELL_CRIT": "Spell crit: [base %, intellect per 1% at level 60]."
+ },
+ "engine": {
+  "SPECS": {
+   "Warrior": [["arms-warrior", "Battle Stance (Overpower, Mortal Strike, Slam)", "dps"], ["fury-warrior", "Berserker Stance (Bloodthirst, Whirlwind)", "dps"], ["protection-warrior", "Defensive Stance (Shield Slam, Revenge)", "tank"]],
+   "Paladin": [["retribution-paladin", "Seals, Judgement, Holy Strike, Consecration", "dps"], ["holy-paladin", "Seals, Judgement, Holy Shock", "dps"], ["protection-paladin", "Righteous Fury, Holy Shield, Holy Strike", "tank"]],
+   "Hunter": [["beast-mastery-hunter", "Ranged: Auto Shot, Aimed and Arcane Shot, pet", "dps"], ["survival-hunter", "Melee: Raptor Strike, Mongoose Bite, pet", "dps"]],
+   "Rogue": [["combat-rogue", "Builders, Slice and Dice, Eviscerate", "dps"]],
+   "Priest": [["shadow-priest", "Shadow: Shadow Word: Pain, Mind Blast, Mind Flay", "dps"], ["holy-priest", "Holy: Holy Fire, Smite", "dps"]],
+   "Shaman": [["elemental-shaman", "Caster: Lightning Bolt, shocks, totems", "dps"], ["enhancement-shaman", "Melee: Windfury, Stormstrike, totems", "dps"]],
+   "Mage": [["fire-mage", "Fire: Fireball, Fire Blast, Pyroblast", "dps"], ["frost-mage", "Frost: Frostbolt, Ice Lance", "dps"], ["arcane-mage", "Arcane: Arcane Blast, Arcane Missiles", "dps"]],
+   "Warlock": [["affliction-warlock", "Affliction: DoTs, Wrack or Shadow Bolt", "dps"], ["demonology-warlock", "Demonology: DoTs, Searing Pain, Shadow Bolt", "dps"], ["destruction-warlock", "Destruction: Immolate, Conflagrate, Incinerate", "dps"]],
+   "Druid": [["balance-druid", "Caster: Moonfire, Starfire or Wrath", "dps"], ["feral-dps-druid", "Cat Form: Shred or Claw, Rake, Rip", "dps"], ["feral-tank-druid", "Bear Form: Maul, Lacerate, Swipe", "tank"]]
+  },
+  "TANK": {
+   "Warrior": "protection-warrior",
+   "Paladin": "protection-paladin",
+   "Druid": "feral-tank-druid",
+   "Shaman": "enhancement-shaman"
+  },
+  "HEALER": {
+   "Paladin": ["holy-paladin"],
+   "Priest": ["holy-priest", "discipline-priest"],
+   "Shaman": ["restoration-shaman"],
+   "Druid": ["restoration-druid"]
+  }
+ },
+ "model": {
+  "TALENT_SPELLS": {
+   "warrior": ["Bloodthirst", "Mortal Strike", "Shield Slam"],
+   "paladin": ["Holy Shield", "Holy Shock", "Light's Vigil", "Seal of Command"],
+   "hunter": ["Counterattack", "Sniper Shot", "Summon Hawk", "Trueshot Aura"],
+   "rogue": ["Death Mark", "Mutilate"],
+   "priest": ["Blackout", "Holy Nova", "Mind Flay", "Penance", "Prayer of Mending"],
+   "shaman": ["Mana Tide Totem", "Riptide"],
+   "mage": ["Arcane Blast", "Arcane Wrath", "Blast Wave", "Ice Barrier", "Ice Lance", "Pyroblast"],
+   "warlock": ["Conflagrate", "Incinerate", "Shadowburn", "Siphon Life"],
+   "druid": ["Insect Swarm", "Lacerate", "Primal Bite", "Wild Growth"]
+  },
+  "BASE": {
+   "Paladin": [105, 65, 100, 70, 82],
+   "Warrior": [120, 80, 110, 30, 45],
+   "Rogue": [80, 130, 75, 35, 50],
+   "Hunter": [55, 130, 90, 65, 70],
+   "Shaman": [95, 55, 105, 85, 95],
+   "Mage": [30, 35, 45, 125, 120],
+   "Priest": [35, 40, 50, 120, 125],
+   "Warlock": [45, 50, 65, 110, 115],
+   "Druid": [65, 55, 70, 100, 110]
+  },
+  "AGI_CRIT": {
+   "Warrior": 20,
+   "Rogue": 29,
+   "Hunter": 53,
+   "Shaman": 20,
+   "Druid": 20
+  },
+  "MELEE_BASE_CRIT": {
+   "Shaman": 1.7,
+   "Druid": 0.9
+  },
+  "SPELL_CRIT": {
+   "Mage": [0.2, 59.5],
+   "Priest": [0.8, 59.2],
+   "Warlock": [1.7, 60.6],
+   "Druid": [1.8, 60],
+   "Shaman": [2.3, 59.2]
+  },
+  "AMMO_DPS": 17.5,
+  "COST": {
+   "Fireball": 410,
+   "Frostfire Bolt": 370,
+   "Fire Blast": 340,
+   "Pyroblast": 440,
+   "Scorch": 150,
+   "Blast Wave": 545,
+   "Flamestrike": 990,
+   "Arcane Explosion": 390,
+   "Frostbolt": 290,
+   "Ice Lance": 160,
+   "Cone of Cold": 555,
+   "Blizzard": 1400,
+   "Arcane Missiles": 655,
+   "Arcane Wrath": 395,
+   "Arcane Blast": 181.95,
+   "Shadow Word: Pain": 470,
+   "Shadow Word: Pain x4": 1880,
+   "Devouring Plague": 985,
+   "Mind Blast": 350,
+   "Shadow Word: Death": 340,
+   "Mind Flay": 205,
+   "Penance": 385,
+   "Holy Fire": 255,
+   "Smite": 280,
+   "Holy Nova": 750,
+   "Corruption": 340,
+   "Bane of Agony": 215,
+   "Bane of Doom": 300,
+   "Siphon Life": 365,
+   "Wrack": 200,
+   "Shadow Bolt": 380,
+   "Searing Pain (Demonic Brand)": 168,
+   "Immolate": 380,
+   "Conflagrate": 255,
+   "Shadowburn": 365,
+   "Incinerate": 325,
+   "Hellfire": 1300,
+   "Rain of Fire": 1185,
+   "Flame Shock": 410,
+   "Earth Shock": 450,
+   "Chain Lightning": 495,
+   "Lightning Bolt": 220,
+   "Magma Totem": 650,
+   "Fire Nova": 375,
+   "Moonfire": 375,
+   "Moonfire x4": 1500,
+   "Insect Swarm": 160,
+   "Insect Swarm x4": 640,
+   "Starfire": 340,
+   "Wrath": 120,
+   "Wrath + 2 Starfire (Eclipse)": 800,
+   "Hurricane": 1495
+  },
+  "BASE_MANA": {
+   "Mage": 1213,
+   "Priest": 1436,
+   "Warlock": 1093,
+   "Druid": 1244,
+   "Shaman": 1240,
+   "Hunter": 1342
+  },
+  "REGEN": {
+   "Mage": [13, 4],
+   "Priest": [13, 4],
+   "Warlock": [15, 5],
+   "Druid": [15, 5],
+   "Shaman": [15, 5],
+   "Hunter": [15, 5]
+  }
+ },
+ "heal": {
+  "BASE_MANA": {
+   "Paladin": 1512,
+   "Priest": 1436,
+   "Shaman": 1240,
+   "Druid": 1244
+  },
+  "REGEN": {
+   "Paladin": [15, 5],
+   "Priest": [13, 4],
+   "Shaman": [15, 5],
+   "Druid": [15, 5]
+  },
+  "SPELL_CRIT": {
+   "Paladin": [3.3, 54],
+   "Priest": [0.8, 59.2],
+   "Shaman": [2.3, 59.2],
+   "Druid": [1.8, 60]
+  }
+ }
+}

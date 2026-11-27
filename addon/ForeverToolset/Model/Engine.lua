@@ -8,39 +8,15 @@ local truthy, iff, psum = Py.truthy, Py.iff, Py.sum
 local E = {}
 ns.Engine = E
 
-local function spec(key, label, kind) return { key, label, kind } end
-E.SPECS = {
-  Warrior = { spec("arms-warrior", "Battle Stance (Overpower, Mortal Strike, Slam)", "dps"),
-    spec("fury-warrior", "Berserker Stance (Bloodthirst, Whirlwind)", "dps"),
-    spec("protection-warrior", "Defensive Stance (Shield Slam, Revenge)", "tank") },
-  Paladin = { spec("retribution-paladin", "Seals, Judgement, Holy Strike, Consecration", "dps"),
-    spec("holy-paladin", "Seals, Judgement, Holy Shock", "dps"),
-    spec("protection-paladin", "Righteous Fury, Holy Shield, Holy Strike", "tank") },
-  Hunter = { spec("beast-mastery-hunter", "Ranged: Auto Shot, Aimed and Arcane Shot, pet", "dps"),
-    spec("survival-hunter", "Melee: Raptor Strike, Mongoose Bite, pet", "dps") },
-  Rogue = { spec("combat-rogue", "Builders, Slice and Dice, Eviscerate", "dps") },
-  Priest = { spec("shadow-priest", "Shadow: Shadow Word: Pain, Mind Blast, Mind Flay", "dps"),
-    spec("holy-priest", "Holy: Holy Fire, Smite", "dps") },
-  Shaman = { spec("elemental-shaman", "Caster: Lightning Bolt, shocks, totems", "dps"),
-    spec("enhancement-shaman", "Melee: Windfury, Stormstrike, totems", "dps") },
-  Mage = { spec("fire-mage", "Fire: Fireball, Fire Blast, Pyroblast", "dps"),
-    spec("frost-mage", "Frost: Frostbolt, Ice Lance", "dps"),
-    spec("arcane-mage", "Arcane: Arcane Blast, Arcane Missiles", "dps") },
-  Warlock = { spec("affliction-warlock", "Affliction: DoTs, Wrack or Shadow Bolt", "dps"),
-    spec("demonology-warlock", "Demonology: DoTs, Searing Pain, Shadow Bolt", "dps"),
-    spec("destruction-warlock", "Destruction: Immolate, Conflagrate, Incinerate", "dps") },
-  Druid = { spec("balance-druid", "Caster: Moonfire, Starfire or Wrath", "dps"),
-    spec("feral-dps-druid", "Cat Form: Shred or Claw, Rake, Rip", "dps"),
-    spec("feral-tank-druid", "Bear Form: Maul, Lacerate, Swipe", "tank") },
-}
-E.TANK = { Warrior = "protection-warrior", Paladin = "protection-paladin", Druid = "feral-tank-druid", Shaman = "enhancement-shaman" }
+local D = ns.ModelData     -- the engine's tables (tables.json "engine")
+E.SPECS = D.engine.SPECS   -- class -> { {key, label, kind}, ... }; the first is the sheet's and wins ties
+E.TANK = D.engine.TANK
 -- threat function per tank class (Python: the f table in calculate); one per tank class
 E.TANK_FN = { Paladin = function(_, t) return M.paladin_tps(t) end,
   Warrior = function(k, t) return M.warrior(k, t, true) end,
   Druid = function(k, t) return M.druid(k, t, true) end,
   Shaman = function(k, t) return M.shaman(k, t, true) end }
-E.HEALER = { Paladin = { "holy-paladin" }, Priest = { "holy-priest", "discipline-priest" }, Shaman = { "restoration-shaman" },
-  Druid = { "restoration-druid" } }
+E.HEALER = D.engine.HEALER
 
 function E.level_for(points) return math.min(60, 9 + math.max(0, points)) end
 
