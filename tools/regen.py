@@ -1,0 +1,332 @@
+"""Regenerate every generated output from the model and data, in order, with the parity checks as gates.
+
+usage:
+  python tools/regen.py [STAGE ...] [--from STAGE] [--refactor] [--skip-lua]   run stages (default: all, in order)
+  python tools/regen.py --check [--deep]          exit 1 if any stage is stale (its inputs or outputs changed)
+  python tools/regen.py stamp [STAGE ...]         record the current files as up to date, without running anything
+  python tools/regen.py baseline                  before a refactor: golden reference + charts and Gear Finder snapshots
+
+Stages, in this order (each reads the files listed in STAGES below and writes its outputs):
+  model    no outputs. Gate: the Lua port equals the Python model (golden.py write from the current Python, then
+           run_golden.lua). With --refactor: golden.py check against the reference `baseline` wrote before the edit
+           (must be 0 different), then run_golden.lua against that reference.
+  weights  site/gear/data.json's stat weights and simulated weapon picks. One round = stat_weights.py --write,
+           gear_weapons.py, wsim_tools.py write; rounds repeat until no #1 weapon pick changes, or the picks repeat
+           an earlier round (a circle), at most 5 rounds. What still alternates is printed.
+  addon    addon/ForeverToolset/Data/*.lua (gen_addon_data.mjs). Gate: addon_test.mjs.
+  charts   the DPS Charts arrays in site/charts/index.html (run_charts.py --write). With --refactor: the output must
+           equal the `baseline` snapshot.
+Before any stage runs, the cheap parity checks run as a gate: classes_check, item_fields_check, gear_rank_check.
+The first failing gate stops the run; nothing after it is written. A stage's entry in the stamp
+(tools/data/regen_stamp.json, committed) is updated only after the stage and its gate passed.
+
+--check compares sha256 hashes (line endings ignored) of every stage's inputs and outputs with the stamp, and names
+each stale stage. --check --deep also reruns the stages whose output is deterministic (addon, charts) and compares,
+leaving the files as they were. Item refreshes (tools/item_refresh.py apply) change data.json, so --check then names
+`weights` and `addon`: run `regen.py --from weights`.
+Tools: Python children use this interpreter (use 3.12, as the site's Pyodide). Node: PATH, then C:\\Program Files\\nodejs.
+Lua 5.1: $LUA, then C:\\Program Files (x86)\\Lua\\5.1\\lua.exe, then lua5.1 / luajit / lua on PATH. --skip-lua skips the
+Lua gates (run_golden.lua, addon_test.mjs) and says so; a stage whose gate was skipped is not stamped.
+"""
+import glob, hashlib, json, os, shutil, subprocess, sys, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+STAMP = os.path.join(HERE, 'data', 'regen_stamp.json')
+REF = os.path.join(HERE, 'golden', 'ref')                       # git-ignored; `baseline` writes its snapshots here
+CHART_PAGE = 'site/charts/index.html'
+CHART_LINES = ('  const D=', '  const HD=', '  const TD=')
+
+MODEL = ['site/calc/py/*']
+STAGES = {                                                       # stage: (inputs, outputs), paths and globs from ROOT
+    'model': (MODEL + ['addon/ForeverToolset/Model/*.lua'], []),
+    'weights': (MODEL + ['site/gear/stat_weights_sim.txt', 'site/calc/talents.json', 'tools/data/classes.json',
+                         'tools/data/item_fields.json', 'tools/data/talents9.json', 'tools/stat_weights.py',
+                         'tools/gear_rank.py', 'tools/classes.py', 'tools/items.py', 'tools/calc_model.py',
+                         'tools/chart_builds.py', 'tools/gear_weapons.py', 'tools/wsim_tools.py'],
+                ['site/gear/data.json']),
+    'addon': (['site/gear/data.json', 'site/gear/rank.js', 'site/calc/talents.json', 'site/calc/py/*.json',
+               'tools/gen_addon_data.mjs'],
+              ['addon/ForeverToolset/Data/*.lua']),
+    'charts': (MODEL + ['site/calc/talents.json', 'tools/data/chart_gear60.json', 'tools/data/classes.json',
+                        'tools/data/talents9.json', 'tools/chart_builds.py', 'tools/calc_model.py', 'tools/classes.py',
+                        'tools/run_charts.py'],
+               [CHART_PAGE + '#arrays']),                         # only the three array lines, not the whole page
+}
+ORDER = list(STAGES)
+MAX_ROUNDS = 5
+
+
+class GateFailed(Exception):
+    pass
+
+
+NODE_DIR = r'C:\Program Files\nodejs'
+if not shutil.which('node') and os.path.exists(os.path.join(NODE_DIR, 'node.exe')):
+    os.environ['PATH'] = NODE_DIR + os.pathsep + os.environ.get('PATH', '')   # for the tools that call `node`
+
+
+# ---------- tools ----------
+def node():
+    for c in (shutil.which('node'), r'C:\Program Files\nodejs\node.exe'):
+        if c and os.path.exists(c): return c
+    raise GateFailed('Node.js not found (PATH or C:\\Program Files\\nodejs)')
+
+
+def lua():
+    for c in (os.environ.get('LUA'), r'C:\Program Files (x86)\Lua\5.1\lua.exe',
+              shutil.which('lua5.1'), shutil.which('luajit'), shutil.which('lua')):
+        if c and os.path.exists(c): return c
+    raise GateFailed('Lua 5.1 not found ($LUA, C:\\Program Files (x86)\\Lua\\5.1\\lua.exe, or PATH); --skip-lua to skip its gates')
+
+
+def run(cmd, what, cwd=ROOT, env=None, capture=False):
+    """Run one step; a non-zero exit is a failed gate."""
+    print(f'  $ {what}', flush=True)
+    r = subprocess.run(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE if capture else None, text=capture or None,
+                       encoding='utf-8' if capture else None)
+    if r.returncode:
+        if capture and r.stdout: print('\n'.join(r.stdout.rstrip().split('\n')[-15:]))
+        raise GateFailed(f'{what}: exit {r.returncode}')
+    return r.stdout
+
+
+py = lambda *a: [sys.executable] + list(a)
+tool = lambda name: os.path.join(HERE, name)
+
+
+def lua_env():
+    env = dict(os.environ); env['LUA'] = lua()
+    return env
+
+
+# ---------- hashes and the stamp ----------
+def files(patterns):
+    out = []
+    for p in patterns:
+        if p.endswith('#arrays'): out.append(p); continue
+        hits = sorted(os.path.relpath(f, ROOT).replace(os.sep, '/') for f in glob.glob(os.path.join(ROOT, p)))
+        out += hits if hits else [p]                             # a missing file hashes as missing
+    return out
+
+
+def chart_lines(text):
+    return '\n'.join(l for l in text.replace('\r\n', '\n').split('\n') if l.startswith(CHART_LINES))
+
+
+def digest(rel):
+    if rel.endswith('#arrays'):
+        path = os.path.join(ROOT, rel[:-len('#arrays')])
+        if not os.path.exists(path): return None
+        return hashlib.sha256(chart_lines(open(path, encoding='utf-8').read()).encode()).hexdigest()
+    path = os.path.join(ROOT, rel)
+    if not os.path.isfile(path): return None
+    return hashlib.sha256(open(path, 'rb').read().replace(b'\r\n', b'\n')).hexdigest()   # line endings ignored
+
+
+def snapshot(stage):
+    ins, outs = STAGES[stage]
+    return dict(inputs={f: digest(f) for f in files(ins)}, outputs={f: digest(f) for f in files(outs)})
+
+
+def load_stamp():
+    return json.load(open(STAMP, encoding='utf-8')) if os.path.exists(STAMP) else {}
+
+
+def save_stamp(stages):
+    st = load_stamp()
+    for s in stages: st[s] = snapshot(s)
+    st = {s: st[s] for s in ORDER if s in st}
+    open(STAMP, 'w', encoding='utf-8', newline='\n').write(json.dumps(st, indent=1, sort_keys=False) + '\n')
+
+
+def stale(stage, st):
+    """The files of a stage that differ from the stamp (empty = up to date)."""
+    if stage not in st: return ['(never stamped)']
+    now, old = snapshot(stage), st[stage]
+    diff = []
+    for kind in ('inputs', 'outputs'):
+        for f in sorted(set(now[kind]) | set(old.get(kind, {}))):
+            if now[kind].get(f) != old.get(kind, {}).get(f): diff.append(f'{kind[:-1]} {f}')
+    return diff
+
+
+# ---------- gates ----------
+def pre_gate():
+    print('gate: class tables, item fields, ranking parity')
+    run([node(), tool('classes_check.mjs')], 'node tools/classes_check.mjs')
+    run([node(), tool('item_fields_check.mjs')], 'node tools/item_fields_check.mjs')
+    run(py(tool('gear_rank_check.py')), 'python tools/gear_rank_check.py  (about 80 s)')
+
+
+def golden_lua(opts):
+    if opts['skip_lua']:
+        print('  SKIPPED: run_golden.lua (--skip-lua): the Lua port was not checked against the Python')
+        return False
+    run([lua(), 'tools/golden/run_golden.lua'], 'lua tools/golden/run_golden.lua')
+    return True
+
+
+# ---------- stages ----------
+def stage_model(opts):
+    if opts['refactor']:
+        if not os.path.exists(os.path.join(REF, 'outputs.jsonl')): raise GateFailed('--refactor: no golden reference; run `regen.py baseline` before the edit')
+        run(py('tools/golden/golden.py', 'check'), 'python tools/golden/golden.py check  (against the pre-edit reference)')
+    else:
+        run(py('tools/golden/golden.py', 'write'), 'python tools/golden/golden.py write  (reference from the current Python)')
+    return golden_lua(opts)
+
+
+def picks(data_path):
+    """Every spec-level's #1 simulated weapon combination, as item signatures."""
+    sys.path.insert(0, HERE)
+    import items as IT
+    D = json.load(open(data_path, encoding='utf-8'))
+    sig = lambda i: None if i is None else json.dumps(IT.sig_of(D['items'][i]))
+    return {(k, L): (sig(rows[0][0]), sig(rows[0][1])) if rows else None
+            for k, lv in D['wsim'].items() for L, rows in lv.items()}
+
+
+def stage_weights(opts):
+    data = os.path.join(ROOT, 'site', 'gear', 'data.json')
+    work = tempfile.mkdtemp(prefix='fts-regen-')                 # stat_weights.py and the search write scratch files
+    try:
+        history = [picks(data)]
+        for rnd in range(1, MAX_ROUNDS + 1):
+            print(f'  round {rnd}')
+            run(py(tool('stat_weights.py'), data, '--write'), 'python tools/stat_weights.py --write  (about a minute)', cwd=work, capture=True)
+            out = os.path.join(work, f'wsim{rnd}.json')
+            run(py(tool('gear_weapons.py'), out, '--data', data), 'python tools/gear_weapons.py  (about 20 s)', cwd=work, capture=True)
+            print('   ', run(py(tool('wsim_tools.py'), 'write', data, out, data), 'python tools/wsim_tools.py write', cwd=work, capture=True).strip())
+            now = history[-1]
+            new = picks(data)
+            moved = sorted(k for k in new if new[k] != now.get(k))
+            print(f'    #1 weapon picks changed: {len(moved)} of {len(new)}')
+            if not moved:
+                print(f'  settled after {rnd} round(s)'); return
+            if new in history[:-1]:
+                print(f'  circle after {rnd} rounds; still alternating: ' + ', '.join(f'{k} {L}' for k, L in moved)); return
+            history.append(new)
+        print(f'  stopped at {MAX_ROUNDS} rounds; still moving: ' + ', '.join(f'{k} {L}' for k, L in moved))
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def stage_addon(opts):
+    run([node(), tool('gen_addon_data.mjs')], 'node tools/gen_addon_data.mjs')
+    if opts['skip_lua']:
+        print('  SKIPPED: addon_test.mjs (--skip-lua): the addon lists were not checked against the site')
+        return False
+    run([node(), tool('addon_test.mjs')], 'node tools/addon_test.mjs', env=lua_env())
+    return True
+
+
+def stage_charts(opts):
+    if opts['refactor']:                                         # compare first: a failing refactor writes nothing
+        before = os.path.join(REF, 'charts_before.json')
+        if not os.path.exists(before): raise GateFailed('--refactor: no charts snapshot; run `regen.py baseline` before the edit')
+        now = run(py(tool('run_charts.py')), 'python tools/run_charts.py  (compare with the baseline)', capture=True)
+        if now != open(before, encoding='utf-8').read(): raise GateFailed('--refactor: the charts output differs from the baseline')
+    run(py(tool('run_charts.py'), '--write'), 'python tools/run_charts.py --write')
+
+
+RUN = dict(model=stage_model, weights=stage_weights, addon=stage_addon, charts=stage_charts)
+
+
+# ---------- commands ----------
+def check(deep):
+    st, bad = load_stamp(), 0
+    for s in ORDER:
+        diff = stale(s, st)
+        if diff:
+            bad += 1
+            print(f'STALE {s}: ' + '; '.join(diff[:6]) + (f'; and {len(diff) - 6} more' if len(diff) > 6 else ''))
+        else:
+            print(f'ok    {s}')
+    if deep:
+        bad += deep_addon() + deep_charts()
+    if bad: print(f'{bad} stale. Rerun the stale stages: python tools/regen.py --from <first stale stage>')
+    return 1 if bad else 0
+
+
+def deep_addon():
+    outs = files(STAGES['addon'][1])
+    keep = {f: open(os.path.join(ROOT, f), 'rb').read() for f in outs if os.path.isfile(os.path.join(ROOT, f))}
+    try:
+        subprocess.run([node(), tool('gen_addon_data.mjs')], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+        now = files(STAGES['addon'][1])
+        diff = [f for f in sorted(set(now) | set(keep)) if not os.path.isfile(os.path.join(ROOT, f))
+                or f not in keep or open(os.path.join(ROOT, f), 'rb').read().replace(b'\r\n', b'\n') != keep[f].replace(b'\r\n', b'\n')]
+    finally:
+        for f in files(STAGES['addon'][1]):
+            if f not in keep: os.remove(os.path.join(ROOT, f))
+        for f, b in keep.items(): open(os.path.join(ROOT, f), 'wb').write(b)
+    print(('DEEP STALE addon: regenerating changes ' + ', '.join(diff)) if diff else 'deep  addon: regenerated output identical')
+    return 1 if diff else 0
+
+
+def deep_charts():
+    out = json.loads(subprocess.run(py(tool('run_charts.py')), cwd=ROOT, check=True, capture_output=True, encoding='utf-8').stdout)
+    want = '\n'.join(p + json.dumps(out[p.strip()[6:-1]], separators=(',', ':'), ensure_ascii=False) + ';' for p in CHART_LINES)
+    have = chart_lines(open(os.path.join(ROOT, CHART_PAGE), encoding='utf-8').read())
+    print('DEEP STALE charts: the model gives other numbers than the page' if want != have else 'deep  charts: rerun output identical')
+    return 1 if want != have else 0
+
+
+def baseline():
+    run(py('tools/golden/golden.py', 'write'), 'python tools/golden/golden.py write')
+    open(os.path.join(REF, 'charts_before.json'), 'w', encoding='utf-8').write(
+        run(py(tool('run_charts.py')), 'python tools/run_charts.py > tools/golden/ref/charts_before.json', capture=True))
+    open(os.path.join(REF, 'gear_before.json'), 'w', encoding='utf-8').write(
+        run([node(), tool('gear_snapshot.mjs')], 'node tools/gear_snapshot.mjs > tools/golden/ref/gear_before.json', capture=True))
+    print('baseline written to tools/golden/ref/. After the edit: python tools/regen.py --refactor')
+
+
+def main(argv):
+    flags = {a for a in argv if a.startswith('--')}
+    known = {'--check', '--deep', '--from', '--refactor', '--skip-lua'}
+    if flags - known: sys.exit(__doc__ + f'\nunknown option(s): {", ".join(sorted(flags - known))}')
+    words = [a for i, a in enumerate(argv) if not a.startswith('--') and (i == 0 or argv[i - 1] != '--from')]
+    if sys.version_info[:2] != (3, 12):
+        print(f'warning: Python {sys.version.split()[0]}; the site runs 3.12 and other versions can differ in the last bits', file=sys.stderr)
+    if '--check' in flags: return check('--deep' in flags)
+    if words[:1] == ['stamp']:
+        stages = words[1:] or ORDER
+        bad = [s for s in stages if s not in STAGES]
+        if bad: sys.exit(f'unknown stage(s): {", ".join(bad)}')
+        save_stamp(stages); print('stamped:', ', '.join(stages)); return 0
+    if words[:1] == ['baseline']:
+        baseline(); return 0
+    if '--from' in argv:
+        i = argv.index('--from')
+        start = argv[i + 1] if i + 1 < len(argv) else None
+        if start not in STAGES: sys.exit(f'--from: one of {", ".join(ORDER)}')
+        words += ORDER[ORDER.index(start):]
+    bad = [s for s in words if s not in STAGES]
+    if bad: sys.exit(__doc__ + f'\nunknown stage(s): {", ".join(bad)}')
+    stages = [s for s in ORDER if s in words] if words else ORDER
+    opts = dict(refactor='--refactor' in flags, skip_lua='--skip-lua' in flags)
+    try:
+        pre_gate()
+        if opts['refactor']:                                     # a refactor also leaves the Gear Finder page identical
+            before = os.path.join(REF, 'gear_before.json')
+            if not os.path.exists(before): raise GateFailed('--refactor: no Gear Finder snapshot; run `regen.py baseline` before the edit')
+            if run([node(), tool('gear_snapshot.mjs')], 'node tools/gear_snapshot.mjs  (compare with the baseline)', capture=True) != open(before, encoding='utf-8').read():
+                raise GateFailed('--refactor: the Gear Finder snapshot differs from the baseline')
+        for s in stages:
+            print(f'stage: {s}')
+            if RUN[s](opts) is False:                            # a gate was skipped: not stamped as checked
+                print(f'  done, NOT stamped {s} (a gate was skipped)')
+                continue
+            save_stamp([s])
+            print(f'  ok, stamped {s}')
+    except GateFailed as e:
+        print(f'FAILED: {e}. Stopped; later stages were not run.', file=sys.stderr)
+        return 1
+    if 'charts' in stages:
+        print('Check the DPS Charts page\'s "How these numbers were made" section if its numbers changed (see above).')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
