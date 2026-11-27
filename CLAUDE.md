@@ -61,3 +61,17 @@ WoW Forever addon (client `wowf`, `## Interface: 16001`, modern Midnight-engine 
 - Pets: Hunters use a Cat; Warlocks the Succubus (Imp before 20). Survival Hunters are melee in single target unless their ranged rotation does more (owner's decision, Nov 23, 2026, after Serpent Sting gained attack power).
 
 User-facing text (README, page explanations) is written in plain, short sentences for players; keep that style and update the explanatory sections when behavior changes.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live as local markdown files under `.scratch/<feature>/` (git-ignored, so they stay off the public mirror). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`), recorded as a `Status:` line in each issue file. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
