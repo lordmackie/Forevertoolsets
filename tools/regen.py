@@ -11,11 +11,14 @@ Stages, in this order (each reads the files listed in STAGES below and writes it
   model    no outputs. Gate: the Lua port equals the Python model (golden.py write from the current Python, then
            run_golden.lua). With --refactor: golden.py check against the committed golden baseline
            (tools/golden/baseline/, must be 0 different), then run_golden.lua against that baseline.
-  weights  site/gear/data.json's stat weights and simulated weapon picks. One round = stat_weights.py --write,
-           gear_weapons.py, wsim_tools.py write; rounds repeat until no #1 weapon pick changes, or the picks repeat
-           an earlier round (a circle), at most 5 rounds. What still alternates is printed. With --refactor: writes
-           nothing; one round runs on a copy of data.json and must equal the `baseline` snapshot (one round from a
-           fixed data.json is repeatable; the whole stage is not, because the picks circle).
+  weights  site/gear/data.json's stat weights and simulated weapon picks. It always starts from the committed
+           weights and picks (git HEAD's data.json; the items stay the working tree's), so two runs from the same
+           inputs give byte-identical output. One round = stat_weights.py --write, gear_weapons.py (HEAD's #1 pick
+           stays unless beaten by more than 0.5%), wsim_tools.py write; rounds repeat until the picks and the
+           weights are both unchanged from the previous round (settled). If they repeat an earlier round (a circle)
+           or 5 rounds pass, one more stat_weights.py pass on the final picks. What circled or did not settle is
+           printed; it does not fail the stage. With --refactor: writes nothing; one round from HEAD runs on a copy
+           of data.json and must equal the `baseline` snapshot (the whole stage takes about 6 minutes).
   addon    addon/ForeverToolset/Data/*.lua (gen_addon_data.mjs). Gate: addon_test.mjs.
   charts   the DPS Charts arrays in site/charts/index.html (run_charts.py --write). With --refactor: the output must
            equal the `baseline` snapshot.
@@ -195,22 +198,98 @@ DATA = os.path.join(ROOT, 'site', 'gear', 'data.json')
 WEIGHTS_BEFORE = os.path.join(REF, 'weights_before.json')
 
 
-def weights_round(data, work, rnd):
-    """One round of the weights stage on the data.json at `data` (rewritten in place); scratch files go to `work`."""
-    run(py(tool('stat_weights.py'), data, '--write'), 'python tools/stat_weights.py --write  (about a minute)', cwd=work, capture=True)
-    out = os.path.join(work, f'wsim{rnd}.json')
-    run(py(tool('gear_weapons.py'), out, '--data', data), 'python tools/gear_weapons.py  (about 20 s)', cwd=work, capture=True)
-    return run(py(tool('wsim_tools.py'), 'write', data, out, data), 'python tools/wsim_tools.py write', cwd=work, capture=True).strip()
+def weights_round(data, work, rnd, current, pick=True):
+    """One round of the weights stage on the data.json at `data` (rewritten in place); scratch files go to `work`.
+    `current` is the data.json whose #1 picks hold unless beaten by more than 0.5%. Every #1 pick of the run's
+    earlier rounds (work/seen.json) is simulated too (decision 12). pick=False: weights only.
+    Returns (stat_weights.py's output, wsim_tools.py's output)."""
+    sw = run(py(tool('stat_weights.py'), data, '--write'), 'python tools/stat_weights.py --write  (about a minute)', cwd=work, capture=True)
+    if not pick: return sw, ''
+    out, seen = os.path.join(work, f'wsim{rnd}.json'), os.path.join(work, 'seen.json')
+    if not os.path.exists(seen): open(seen, 'w', encoding='utf-8').write('{}')
+    run(py(tool('gear_weapons.py'), out, '--data', data, '--current', current, '--seen', seen), 'python tools/gear_weapons.py  (about 20 s)', cwd=work, capture=True)
+    S = json.load(open(seen, encoding='utf-8'))                  # every #1 pick of this run so far stays a candidate
+    for k, lv in json.load(open(out, encoding='utf-8')).items():
+        for L, rows in lv.items():
+            got = S.setdefault(k, {}).setdefault(L, [])
+            if rows and [rows[0][1], rows[0][2]] not in got: got.append([rows[0][1], rows[0][2]])
+    open(seen, 'w', encoding='utf-8').write(json.dumps(S))
+    return sw, run(py(tool('wsim_tools.py'), 'write', data, out, data), 'python tools/wsim_tools.py write', cwd=work, capture=True).strip()
+
+
+def start_from_head(data, work):
+    """The stage always starts from the committed weights and picks (git HEAD's data.json), never from what an
+    earlier run left in the working tree. The items stay the working tree's (an item refresh keeps their order).
+    Returns the path of a copy of that start (its #1 picks are the current picks)."""
+    head = subprocess.run(['git', 'show', 'HEAD:site/gear/data.json'], cwd=ROOT, capture_output=True)
+    if head.returncode: raise GateFailed('git show HEAD:site/gear/data.json failed')
+    H, D = json.loads(head.stdout), json.load(open(data, encoding='utf-8'))
+    if len(H['items']) != len(D['items']):
+        raise GateFailed('data.json has another item list than HEAD (its wsim indexes would not match); commit the items first')
+    D['specs'], D['wsim'] = H['specs'], H['wsim']
+    text = json.dumps(D, ensure_ascii=True, separators=(',', ':'))   # the format stat_weights.py and wsim_tools.py write
+    start = os.path.join(work, 'start.json')
+    for f in (data, start): open(f, 'w', encoding='utf-8').write(text)
+    return start
+
+
+def state(data_path):
+    """The stage's whole state: every weight set and every weapon pick row."""
+    D = json.load(open(data_path, encoding='utf-8'))
+    return {'specs': D['specs'], 'wsim': D['wsim']}
+
+
+def inner_odd(sw_out):
+    """The spec-levels stat_weights.py did not settle the usual way, split into circles and 'not settled'."""
+    line = next((l for l in sw_out.splitlines() if l.startswith('Not settled the usual way:')), '')
+    items = [x.strip() for x in line.split(':', 1)[1].split('),')] if line else []
+    circ = [x.split(' (')[0] for x in items if 'circle' in x]
+    loose = [x.split(' (')[0] for x in items if 'not settled' in x]
+    return circ, loose
+
+
+def weights_stage(data, work):
+    """The whole weights stage on the data.json at `data`, from HEAD's weights and picks. Rounds repeat until the
+    picks and the weights are both unchanged from the previous round (settled). If the state repeats an earlier
+    round (a circle) or MAX_ROUNDS pass, one more stat_weights pass on the final picks makes the weights describe
+    the published picks. Prints what circled or did not settle; never fails for that."""
+    start = start_from_head(data, work)
+    hist, pk = [state(data)], [picks(data)]
+    how, moved, wmoved, sw = None, [], [], ''
+    for rnd in range(1, MAX_ROUNDS + 1):
+        print(f'  round {rnd}')
+        sw, msg = weights_round(data, work, rnd, start)
+        print('   ', msg)
+        now, new = state(data), picks(data)
+        moved = sorted(k for k in new if new[k] != pk[-1].get(k))
+        wmoved = [f'{k} {L}' for k, sp in now['specs'].items() for L, w in sp['wl'].items() if w != hist[-1]['specs'][k]['wl'].get(L)]
+        print(f'    #1 weapon picks changed: {len(moved)} of {len(new)}; weight sets changed: {len(wmoved)}')
+        if now == hist[-1]:
+            how = f'settled after {rnd} round(s)'; break
+        if now in hist[:-1]:
+            how = f'circle after {rnd} rounds'; break
+        hist.append(now); pk.append(new)
+    else:
+        how = f'stopped at {MAX_ROUNDS} rounds'
+    if not how.startswith('settled'):
+        print('  one more weights pass on the final picks')
+        sw, _ = weights_round(data, work, 'final', start, pick=False)
+    print(f'  {how}' + (('; #1 picks still moving: ' + ', '.join(f'{k} {L}' for k, L in moved)) if moved and not how.startswith('settled') else ''))
+    if wmoved and not how.startswith('settled'): print('  weight sets still moving in the last round: ' + ', '.join(wmoved))
+    circ, loose = inner_odd(sw)
+    print(f'  weights that circled (their circle\'s mean is published): {len(circ)}' + (': ' + ', '.join(circ) if circ else ''))
+    print(f'  weights not settled (mean of their last 4 rounds): {len(loose)}' + (': ' + ', '.join(loose) if loose else ''))
 
 
 def weights_one_round():
-    """site/gear/data.json after one weights round, run on a temp copy (the real file is not touched). Unlike the
-    whole stage, one round from a fixed data.json is repeatable, so `baseline` records it and --refactor compares it."""
+    """site/gear/data.json after one weights round from HEAD's weights and picks, run on a temp copy (the real file
+    is not touched). `baseline` records it and --refactor compares it: the whole stage (5 rounds and a last pass,
+    about 6 minutes) is too slow for that, and one round already runs every step of it."""
     work = tempfile.mkdtemp(prefix='fts-regen-')
     try:
         data = os.path.join(work, 'data.json')
         shutil.copy(DATA, data)
-        weights_round(data, work, 1)
+        weights_round(data, work, 1, start_from_head(data, work))
         return open(data, 'rb').read().replace(b'\r\n', b'\n').decode('utf-8')
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -219,27 +298,13 @@ def weights_one_round():
 def stage_weights(opts):
     if opts['refactor']:                                         # compare only: a refactor writes no new weights
         if not os.path.exists(WEIGHTS_BEFORE): raise GateFailed('--refactor: no weights snapshot; run `regen.py baseline` before the edit')
-        print('  one round on a copy of data.json (the whole stage circles, so it is not rerun under --refactor)')
+        print('  one round from HEAD (weights and picks) on a copy of data.json; the whole stage is too slow here')
         if weights_one_round() != open(WEIGHTS_BEFORE, encoding='utf-8').read():
             raise GateFailed('--refactor: one weights round gives other stat weights or picks than the baseline')
         return
-    data = DATA
     work = tempfile.mkdtemp(prefix='fts-regen-')                 # stat_weights.py and the search write scratch files
     try:
-        history = [picks(data)]
-        for rnd in range(1, MAX_ROUNDS + 1):
-            print(f'  round {rnd}')
-            print('   ', weights_round(data, work, rnd))
-            now = history[-1]
-            new = picks(data)
-            moved = sorted(k for k in new if new[k] != now.get(k))
-            print(f'    #1 weapon picks changed: {len(moved)} of {len(new)}')
-            if not moved:
-                print(f'  settled after {rnd} round(s)'); return
-            if new in history[:-1]:
-                print(f'  circle after {rnd} rounds; still alternating: ' + ', '.join(f'{k} {L}' for k, L in moved)); return
-            history.append(new)
-        print(f'  stopped at {MAX_ROUNDS} rounds; still moving: ' + ', '.join(f'{k} {L}' for k, L in moved))
+        weights_stage(DATA, work)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
