@@ -255,15 +255,15 @@ def weights_stage(data, work):
     the published picks. Prints what circled or did not settle; never fails for that."""
     start = start_from_head(data, work)
     hist, pk = [state(data)], [picks(data)]
-    how, moved, sw = None, [], ''
+    how, moved, wmoved, sw = None, [], [], ''
     for rnd in range(1, MAX_ROUNDS + 1):
         print(f'  round {rnd}')
         sw, msg = weights_round(data, work, rnd, start)
         print('   ', msg)
         now, new = state(data), picks(data)
         moved = sorted(k for k in new if new[k] != pk[-1].get(k))
-        wmoved = sum(w != hist[-1]['specs'][k]['wl'].get(L) for k, sp in now['specs'].items() for L, w in sp['wl'].items())
-        print(f'    #1 weapon picks changed: {len(moved)} of {len(new)}; weight sets changed: {wmoved}')
+        wmoved = [f'{k} {L}' for k, sp in now['specs'].items() for L, w in sp['wl'].items() if w != hist[-1]['specs'][k]['wl'].get(L)]
+        print(f'    #1 weapon picks changed: {len(moved)} of {len(new)}; weight sets changed: {len(wmoved)}')
         if now == hist[-1]:
             how = f'settled after {rnd} round(s)'; break
         if now in hist[:-1]:
@@ -275,6 +275,7 @@ def weights_stage(data, work):
         print('  one more weights pass on the final picks')
         sw, _ = weights_round(data, work, 'final', start, pick=False)
     print(f'  {how}' + (('; #1 picks still moving: ' + ', '.join(f'{k} {L}' for k, L in moved)) if moved and not how.startswith('settled') else ''))
+    if wmoved and not how.startswith('settled'): print('  weight sets still moving in the last round: ' + ', '.join(wmoved))
     circ, loose = inner_odd(sw)
     print(f'  weights that circled (their circle\'s mean is published): {len(circ)}' + (': ' + ', '.join(circ) if circ else ''))
     print(f'  weights not settled (mean of their last 4 rounds): {len(loose)}' + (': ' + ', '.join(loose) if loose else ''))
