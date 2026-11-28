@@ -28,16 +28,26 @@ function H.cap_cd(cd)
   return 1 / H.FIGHT
 end
 
--- The healers' stats step: char() with the intellect and spirit talents, Blessing of Wisdom (a Paladin's own; buffs, nil =
--- true), spell crit, healing power H (Spiritual Guidance), mana, regeneration and haste
+-- The healers' stats step: char() with the self-buffs (buffs, nil = true: a Druid's Mark of the Wild; a Paladin's
+-- Blessing of Kings once learned at 20, the tank's constant and gate, else Blessing of Wisdom, never both), the intellect
+-- and spirit talents (after the buffs), spell crit, healing power H (Spiritual Guidance), mana, regeneration and haste
 function H.stats(key, buffs)
   if buffs == nil then buffs = true end
   local s = M.char(key)
   local T = M.Tget(s.tal)
   local cls = s.cls
+  local kings = 1.0
+  if buffs and cls == "Druid" then M.mark_of_the_wild(s) end                -- Mark of the Wild on itself
+  if buffs and cls == "Paladin" then
+    local T6 = ns.Tank60
+    T6.MODE = M.MODE
+    T6.apply_level(M.LV, M.R, M.lin, M.paladin_consts())
+    kings = T6.KINGS                                                         -- the tank's Kings: 1.10 once learned (20), else 1.0
+    for _, k in ipairs({ "strength", "agility", "stamina", "intellect", "spirit" }) do s[k] = s[k] * kings end
+  end
   M.talent_stat_mults(s, T)
   M.CLS[1] = cls:lower()
-  if buffs and cls == "Paladin" then s.mp5 = s.mp5 + 40 * M.R("Blessing of Wisdom", nil, "paladin") end
+  if buffs and cls == "Paladin" and kings == 1.0 then s.mp5 = s.mp5 + 40 * M.R("Blessing of Wisdom", nil, "paladin") end
   local b, per = H.SPELL_CRIT[cls][1], H.SPELL_CRIT[cls][2]
   s.scrit = (b + s.intellect / (per * max(0.2, M.LV / 60)) + s.crit + iff(T("Conviction") == 3, 6, 2 * T("Conviction", 0))
     + 5 * (T("Thundering Strikes", 0) / 5) + 2 * T("Nature's Majesty", 0)) / 100

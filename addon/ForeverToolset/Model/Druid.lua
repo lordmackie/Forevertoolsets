@@ -23,9 +23,7 @@ end
 local function druid_stats(key, buffs)
   if buffs == nil then buffs = true end
   local s = M.char(key)
-  if buffs then
-    for _, k_ in ipairs({ "strength", "agility", "intellect", "spirit" }) do s[k_] = s[k_] + 12 * R("Mark of the Wild", nil, "druid") end
-  end
+  if buffs then M.mark_of_the_wild(s) end                                       -- Mark of the Wild (self)
   local T = M.Tget(s.tal)
   if truthy(T("Heart of the Wild")) then s.intellect = s.intellect * (1 + 0.02 * T("Heart of the Wild")) end
   if not buffs then s.spirit = s.spirit * (1 + 0.05 * T("Living Spirit", 0)) end      -- the DPS models leave it out
