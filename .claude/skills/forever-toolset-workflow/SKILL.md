@@ -13,7 +13,7 @@ The owner's rule, in their words: "We make a change → Push to the tools artifa
 - Change one tool's artifact first. Never update a tool artifact and the Toolset in the same step.
 - Exception: a change to how the tools interact inside the Toolset may skip the tool artifact and go straight to the Toolset — but only after presenting it to the owner and getting approval for the exception.
 - New tools start as their own independent artifact, then get merged into the Toolset.
-- **Nothing goes to GitHub or Vercel until the owner says so.** Pushing to the deploy branch (`ccr-44c35274-9177jx`, Vercel project `wow-gear-finder`, domain `forevertoolsets.vercel.app`) deploys the public site immediately. Merging a PR into that branch also deploys.
+- **Nothing goes to GitHub or Vercel until the owner says so.** Pushing to the deploy branch (`main`, Vercel project `wow-gear-finder`, domain `forevertoolsets.vercel.app`) deploys the public site immediately. Merging a PR into that branch also deploys.
 - In Claude Code with the claude-artifacts tools, follow the same steps: publish to each changed tool's artifact, wait for review, then the Toolset artifact, wait, then commit and push. Details that matter:
   - The working tree has CRLF line endings (git autocrlf); publish LF copies made in a scratch folder.
   - Run `list_files` on the artifact first and publish only changed files (compare sha256 of the LF copies); remove files the site no longer has.
