@@ -59,12 +59,12 @@
    "tools/wsim_tools.py": "740ff2a82a09b25f5902376dc6935b3f5d522ab4d003c0a3ad0afdd172a97d00"
   },
   "outputs": {
-   "site/gear/data.json": "8e08bad4823712bee9dfd68e4e19e6a57eea3ac75c547e4facca04818feebe78"
+   "site/gear/data.json": "a011cb6b49d0c0edf95d2a44e2e1e97ddfe94293c9a5e5e9643efc0db5226bad"
   }
  },
  "addon": {
   "inputs": {
-   "site/gear/data.json": "8e08bad4823712bee9dfd68e4e19e6a57eea3ac75c547e4facca04818feebe78",
+   "site/gear/data.json": "a011cb6b49d0c0edf95d2a44e2e1e97ddfe94293c9a5e5e9643efc0db5226bad",
    "site/gear/rank.js": "c3ee8ca1c0a61422d8d8360ed294253ab6ce2d898a0219d0ebf7f1ee7f09c997",
    "site/calc/talents.json": "041fa68fe91f8cbde3f564dd6ede4f4b80632a4ae82bfcf9eeb765b5edff0e86",
    "site/calc/py/learn.json": "867d6f6b3ac7c739a67b4ef91377fc9bffc0a4bd0db28313d8f6f19cef1daa72",
@@ -75,20 +75,20 @@
    "tools/gen_addon_data.mjs": "7460ddf4c2a8814a9f9db117aa72449fc853b5fad059c84e3b73bc4594106f61"
   },
   "outputs": {
-   "addon/ForeverToolset/Data/Items.lua": "e86542c9a154e3d0d167b00096c49e3ec1b4f78b224ada19dbbc2a10d8895d8e",
-   "addon/ForeverToolset/Data/ModelData.lua": "caca436649adfa9d79b997bab0c802d2afe2553f8f18836c37ed64fee835b5e7",
-   "addon/ForeverToolset/Data/RankMeta.lua": "dc2a408669beb4c61eae04568eb880f59ed864b929a2afe8463f8944c5769bdf",
-   "addon/ForeverToolset/Data/Rank_Druid.lua": "08a07126dd942b78b71ec3339bdb121e88e9528ebc621bf85718b1e0b6c166c7",
-   "addon/ForeverToolset/Data/Rank_Hunter.lua": "cbfeaae2d2ccf32c87b73cea96c8e26e5975ee27d6389acbc31e6877a484ecfd",
-   "addon/ForeverToolset/Data/Rank_Mage.lua": "86786764b7c91a1824ffc99b5f6fd9bd76df058b1df76f3ad294c19538432c4d",
-   "addon/ForeverToolset/Data/Rank_Paladin.lua": "926b2adae7b5d7567ffc077500f097fd65056459b11046723dc5ea044380e684",
-   "addon/ForeverToolset/Data/Rank_Priest.lua": "1789dba5f65de1c83d6ce62579c5c96c7435bf66abd5ce67dedbae951eda7d4b",
-   "addon/ForeverToolset/Data/Rank_Rogue.lua": "27e373f51c460e573822309cf7f961de8725f1fc28164b36ffc3c607eaa39da2",
-   "addon/ForeverToolset/Data/Rank_Shaman.lua": "b023eaa263067c2525dd10fe829cc99b0924b301f0cffed50798cd021c849ca2",
-   "addon/ForeverToolset/Data/Rank_Warlock.lua": "9cd0cc57e51e177375f1da00b1c2d1f14262c80954fa306a3684b1d8eb391e87",
-   "addon/ForeverToolset/Data/Rank_Warrior.lua": "cfe36346e2867f1fc705554e272744dc7010f62fd1c6b69af6d3d5fc9956f91f",
-   "addon/ForeverToolset/Data/Specs.lua": "807886e40482977ac30dc46e7dacd87d2200a5140c34515492bbd8bbbdc692ce",
-   "addon/ForeverToolset/Data/Talents.lua": "c0eb36d024917a01f9cbb40979c267e83a1109a4b8eb2a4b8e1bc78e3c6b6fcc"
+   "addon/ForeverToolset/Data/Items.lua": "8ce1cec1c87f9a9a6fa981c719ea0b6468bf65f8c5b81e18f62c06661fe3fa0a",
+   "addon/ForeverToolset/Data/ModelData.lua": "e8a62cfc361f8e2ca1f83f75b35225b1fbf42a26bc0f5998bf33b0bc1c5577af",
+   "addon/ForeverToolset/Data/RankMeta.lua": "d10dd7e533ffa796231cac35e120e653e75772eda40ef19c88b6a85ea4c68c1b",
+   "addon/ForeverToolset/Data/Rank_Druid.lua": "ce30c8cbeccfdc90373f06ac832400895dd51ec040183f6dfc453c35ff1f1896",
+   "addon/ForeverToolset/Data/Rank_Hunter.lua": "f2dae72f0fad6de2c2d1607c48c6578cc96e7eafe1094957d70a427211055859",
+   "addon/ForeverToolset/Data/Rank_Mage.lua": "d7e95a928c74b0ce4330fc9e51fb590b33bfa8890efee3797387747da42d84c4",
+   "addon/ForeverToolset/Data/Rank_Paladin.lua": "9e6ef450d5b87a951a154be89b60e29c66040b941c50e45200a60448e2d8bd9c",
+   "addon/ForeverToolset/Data/Rank_Priest.lua": "edfb9740f6d4a132129c0fea8eef51282a0f1aeb1952d21f36357f28109df00e",
+   "addon/ForeverToolset/Data/Rank_Rogue.lua": "336dc52c26e6b4a7d108c559419c54f2a116519868559314adacf7a11c4f5767",
+   "addon/ForeverToolset/Data/Rank_Shaman.lua": "1369f9446543430b6353edc7bce49b65fc69ce99722134eaa35e2c713bef4b8b",
+   "addon/ForeverToolset/Data/Rank_Warlock.lua": "320a9f0ca2ed5836013d51f8efdee27cb69cc15e7505fc6b3ee46d0325bd96c1",
+   "addon/ForeverToolset/Data/Rank_Warrior.lua": "b0f7b1f9107458d35131fa91d589eade0175f18166a6c7ca7b0c06453c38a378",
+   "addon/ForeverToolset/Data/Specs.lua": "6c25682dccbf22643b6b62da628190606cfd15101330eb8863aa556e4ddf5176",
+   "addon/ForeverToolset/Data/Talents.lua": "49bf167bf89b8a9d93dc40b393fd839fbed0e85dd91f490e8eccb4fefe73b19d"
   }
  },
  "charts": {
