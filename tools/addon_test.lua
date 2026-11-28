@@ -39,6 +39,28 @@ for _, spec in ipairs(specs) do
 end
 io.write(table.concat(out, "\n"), "\n")
 
+-- capped stats: R.Score of every item with hit or expertise, in its own row with that row's room, for every spec that
+-- has rooms, at a few levels (stored ones and ones in between); checked against rank.js's score by the Node side
+out = {}
+local ids = {}
+for id in pairs(ns.Items) do ids[#ids + 1] = id end
+table.sort(ids)
+for _, spec in ipairs(specs) do
+  if ns.Specs[spec].room then
+    for _, L in ipairs({ 10, 20, 25, 37, 50, 60 }) do
+      local W, rooms = R.Weights(spec, L), R.Room(spec, L)
+      for _, id in ipairs(ids) do
+        local it = R.Item(id)
+        local row = R.RowForItem(it)
+        if (it.stats.hit or it.stats.expertise) and rooms[row] then
+          out[#out + 1] = table.concat({ "S", spec, L, row, id, string.format("%.17g", R.Score(it, W, rooms[row])) }, "|")
+        end
+      end
+    end
+  end
+end
+io.write(table.concat(out, "\n"), "\n")
+
 -- one rank lookup and one export, checked by the Node side
 local st = { cls = "warrior", className = "Warrior", level = 42, faction = 1, spec = "fury-warrior", role = "dps",
   gear = { Head = 10763, ["Main Hand"] = 999999, ["Finger 1"] = 2246 },

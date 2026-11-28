@@ -287,6 +287,41 @@ function M.spell_mult(t, hit, crit, cm)
   return p * (1 + min(crit, 1) * (cm - 1)), p
 end
 
+-- The hit and expertise (in %) from gear past which this spec's damage against the elite gains nothing: see model.py's
+-- gear_cap (the Gear Finder's cap-aware weights). A stat with no cap is left out.
+function M.gear_cap(cls, key)
+  local t = M.TGT.elite1
+  local function T(n) return get(M.CUR_TAL[1], n, 0) end
+  local melee, spell, dodge = t.miss, t.smiss - 1, t.dodge
+  local hit, exp = 0, 0
+  if cls == "Warrior" then
+    hit, exp = melee, dodge
+  elseif cls == "Rogue" then
+    hit, exp = melee - T("Precision"), dodge - T("Weapon Expertise")
+  elseif cls == "Hunter" then
+    hit, exp = melee - T("Surefooted"), iff(key == "survival-hunter", dodge, 0)
+  elseif cls == "Mage" then
+    hit = spell - 2 * T("Precision")
+  elseif cls == "Priest" then
+    if key == "shadow-priest" then hit = spell - T("Shadow Focus") end
+  elseif cls == "Warlock" then
+    hit = spell - T("Suppression")
+  elseif cls == "Shaman" then
+    if key == "elemental-shaman" then hit = spell - T("Tidal Focus")
+    elseif key == "enhancement-shaman" then hit, exp = melee, dodge end
+  elseif cls == "Druid" then
+    if key == "restoration-druid" then -- nothing
+    elseif M.druid_caster(key) then hit = spell - 2 * T("Nature's Reach")
+    else hit, exp = melee, dodge end
+  elseif cls == "Paladin" then
+    if key ~= "holy-paladin" then hit, exp = melee - T("Precision"), dodge end
+  end
+  local out = {}
+  if hit > 0 then out.hit = hit end
+  if exp > 0 then out.expertise = exp end
+  return out
+end
+
 -- ---------------- casters: mana ----------------
 M.COST = D.model.COST
 M.BASE_MANA = D.model.BASE_MANA

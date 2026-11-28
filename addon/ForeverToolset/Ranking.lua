@@ -15,14 +15,16 @@ local function split(s, sep)
     i = j + #sep
   end
 end
+-- "k=v,k=v" -> {k = v}, and the keys in their packed order (data.json's), so a score adds them up in rank.js's order
 local function stats(packed)
-  local t = {}
-  if packed == "" then return t end
+  local t, order = {}, {}
+  if packed == "" then return t, order end
   for _, kv in ipairs(split(packed, ",")) do
     local k, v = kv:match("^(.-)=(.*)$")
     t[k] = tonumber(v)
+    order[#order + 1] = k
   end
-  return t
+  return t, order
 end
 
 -- ---------- items ----------
@@ -34,8 +36,9 @@ function R.Item(id)
   local packed = ns.Items[id]
   if not packed then return end
   local f = split(packed, "\t")
+  local st, order = stats(f[10] or "")
   it = { id = id, name = f[1], slot = f[2], type = f[3], req = tonumber(f[4]), q = tonumber(f[5]), fac = tonumber(f[6]),
-    mask = tonumber(f[7]), flags = tonumber(f[8]), src = f[9], stats = stats(f[10] or ""), speed = tonumber(f[11]) or 0 }
+    mask = tonumber(f[7]), flags = tonumber(f[8]), src = f[9], stats = st, order = order, speed = tonumber(f[11]) or 0 }
   itemCache[id] = it
   return it
 end
@@ -57,9 +60,32 @@ function R.Weights(spec, level)
   if not weightCache[k] then weightCache[k] = stats(ns.Specs[spec].w[level]) end
   return weightCache[k]
 end
-function R.Score(item, W)
+-- each row's room per capped stat (hit, expertise) for the Gear Finder's published set: {Head = {hit = 2.5}, ...}
+local roomCache = {}
+function R.Room(spec, level)
+  level = clampLevel(level)
+  local k = spec .. "|" .. level
+  if not roomCache[k] then
+    local out, packed = {}, ns.Specs[spec].room and ns.Specs[spec].room[level]
+    for _, part in ipairs(packed and packed ~= "" and split(packed, ";") or {}) do
+      local row, st = part:match("^(.-):(.*)$")
+      out[row] = stats(st)
+    end
+    roomCache[k] = out
+  end
+  return roomCache[k]
+end
+-- rank.js's score: an item's stats times the weights, in its stats' order; room (the row's, or nil): a capped stat
+-- counts at its below-cap weight up to the room and at its above-cap weight (k_over) for the rest
+function R.Score(item, W, room)
   local s = 0
-  for k, v in pairs(item.stats) do if W[k] then s = s + v * W[k] end end
+  for _, k in ipairs(item.order or {}) do
+    local v = item.stats[k]
+    if room and room[k] ~= nil then
+      local b = math.max(0, math.min(v, room[k]))
+      s = s + (b * (W[k] or 0) + (v - b) * (W[k .. "_over"] or 0))
+    elseif W[k] and W[k] ~= 0 then s = s + v * W[k] end
+  end
   return s
 end
 
@@ -112,7 +138,7 @@ function R.Rank(id, st)
   local lists = R.Lists(st.spec, st.level, st.faction)
   if not lists then return { why = "no rankings for this spec" } end
   local W = R.Weights(st.spec, st.level)
-  local res = { item = item, score = R.Score(item, W) }
+  local res = { item = item }
   -- found in any row's top list? (one-handers can appear under Weapon and Off Hand)
   for _, row in ipairs(ns.RankRows) do
     for pos, x in ipairs(lists.rows[row] or {}) do
@@ -121,11 +147,14 @@ function R.Rank(id, st)
     if res.pos then break end
   end
   res.row = res.row or R.RowForItem(item)
+  -- scored as the site scores that row: capped stats against the published set's room, not the gear the player wears
+  local room = R.Room(st.spec, st.level)[res.row]
+  res.score = R.Score(item, W, room)
   local top = lists.rows[res.row] and lists.rows[res.row][1]
   local topItem = top and R.Item(top)
   res.top1 = top
   if topItem then
-    local ts = R.Score(topItem, W)
+    local ts = R.Score(topItem, W, room)
     if ts > 0 then res.pct = res.score / ts end
   end
   if item.mask and item.mask ~= 0 and bit.band(item.mask, CLASS_BIT[st.className] or 0) == 0 then res.why = "not for your class"

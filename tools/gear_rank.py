@@ -63,10 +63,52 @@ def weights_at(S, L):
     return out
 
 
-def score(it, W):
+# ---- capped stats (hit, expertise): a weight below the cap (W[k]), one above it (W[k + '_over']) and the cap ----
+# as rank.js: the cap is the stored level's at or below L (never interpolated); an item's capped stat counts at the
+# below-cap weight up to its row's room, the rest at the above-cap weight; room = cap - (the published set's total - that
+# row's stored item), with the amounts of S['capset'] interpolated like the weights, rounded to 2 decimals.
+def cap_at(S, L):
+    """The caps from gear at level L: the highest stored level at or below L."""
+    if not S.get('cap'): return {}
+    ks = sorted(int(k) for k in S['cap'])
+    a = ks[0]
+    for k in ks:
+        if k <= L: a = k
+    return S['cap'][str(a)] or {}
+
+
+def room_at(S, L):
+    """{row: {stat: room}} for every capped stat at level L ({} when none)."""
+    cap = cap_at(S, L); ks = list(cap); out = {}
+    if not ks or not S.get('capset'): return out
+    cs = S['capset']; lv = sorted(int(k) for k in cs)
+
+    def amt(get):
+        if L <= lv[0]: return get(cs[str(lv[0])])
+        if L >= lv[-1]: return get(cs[str(lv[-1])])
+        a, b = lv[0], lv[1]
+        for j in range(len(lv) - 1):
+            if lv[j] <= L <= lv[j + 1]: a, b = lv[j], lv[j + 1]; break
+        t = (L - a) / (b - a); va, vb = get(cs[str(a)]), get(cs[str(b)])
+        return js_round2(va + t * (vb - va))
+    for r in ROWS:
+        o = {}
+        for k in ks:
+            st = amt(lambda c: (c.get('set') or {}).get(k) or 0)
+            row = amt(lambda c: ((c.get('rows') or {}).get(r) or {}).get(k) or 0)
+            o[k] = js_round2(cap[k] - (st - row))
+        out[r] = o
+    return out
+
+
+def score(it, W, room=None):
+    """An item's score in one row (rank.js's score): its stats times the weights; room: that row's room per capped stat."""
     s = 0
     for k, v in it[G.stats].items():
-        if W.get(k): s += v * W[k]
+        if room and k in room:
+            b = max(0, min(v, room[k]))
+            s += b * (W.get(k) or 0) + (v - b) * (W.get(k + '_over') or 0)
+        elif W.get(k): s += v * W[k]
     return s
 
 
@@ -100,10 +142,10 @@ def _pick2(pool):
 def rank_rows(D, key, L, fac=0, incl_no_src=False, use_wsim=True):
     """Rank every usable item for one spec at one level, exactly as rank.js's rankRows.
 
-    Returns dict(S, W, tiers, usedType, usable, ohMode, weaponNotes, rows): rows maps each finder row to its ordered
+    Returns dict(S, W, cap, room, tiers, usedType, usable, ohMode, weaponNotes, rows): rows maps each finder row to its ordered
     [score, item] pairs. use_wsim=False skips the simulated weapon picks (the ranking by score alone)."""
     S = D['specs'][key]
-    W = weights_at(S, L); bit = CLASS_BIT[S['cls']]
+    W = weights_at(S, L); cap = cap_at(S, L); room = room_at(S, L); bit = CLASS_BIT[S['cls']]
     pools = {r: [] for r in ROWS}
     usable = 0
     for it in D['items']:
@@ -113,8 +155,8 @@ def rank_rows(D, key, L, fac=0, incl_no_src=False, use_wsim=True):
         if (it[G.flags] & 2) and not incl_no_src: continue
         rs = rows_for(it, S, L)
         if not rs: continue
-        usable += 1; sc = score(it, W)
-        for r in rs: pools[r].append([sc, it])
+        usable += 1
+        for r in rs: pools[r].append([score(it, W, room.get(r)), it])
     tiers = armor_tiers(S['cls'], L); used_type = {}
     for r in ROWS:
         if r not in ARMOR_ROWS: continue
@@ -181,7 +223,7 @@ def rank_rows(D, key, L, fac=0, incl_no_src=False, use_wsim=True):
     for r in ROWS:
         keep = r == 'Weapon' and (oh_mode == 'dual' or bool(sims))
         ordered[r] = pools[r] if keep else _by_score(pools[r])
-    return dict(S=S, W=W, tiers=tiers, usedType=used_type, usable=usable, ohMode=oh_mode, weaponNotes=notes, rows=ordered)
+    return dict(S=S, W=W, cap=cap, room=room, tiers=tiers, usedType=used_type, usable=usable, ohMode=oh_mode, weaponNotes=notes, rows=ordered)
 
 
 def bis(D, key, L, force=None, want_candidates=False):
@@ -248,14 +290,13 @@ def bis(D, key, L, force=None, want_candidates=False):
 
 def rank_rows_pools(D, key, L, fac=0, incl_no_src=False):
     """The Weapon and Off Hand pools before any weapon rule: every usable weapon with its score."""
-    S = D['specs'][key]; W = weights_at(S, L); bit = CLASS_BIT[S['cls']]
+    S = D['specs'][key]; W = weights_at(S, L); room = room_at(S, L); bit = CLASS_BIT[S['cls']]
     pools = {'Weapon': [], 'Off Hand': []}
     for it in D['items']:
         if it[G.req] > L or (it[G.mask] and not (it[G.mask] & bit)) or (fac and it[G.faction] and it[G.faction] != fac) or ((it[G.flags] & 2) and not incl_no_src): continue
         rs = [r for r in rows_for(it, S, L) if r in pools]
         if not rs: continue
-        sc = score(it, W)
-        for r in rs: pools[r].append([sc, it])
+        for r in rs: pools[r].append([score(it, W, room.get(r)), it])
     return pools
 
 

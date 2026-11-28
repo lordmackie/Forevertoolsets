@@ -37,13 +37,19 @@ For each spec at levels 10, 20, 30, 40, 50 and 60:
    a rotation that switches spells right at the character's stats doesn't distort it. A stat's weight is that
    change relative to the spec's main stat (melee: Strength or Agility, casters: spell power, healers: +healing,
    tanks: Stamina).
+   Hit and expertise have a cap: past it they do nothing more against the elite (5% hit from gear for attacks and
+   ranged, 3% for spells, 5% expertise, less what the spec's talents give: model.gear_cap). They get two weights
+   instead, measured with only that stat moved: from 2 below the cap to the cap, and from the cap to 2 above it. The
+   cap, and the hit and expertise of the set and of each slot's measured item, are stored with the weights; the Gear
+   Finder counts an item's hit at the weight below the cap only as far as the rest of the set leaves room.
 4. Settling. Better weights pick different gear, and different gear changes the weights. So the character is
    dressed again with the new weights (blended half and half with the previous ones), until the picks stop
    changing; then the weights are measured once more on those picks. If the picks go round in a circle, the
    weights over the circle are averaged, each different set counted once (sets that match at 3 decimals are the
-   same), so the answer doesn't depend on where the circle was entered. This is what happens to stats with a cap,
-   like hit: below the cap they are worth a lot, above it nothing, so they get the average of the two. If 12 rounds
-   pass without a repeat, the last 4 rounds are averaged and the spec-level is listed as "not settled".
+   same), so the answer doesn't depend on where the circle was entered. Hit and expertise are not averaged: they
+   come from the circle's state whose picks sort first, with that state's set. The stored set is blended half and
+   half between rounds too, so the slots don't all add or drop hit at once. If 12 rounds pass without a repeat, the
+   last 4 rounds are averaged and the spec-level is listed as "not settled".
 
 Stats nothing measures (Spell Penetration, resistances) get no weight.
 """
@@ -82,6 +88,8 @@ STATS = ['strength', 'agility', 'stamina', 'intellect', 'spirit', 'armor', 'defe
          'block_rating', 'block', 'attack_power', 'ranged_attack_power', 'feral_attack_power', 'weapon_dps',
          'ranged_dps']
 PCT = {'crit', 'hit', 'haste', 'expertise', 'dodge', 'parry', 'block_rating'}
+CAPPED = ('hit', 'expertise')    # the stats with a hard cap (model.gear_cap); every other stat stays linear
+CAP_STEP = 2                     # a capped stat's weights: the slope from cap-2 to the cap, and from the cap to cap+2
 STEP = {'armor': 50, 'weapon_dps': 1, 'ranged_dps': 1}
 step = lambda k: STEP.get(k, 1 if k in PCT else 10)
 
@@ -139,7 +147,8 @@ def drink_rate(L):
 # ---------- the character ----------
 def dress(key, L):
     """What the Gear Finder shows for this spec and level (both factions, items with a known source): the
-    calculator's gear list, and the item names (to see when the picks change)."""
+    calculator's gear list, the item names (to see when the picks change), and the capped stats it wears
+    (worn_caps)."""
     R = GR.rank_rows(DATA, key, L, 0, False)            # simulated #1 weapons included, as on the page
     rows, mode = R['rows'], R['ohMode']
 
@@ -162,7 +171,19 @@ def dress(key, L):
             gear['Weapon'], gear['Off Hand'] = [w], ([oh[1]] if oh else [])
     slot = {'Weapon': 'Main Hand', 'Off Hand': 'Off Hand', 'Ranged': 'Ranged'}
     items = [IT.gear_entry(it, G, slot.get(r, 'Body')) for r in GR.ROWS for it in gear[r]]
-    return items, {r: [it[G.name] for it in gear[r]] for r in GR.ROWS}
+    return items, {r: [it[G.name] for it in gear[r]] for r in GR.ROWS}, worn_caps(gear)
+
+
+def worn_caps(gear):
+    """The hit and expertise of the dressed set (both rings, trinkets and weapons) and of the item measured in each
+    row (the #1 pick; the simulated weapon; the #1 ring and trinket): {'set': {...}, 'rows': {row: {...}}}, zeros left
+    out. The ranking gives a row's item the room the rest of this set leaves under the cap (rank.js roomAt)."""
+    tot = {k: sum(it[G.stats].get(k, 0) for r in GR.ROWS for it in gear[r]) for k in CAPPED}
+    rows = {}
+    for r in GR.ROWS:
+        got = {k: gear[r][0][G.stats][k] for k in CAPPED if gear[r] and gear[r][0][G.stats].get(k)}
+        if got: rows[r] = got
+    return {'set': {k: v for k, v in tot.items() if v}, 'rows': rows}
 
 
 def with_delta(items, k, d):
@@ -219,15 +240,27 @@ SHARES = {'melee': {'dps': 0.9, **SURV(0.1)}, 'ranged': {'dps': 0.9, **SURV(0.1)
 SHARES_TANK_60 = {'threat': 0.4, **SURV(0.6, last=1 / 3)}
 
 
-def weights_on(key, L, items):
+def weights_on(key, L, items, cap):
     """Stat weights for this gear: each measure at -2, -1, 0, +1 and +2 steps of a stat; the stat's value is the
     median of the four one-step slopes (relative to the measure), mixed by role. The median keeps a rotation switch
-    right next to the character's stats (the model picking another spell) from distorting the weight."""
+    right next to the character's stats (the model picking another spell) from distorting the weight.
+    A capped stat (cap: {stat: % from gear}, model.gear_cap) gets two weights instead, measured on the same gear with
+    only that stat moved: k, the slope from cap-2 to the cap, and k_over, the slope from the cap to cap+2."""
     role, anchor = SPECS[key]
     shares = SHARES_TANK_60 if role == 'tank' and L >= 60 else SHARES[role]
     base = measures(key, L, items)
     mix = {}
     for k in STATS:
+        if k in cap:
+            have = sum(it['stats'].get(k, 0) for it in items)
+            pts = [measures(key, L, with_delta(items, k, cap[k] + d - have)) for d in (-CAP_STEP, 0, CAP_STEP)]
+            lo = hi = 0.0
+            for p, sh in shares.items():
+                if not base[p]: continue
+                lo += sh * (pts[1][p] - pts[0][p]) / CAP_STEP / base[p]
+                hi += sh * (pts[2][p] - pts[1][p]) / CAP_STEP / base[p]
+            mix[k], mix[k + '_over'] = lo, hi
+            continue
         st = step(k)
         pts = [measures(key, L, with_delta(items, k, i * st)) if i else base for i in (-2, -1, 0, 1, 2)]
         v = 0.0
@@ -241,14 +274,35 @@ def weights_on(key, L, items):
     return {k: round(v / a, 3) for k, v in mix.items() if abs(v / a) >= 0.005}
 
 
+KEYS = STATS + [k + '_over' for k in CAPPED]       # every weight a set can have, in a fixed order
+
+
 def blend(a, b):
-    return {k: round(0.5 * a.get(k, 0) + 0.5 * b.get(k, 0), 3) for k in STATS
+    return {k: round(0.5 * a.get(k, 0) + 0.5 * b.get(k, 0), 3) for k in KEYS
             if abs(0.5 * a.get(k, 0) + 0.5 * b.get(k, 0)) >= 0.005}
 
 
 def mean(ws):
-    return {k: round(sum(w.get(k, 0) for w in ws) / len(ws), 3) for k in STATS
+    return {k: round(sum(w.get(k, 0) for w in ws) / len(ws), 3) for k in KEYS
             if abs(sum(w.get(k, 0) for w in ws) / len(ws)) >= 0.005}
+
+
+def blend_set(a, b):
+    """The next round's set (worn_caps) for the ranking: half the last one and half the new one, like the weights, so
+    the rows don't all drop or add hit at once (with the new set alone they swing between too much and too little)."""
+    if a is None: return b
+    mix = lambda x, y: {k: round(0.5 * x.get(k, 0) + 0.5 * y.get(k, 0), 3) for k in CAPPED if 0.5 * x.get(k, 0) + 0.5 * y.get(k, 0)}
+    rows = {r: mix(a['rows'].get(r, {}), b['rows'].get(r, {})) for r in GR.ROWS}
+    return {'set': mix(a['set'], b['set']), 'rows': {r: v for r, v in rows.items() if v}}
+
+
+def with_caps(w, src, cap):
+    """w with the capped stats' two weights (k and k_over for each stat in cap) taken from src: capped stats are never
+    averaged over a circle (model-fixes 05), since their two weights already describe both sides of the cap."""
+    mine = {x for c in cap for x in (c, c + '_over')}
+    out = {k: v for k, v in w.items() if k not in mine}
+    out.update((k, v) for k, v in src.items() if k in mine)
+    return {k: out[k] for k in KEYS if k in out}
 
 
 def circle_mean(states):
@@ -258,29 +312,48 @@ def circle_mean(states):
     return mean([distinct[s] for s in sorted(distinct)])
 
 
-def settle(key, L):
-    """Weights and picks that agree. Returns (weights, rounds, how it ended)."""
-    wl = DATA['specs'][key]['wl']
-    cur = wl[str(L)]
+def gear_cap(key, L):
+    """The spec's caps from gear at this level (model.gear_cap, through the engine) with its chart build cut to the
+    level's talent points: {stat: %}, only the capped stats."""
+    return E.gear_cap(BUILDS[key][0].capitalize(), CM.truncate(BUILDS[key][0], BUILDS[key][1], L - 9), key)
+
+
+def settle(key, L, cap):
+    """Weights and picks that agree. cap: the level's caps ({} for none). Returns (weights, the set's capped stats
+    (worn_caps), rounds, how it ended). While a level has no measured set yet (the first round from a data.json without
+    one), it is ranked with plain weights (its cap stored as {})."""
+    sp = DATA['specs'][key]
+    wl, cs, cp = sp['wl'], sp.get('capset'), sp.get('cap')
+    cur, cur_cs = wl[str(L)], (cs or {}).get(str(L))
+
+    def put(w, c):
+        wl[str(L)] = w
+        if cs is None: return
+        if c is not None: cs[str(L)] = c
+        cp[str(L)] = cap if c is not None else {}
     seen, hist, prev = {}, [], None
     for r in range(ROUNDS):
-        wl[str(L)] = cur
-        items, names = dress(key, L)
+        put(cur, cur_cs)
+        items, names, got = dress(key, L)
         sig = json.dumps(names, sort_keys=True)
-        w_new = weights_on(key, L, items)
-        if sig == prev:                                      # same picks as last round: do the weights measured on
-            wl[str(L)] = w_new                               # them keep these picks? then they agree
-            if json.dumps(dress(key, L)[1], sort_keys=True) == sig: return w_new, r + 1, 'settled'
-        elif sig in seen:                                    # a circle: average the weights measured around it
-            w = circle_mean(hist[seen[sig]:])
-            wl[str(L)] = w
-            return w, r + 1, f'circle of {r - seen[sig]}'
-        seen[sig], prev = r, sig
-        hist.append(w_new)
-        cur = blend(cur, w_new)
-    w = circle_mean(hist[-4:])
-    wl[str(L)] = w
-    return w, ROUNDS, 'not settled'
+        state = sig + json.dumps(cur_cs, sort_keys=True)     # the picks and the set they were ranked against
+        w_new = weights_on(key, L, items, cap)
+        if sig == prev or cap:                               # do the weights (and the set) measured on these picks
+            put(w_new, got)                                  # keep them? then they agree. With a cap this is tried
+            if json.dumps(dress(key, L)[1], sort_keys=True) == sig:   # every round: the set moves even when picks don't
+                return w_new, got, r + 1, 'settled'
+        if (cap or sig != prev) and state in seen:           # a circle: average the weights measured around it
+            states = hist[seen[state]:]                      # (weights, set, picks) of each round of the circle
+            first = min(states, key=lambda x: x[2])          # capped stats and the set: the state whose picks sort first
+            w = with_caps(circle_mean([x[0] for x in states]), first[0], cap)
+            put(w, first[1])
+            return w, first[1], r + 1, f'circle of {r - seen[state]}'
+        seen[state], prev = r, sig
+        hist.append((w_new, got, sig))
+        cur, cur_cs = blend(cur, w_new), blend_set(cur_cs, got)
+    w = with_caps(circle_mean([x[0] for x in hist[-4:]]), hist[-1][0], cap)
+    put(w, hist[-1][1])
+    return w, hist[-1][1], ROUNDS, 'not settled'
 
 
 # ---------- run ----------
@@ -296,18 +369,36 @@ def main(argv):
     levels = [int(x) for x in opt('--levels').split(',')] if opt('--levels') else LEVELS
     report = {}
     for key in keys:
+        sp = DATA['specs'][key]
+        caps = {L: gear_cap(key, L) for L in LEVELS}
+        if any(caps.values()):                               # a spec with a cap: data.json keeps its cap and capset
+            sp.setdefault('cap', {}); sp.setdefault('capset', {})
+        else:
+            sp.pop('cap', None); sp.pop('capset', None)
         for L in levels:
-            w, n, how = settle(key, L)
+            w, got, n, how = settle(key, L, caps[L])
             report[f'{key} {L}'] = (n, how)
             top = sorted(w.items(), key=lambda kv: -kv[1])[:8]
-            print(f"{key:22s} {L:2d}  {n:2d} rounds, {how:12s} " + ', '.join(f'{k} {v:g}' for k, v in top), flush=True)
+            capt = ''.join(f'; {k} up to {v:g}%: {w.get(k, 0):g} then {w.get(k + "_over", 0):g} (set {got["set"].get(k, 0):g})'
+                           for k, v in caps[L].items())
+            print(f"{key:22s} {L:2d}  {n:2d} rounds, {how:12s} " + ', '.join(f'{k} {v:g}' for k, v in top) + capt, flush=True)
+        if 'cap' in sp:
+            capped = [k for k in CAPPED if any(k in c for c in caps.values())]
+            for L in levels:                                 # a level without a stat's cap: the same weight on both sides,
+                w = dict(sp['wl'][str(L)])                   # so the levels in between interpolate to it
+                for k in capped:
+                    if k not in caps[L] and k in w: w[k + '_over'] = w[k]
+                    elif k not in caps[L]: w.pop(k + '_over', None)
+                sp['wl'][str(L)] = {k: w[k] for k in KEYS if k in w}
+            sp['cap'] = {str(L): caps[L] for L in LEVELS}
+            sp['capset'] = {str(L): sp['capset'][str(L)] for L in LEVELS if str(L) in sp['capset']}
     odd = {k: v for k, v in report.items() if v[1] != 'settled'}
     if odd: print('Not settled the usual way:', ', '.join(f'{k} ({v[1]})' for k, v in odd.items()))
     if '--write' in argv:
         if opt('--specs') or opt('--levels'): raise SystemExit('--write needs the full run (no --specs / --levels)')
         for key, sp in DATA['specs'].items():           # keep unchanged entries exactly as they were
             for L, w in sp['wl'].items():
-                if old[key]['wl'].get(L) == w: sp['wl'][L] = old[key]['wl'][L]
+                if old[key]['wl'].get(L) == w and list(old[key]['wl'][L]) == list(w): sp['wl'][L] = old[key]['wl'][L]
         open(path, 'w', encoding='utf-8').write(json.dumps(DATA, ensure_ascii=True, separators=(',', ':')))
         print('Wrote specs to', path)
     else:

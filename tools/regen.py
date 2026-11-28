@@ -9,7 +9,7 @@ usage:
 
 Stages, in this order (each reads the files listed in STAGES below and writes its outputs):
   model    no outputs. Gate: the Lua port equals the Python model (golden.py write from the current Python, then
-           run_golden.lua). With --refactor: golden.py check against the committed golden baseline
+           run_golden.lua, and gear_cap_check.py for the Gear Finder's caps). With --refactor: golden.py check against the committed golden baseline
            (tools/golden/baseline/, must be 0 different), then run_golden.lua against that baseline.
   weights  site/gear/data.json's stat weights and simulated weapon picks. It always starts from the committed
            weights and picks (git HEAD's data.json; the items stay the working tree's), so two runs from the same
@@ -47,7 +47,7 @@ CHART_LINES = ('  const D=', '  const HD=', '  const TD=')
 
 MODEL = ['site/calc/py/*']
 STAGES = {                                                       # stage: (inputs, outputs), paths and globs from ROOT
-    'model': (MODEL + ['addon/ForeverToolset/Model/*.lua'], []),
+    'model': (MODEL + ['addon/ForeverToolset/Model/*.lua', 'tools/gear_cap_check.py', 'tools/gear_cap_check.lua'], []),
     'weights': (MODEL + ['site/gear/stat_weights_sim.txt', 'site/calc/talents.json', 'tools/data/classes.json',
                          'tools/data/item_fields.json', 'tools/data/talents9.json', 'tools/stat_weights.py',
                          'tools/gear_rank.py', 'tools/classes.py', 'tools/items.py', 'tools/calc_model.py',
@@ -172,6 +172,7 @@ def golden_lua(opts):
         print('  SKIPPED: run_golden.lua (--skip-lua): the Lua port was not checked against the Python')
         return False
     run([lua(), 'tools/golden/run_golden.lua'], 'lua tools/golden/run_golden.lua')
+    run(py(tool('gear_cap_check.py')), 'python tools/gear_cap_check.py  (the Gear Finder caps: Lua == Python)', env=lua_env())
     return True
 
 

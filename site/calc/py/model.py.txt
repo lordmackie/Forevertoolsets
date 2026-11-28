@@ -273,6 +273,41 @@ def spell_mult(t, hit, crit, cm=1.5):
     return p * (1 + min(crit, 1) * (cm - 1)), p
 
 
+def gear_cap(cls, key):
+    """The hit and expertise (in %) from gear past which this spec's damage against the elite of its level
+    (TGT['elite1'], the Gear Finder's target) gains nothing more from that stat: the elite's miss (or dodge, for
+    expertise) minus the hit (expertise) its talents give. One hit cap per spec: the highest attack table its damage
+    still uses (melee and ranged miss 5%, spells 4% of which 1% always misses: 3%); melee specs' spells are below it.
+    A stat whose talents already cover it, or that the spec's damage does not read, has no cap (left out). Healing
+    never reads hit. The talents are the ones the stats steps read (Precision, Surefooted, Nature's Reach, ...).
+    Used by the Gear Finder's stat weights (cap-aware weights, model-fixes 05); the engine sets the state."""
+    t, T = TGT['elite1'], CUR_TAL[0].get
+    melee, spell, dodge = t['miss'], t['smiss'] - 1, t['dodge']
+    hit, exp = 0, 0
+    if cls == 'Warrior':
+        hit, exp = melee, dodge
+    elif cls == 'Rogue':
+        hit, exp = melee - T('Precision', 0), dodge - T('Weapon Expertise', 0)
+    elif cls == 'Hunter':                                          # ranged and the pet; Survival fights in melee
+        hit, exp = melee - T('Surefooted', 0), dodge if key == 'survival-hunter' else 0
+    elif cls == 'Mage':
+        hit = spell - 2 * T('Precision', 0)
+    elif cls == 'Priest':
+        if key == 'shadow-priest': hit = spell - T('Shadow Focus', 0)
+    elif cls == 'Warlock':
+        hit = spell - T('Suppression', 0)
+    elif cls == 'Shaman':
+        if key == 'elemental-shaman': hit = spell - T('Tidal Focus', 0)
+        elif key == 'enhancement-shaman': hit, exp = melee, dodge
+    elif cls == 'Druid':
+        if key == 'restoration-druid': pass
+        elif druid_caster(key): hit = spell - 2 * T("Nature's Reach", 0)
+        else: hit, exp = melee, dodge
+    elif cls == 'Paladin':                                         # ret60 / tank60: Precision; Divine Precision is spells only
+        if key != 'holy-paladin': hit, exp = melee - T('Precision', 0), dodge
+    return {k: v for k, v in (('hit', hit), ('expertise', exp)) if v > 0}
+
+
 # =====================================================================
 # WARRIOR
 # =====================================================================

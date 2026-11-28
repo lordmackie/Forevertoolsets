@@ -42,7 +42,15 @@ const packStats = st => Object.entries(st || {}).map(([k, v]) => `${k}=${num(v)}
     const S = D.specs[k];
     s += `  [${lstr(k)}] = { cls = ${lstr(S.cls)}, spec = ${lstr(S.spec)}, role = ${lstr(S.role)}, w = {\n`;
     for (let L = LEVELS[0]; L <= LEVELS[1]; L++) s += `    [${L}] = ${lstr(packStats(GearRank.weightsAt(S, L)))},\n`;
-    s += '  } },\n';
+    s += '  }';
+    // capped stats: each row's room under the cap for the published set, "Row:hit=2.5,expertise=5;..." (rank.js roomAt)
+    const rooms = [];
+    for (let L = LEVELS[0]; L <= LEVELS[1]; L++) {
+      const R = GearRank.roomAt(S, L), rows = GearRank.ROWS.filter(r => R[r]);
+      if (rows.length) rooms.push(`    [${L}] = ${lstr(rows.map(r => `${r}:${packStats(R[r])}`).join(';'))},\n`);
+    }
+    if (rooms.length) s += ', room = {\n' + rooms.join('') + '  }';
+    s += ' },\n';
   }
   emit('Specs.lua', s + '}\n');
 }
