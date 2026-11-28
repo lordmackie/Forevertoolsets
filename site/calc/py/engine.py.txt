@@ -350,7 +350,8 @@ def calculate(payload, debug=False, mode='elite'):
         h = ev['hps']
         res['hps'] = dict(hps=float(h['value']), oom_s=(None if h['oom_s'] is None else float(h['oom_s'])), mana=float(h['mana']),
                           spend=float(h['mps']), detail=clean(h['breakdown']),
-                          casts={k: round(v * 60, 1) for k, v in h['casts'].items() if v > 1e-9})
+                          casts={k: round(v * 60, 1) for k, v in h['casts'].items() if v > 1e-9},
+                          rotation=' '.join(w.capitalize() for w in h['rotation'].split('-')))   # 'holy-paladin' -> 'Holy Paladin'
     if debug:
         raw = lambda br: {k: float(v) for k, v in (br or {}).items() if isinstance(v, (int, float))}
         dbg = dict(runs=[dict(key=r['key'], st=float(r['st']), ae=float(r['ae']), aes=float(r['aes']),

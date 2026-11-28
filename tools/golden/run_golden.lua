@@ -204,6 +204,7 @@ for i = 1, #P do
             fail(id, "hps.oom_s " .. tostring(gH.oom_s) .. " vs " .. tostring(wH.oom_s))
           end
           for _, f in ipairs({ "mana", "spend" }) do if not close(gH[f], wH[f]) then fail(id, "hps." .. f) end end
+          if gH.rotation ~= wH.rotation then fail(id, "hps.rotation " .. tostring(gH.rotation) .. " vs " .. tostring(wH.rotation)) end
           for _, f in ipairs({ "detail", "casts" }) do
             for k, v in pairs(wH[f]) do
               if type(gH[f][k]) ~= "number" or math.abs(gH[f][k] - v) > 0.1001 then fail(id, "hps." .. f .. "[" .. k .. "]") end

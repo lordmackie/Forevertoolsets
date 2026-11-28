@@ -420,7 +420,8 @@ function E.calculate(p, mode)
     local h = ev.hps
     local casts = {}
     for k, v in Py.items(h.casts) do if v > 1e-9 then casts[k] = Py.round1(v * 60) end end
-    res.hps = { hps = h.value, oom_s = h.oom_s, mana = h.mana, spend = h.mps, detail = E.clean(h.breakdown), casts = casts }
+    local rot = (h.rotation:gsub("%-", " "):gsub("(%a)(%w*)", function(a, b) return a:upper() .. b end))   -- 'holy-paladin' -> 'Holy Paladin'
+    res.hps = { hps = h.value, oom_s = h.oom_s, mana = h.mana, spend = h.mps, detail = E.clean(h.breakdown), casts = casts, rotation = rot }
   end
   local dbg = { runs = {} }
   for i, r in ipairs(ev.runs) do
