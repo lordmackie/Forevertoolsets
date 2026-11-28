@@ -12,18 +12,26 @@ local function vsum(d)
   return Py.sum(xs)
 end
 
+-- The Rogue's stats step (see M.stats): no self-buffs; attack power, melee crit (Malice, Hack and Slash), hit (Precision)
+local function rogue_stats(key, buffs)
+  local s = M.char(key); local T = M.Tget(s.tal); local mh = s.g.mh
+  return s, { ap = M.attack_power(s),
+    mcrit = M.melee_crit(s, T("Malice", 0) + iff(T("Hack and Slash") == 5 and (mh.type == "Dagger" or mh.type == "Fist Weapon"), 5, 0)),
+    hit = s.hit + T("Precision", 0), reads = M.MELEE_READS }
+end
+
 local function rogue(key, tname, _snd, expose)
   if _snd == nil then _snd = true end
   expose = expose or false
   local t = M.TGT[tname]; local n = t.n
-  local s = M.char(key); local tal = s.tal; local g = s.g; local T = M.Tget(tal)
+  local s, v = rogue_stats(key); local tal = s.tal; local g = s.g; local T = M.Tget(tal)
   local mh, oh = g.mh, g.oh
   local has_oh = oh ~= nil
   if not oh then oh = { dps = 0.0, speed = 1e9, type = "None", twohand = false } end
-  local ap = 2 * M.LV - 20 + s.strength + s.agility + s.attack_power
+  local ap = v.ap
   local dagger = mh.type == "Dagger"
-  local crit = M.melee_crit(s, T("Malice", 0) + iff(T("Hack and Slash") == 5 and (mh.type == "Dagger" or mh.type == "Fist Weapon"), 5, 0))
-  local hit = s.hit + T("Precision", 0)
+  local crit = v.mcrit
+  local hit = v.hit
   local Mt = M.Melee.new(t, hit, s.expertise + T("Weapon Expertise", 0), crit, g.oh ~= nil)
   local hs5 = T("Hack and Slash") == 5
   -- Expose Armor kept up (our own debuff, 5 points, 30 s): its armor, averaged over the fight (about 5 s to apply)
@@ -187,3 +195,4 @@ end
 
 M.rogue = M.with_fight(rogue)
 M.FN.Rogue = M.rogue
+M.STATS.Rogue = rogue_stats

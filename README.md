@@ -89,7 +89,7 @@ Builds a character the way you would in game and works out what it does: **DPS f
 - **The rotation behind each number.** Select any of the result boxes (single-target, burst AoE, sustained AoE, and the threat boxes for tanks) to see the rotation used for that number, with a bar for each ability's damage or threat.
 - **Tanks:** single-target and AoE threat per second. The rotation is played for threat, and the DPS shown is that rotation's damage. Paladin tanks use Seal of Fury once they learn it.
 - **Healers:** healing per second, casting non-stop on one target, and how long until they run out of mana.
-- **Your character sheet:** stats, attack and spell power, crit, hit, haste, MP5, armor and weapon.
+- **Your character sheet:** your unbuffed stats, like the in-game sheet with buffs off, next to the stats the model actually uses (your own buffs, forms, target debuffs and fight averages).
 
 ### How it decides
 

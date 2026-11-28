@@ -69,16 +69,20 @@ local CS_KEYS = { "strength", "agility", "stamina", "intellect", "spirit", "atta
   "haste", "expertise", "spell_power", "spell_damage", "holy_damage", "spell_healing", "mp5",
   "armor", "weapon_dps", "defense", "dodge", "parry", "block", "block_rating", "hp5" }
 
-function T6.char_stats(gear, tal)
+-- The tank's stats (the Paladin's stats step for Protection). buffs false: no Blessing of Kings or Devotion Aura
+function T6.char_stats(gear, tal, buffs)
+  if buffs == nil then buffs = true end
   local s = {}
   for _, k in ipairs(CS_KEYS) do s[k] = 0.0 end
   for k, v in Py.items(T6.BASE) do s[k] = s[k] + v end
   for k, v in pairs(gear) do if s[k] ~= nil then s[k] = s[k] + v end end
-  for _, k in ipairs({ "strength", "agility", "stamina", "intellect", "spirit" }) do s[k] = s[k] * T6.KINGS end
+  if buffs then
+    for _, k in ipairs({ "strength", "agility", "stamina", "intellect", "spirit" }) do s[k] = s[k] * T6.KINGS end
+  end
   s.strength = s.strength * (1 + tal.str_mult); s.intellect = s.intellect * (1 + tal.int_mult)
   s.hp = T6.BASE_HP + 20 + (s.stamina - 20) * 10
   s.mana = T6.BASE_MANA + 15 * s.intellect
-  s.armor_total = s.armor * (1 + tal.toughness) + 2 * s.agility + T6.DEVOTION
+  s.armor_total = s.armor * (1 + tal.toughness) + 2 * s.agility + iff(buffs, T6.DEVOTION, 0)
   s.defense_skill = 5 * T6.LEVEL + s.defense + tal.defense
   s.ap = 3 * T6.LEVEL - 20 + 2 * s.strength + s.attack_power
   s.sp = s.spell_power + s.spell_damage + s.holy_damage + s.spell_healing / 3

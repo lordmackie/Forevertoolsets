@@ -4,20 +4,32 @@ local M, Py = ns.Model, ns.Py
 local truthy, b2n, iff = Py.truthy, Py.b, Py.iff
 local R, mk = M.R, M.mk
 
-local function priest(key, tname)
-  local t = M.TGT[tname]; local n = t.n
-  local s = M.char(key); local tal = s.tal; local T = M.Tget(tal)
+-- The Priest's stats step (see M.stats): no self-buffs; Mental Strength; spell power and hit for Shadow and Holy spells
+-- (Spiritual Guidance, Shadow Focus, Holy Precision; sp and hit: the spec's own school), spell crit
+local function priest_stats(key, buffs)
+  local s = M.char(key); local T = M.Tget(s.tal)
   if truthy(T("Mental Strength")) then s.intellect = s.intellect * (1 + 0.02 * T("Mental Strength")) end
-  local haste = 1 + s.haste / 100
   local sp_sh, sp_h = M.spell_power(s, "shadow"), M.spell_power(s, "holy")
   if truthy(T("Spiritual Guidance")) then
     sp_h = sp_h + 0.016 * T("Spiritual Guidance") * s.spirit; sp_sh = sp_sh + 0.016 * T("Spiritual Guidance") * s.spirit
   end
-  local c = M.spell_crit(s)
-  local shadow = key == "shadow-priest"
-  local pi = iff(truthy(T("Power Infusion")), 0.20 * M.up(15, 180), 0)
   local hit_sh = s.hit + T("Shadow Focus", 0)
   local hit_h = s.hit + 6 * T("Holy Precision", 0)
+  local shadow = key == "shadow-priest"
+  return s, { sp_sh = sp_sh, sp_h = sp_h, scrit = M.spell_crit(s), hit_sh = hit_sh, hit_h = hit_h, sp = iff(shadow, sp_sh, sp_h),
+    hit = iff(shadow, hit_sh, hit_h), reads = M.CASTER_READS }
+end
+
+local function priest(key, tname)
+  local t = M.TGT[tname]; local n = t.n
+  local s, v = priest_stats(key); local tal = s.tal; local T = M.Tget(tal)
+  local haste = 1 + s.haste / 100
+  local sp_sh, sp_h = v.sp_sh, v.sp_h
+  local c = v.scrit
+  local shadow = key == "shadow-priest"
+  local pi = iff(truthy(T("Power Infusion")), 0.20 * M.up(15, 180), 0)
+  local hit_sh = v.hit_sh
+  local hit_h = v.hit_h
   local sh_mult = 1 + 0.02 * T("Darkness", 0) + iff(truthy(T("Shadowform")), 0.10, 0) + iff(T("Shadow Weaving") == 3, 0.10, 0) + pi
   local sh_cm = iff(truthy(T("Shadowform")), 2.0, 1.5)
   local twin = 0.01 * T("Twin Disciplines", 0)
@@ -68,3 +80,4 @@ end
 
 M.priest = M.with_fight(priest)
 M.FN.Priest = M.priest
+M.STATS.Priest = priest_stats

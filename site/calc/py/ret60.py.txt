@@ -68,6 +68,8 @@ def talents_effects(t):
 
 
 def char_stats(gear_stats, tal, blessing='might'):
+    """The Retribution model's stats (the Paladin's stats step for its damage rotations). blessing: 'might', 'kings' or
+    None (no blessing: the Unbuffed column)."""
     s = {k: 0.0 for k in ('strength', 'agility', 'stamina', 'intellect', 'spirit', 'attack_power', 'crit', 'hit',
                           'haste', 'expertise', 'spell_power', 'spell_damage', 'holy_damage', 'spell_healing', 'mp5',
                           'armor', 'weapon_dps')}

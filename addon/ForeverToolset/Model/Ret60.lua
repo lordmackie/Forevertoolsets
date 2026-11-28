@@ -73,6 +73,8 @@ end
 local CS_KEYS = { "strength", "agility", "stamina", "intellect", "spirit", "attack_power", "crit", "hit",
   "haste", "expertise", "spell_power", "spell_damage", "holy_damage", "spell_healing", "mp5", "armor", "weapon_dps" }
 
+-- The Retribution model's stats (the Paladin's stats step for its damage rotations). blessing: "might" (nil), "kings"
+-- or "none" (the Unbuffed column)
 function R6.char_stats(gear_stats, tal, blessing)
   blessing = blessing or "might"
   local s = {}

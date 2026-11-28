@@ -8,7 +8,7 @@ import model as M
 import heal as H
 
 TABLES = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tables.json')))['engine']
-SPECS = TABLES['SPECS']     # rotations each class can use: (key, label, kind); the first is the sheet's and wins ties
+SPECS = TABLES['SPECS']     # rotations each class can use: (key, label, kind); the first wins ties
 FN = {'Warrior': M.warrior, 'Rogue': M.rogue, 'Hunter': M.hunter, 'Mage': M.mage, 'Priest': M.priest, 'Warlock': M.warlock,
       'Shaman': M.shaman, 'Druid': M.druid, 'Paladin': M.paladin}
 TANK = TABLES['TANK']
@@ -47,31 +47,54 @@ def gear_profile(items, level):
     return dict(stats=st, mh=g['mh'], oh=g['oh'], ranged=g['ranged'], wand=g['wand'], shield=g['shield'])
 
 
-def sheet(cls, talents, prof, level, mode='elite'):
-    """Character sheet numbers: base stats + gear + the intellect and spirit talent multipliers (no self-buffs)."""
-    _reset(mode, level, talents)
-    key = SPECS[cls][0][0]
-    M.B[key] = (cls.lower(), talents); M.G[key] = prof
-    s = M.char(key)
-    M.talent_stat_mults(s, talents.get)
-    ap = {'Warrior': 3 * level - 20 + 2 * s['strength'], 'Paladin': 3 * level - 20 + 2 * s['strength'], 'Shaman': 3 * level - 20 + 2 * s['strength'],
-          'Rogue': 2 * level - 20 + s['strength'] + s['agility'], 'Hunter': 2 * level - 20 + s['strength'] + s['agility'],
-          'Druid': 2 * s['strength'] - 20}.get(cls, s['strength']) + s['attack_power']
-    rap = 2 * level - 10 + 2 * s['agility'] + s['ranged_attack_power'] + s['attack_power'] if cls in ('Hunter',) else None
-    mc = M.melee_crit(s) if cls in M.AGI_CRIT else None
-    sc = M.spell_crit(s) if cls in M.SPELL_CRIT else None
-    out = [('Level', level), ('Strength', s['strength']), ('Agility', s['agility']), ('Stamina', s['stamina']),
-           ('Intellect', s['intellect']), ('Spirit', s['spirit']), ('Attack power', ap)]
-    if rap is not None: out.append(('Ranged attack power', rap))
-    if cls == 'Druid' and s['feral_attack_power']: out.append(('Feral attack power (forms)', s['feral_attack_power']))
-    out += [('Spell power', M.spell_power(s)), ('Healing power', s['spell_healing'] + s['spell_power'])]
-    if mc is not None: out.append(('Melee crit', '%.1f%%' % (mc * 100)))
-    if sc is not None: out.append(('Spell crit', '%.1f%%' % (sc * 100)))
-    out += [('Hit', '%g%%' % s['hit']), ('Haste', '%g%%' % s['haste']), ('MP5', s['mp5'])]
-    if cls in M.BASE_MANA: out.append(('Mana', M.BASE_MANA[cls] * M.lin() + 15 * s['intellect']))
-    out.append(('Armor', (prof['stats'].get('armor', 0)) + 2 * s['agility']))
-    if prof['mh']: out.append(('Main hand', '%.1f DPS, %.1f s' % (prof['mh']['dps'], prof['mh']['speed'])))
-    return [(k, round(v, 1) if isinstance(v, float) else v) for k, v in out]
+SHEET = (('Strength', 'strength'), ('Agility', 'agility'), ('Stamina', 'stamina'), ('Intellect', 'intellect'), ('Spirit', 'spirit'),
+         ('Attack power', 'ap'), ('Ranged attack power', 'rap'), ('Feral attack power (forms)', 'feral_ap'), ('Spell power', 'sp'),
+         ('Healing power', 'heal'), ('Melee crit', 'mcrit'), ('Spell crit', 'scrit'), ('Hit', 'hit'), ('Haste', 'haste'), ('MP5', 'mp5'),
+         ('Mana', 'mana'), ('Health', 'hp'), ('Armor', 'armor'), ('Defense', 'defense'), ('Dodge', 'dodge'), ('Parry', 'parry'),
+         ('Block', 'block'), ('Block value', 'block_value'))
+NOT_USED = '\u2014'      # the model cell of a row the model does not read
+
+
+def sheet(cls, prof, level, st):
+    """The character sheet: rows (label, unbuffed, model). Unbuffed: base stats, gear and passive talents, like the
+    in-game sheet with buffs off. Model: exactly the stats the selected model's formula reads (its own buffs, forms,
+    target debuffs, fight averages): None where it equals Unbuffed, NOT_USED where that model does not read the row.
+    st: model.stats() of the selected model (final None: no model, every model cell NOT_USED). No formulas here."""
+    u, f = st['unbuffed'], st['final']
+    def fmt(k, x):
+        if k in ('mcrit', 'scrit'): return '%.1f%%' % (x * 100)
+        if k in ('hit', 'haste'): return '%g%%' % x
+        if k in ('dodge', 'parry', 'block'): return '%.1f%%' % x
+        return round(x, 1) if isinstance(x, float) else x
+    def row(label, k):
+        a = fmt(k, u[k])
+        b = NOT_USED if f is None or f.get(k) is None else fmt(k, f[k])
+        return (label, a, None if b == a else b)
+    out = [('Level', level, None)]
+    for label, k in SHEET:
+        if k not in u or (k == 'feral_ap' and not u[k]): continue
+        out.append(row(label, k))
+    if prof['mh']:
+        w = '%.1f DPS, %.1f s' % (prof['mh']['dps'], prof['mh']['speed'])
+        out.append(('Main hand', w, NOT_USED if f is None or f.get('weapon') is None else None))
+    return out
+
+
+def _sheet(cls, out, spec, role, talents, prof):
+    """evaluate()'s character sheet. The model column follows the selected model: own rotation, the spec; best rotation,
+    the single-target rotation for DPS, the threat rotation for a tank, the healing rotation that won for a healer."""
+    if spec is not None:
+        key = spec
+        heal = spec in H.SPECS and (role == 'heal' or spec not in [k for k, _, _ in SPECS[cls]])
+        st_role = 'heal' if heal else ('tank' if role == 'tank' else 'dps')
+    elif 'hps' in out: key, st_role = out['hps']['rotation'], 'heal'
+    elif 'tps' in out: key, st_role = TANK[cls], 'tank'
+    else: key, st_role = (out['dps']['st']['rotation'] if out.get('dps') else None), 'dps'
+    k_ = key or SPECS[cls][0][0]
+    M.B[k_] = (cls.lower(), talents); M.G[k_] = prof
+    st = M.stats(k_, st_role)
+    if key is None: st['final'] = None
+    return sheet(cls, prof, out['level'], st)
 
 
 def clean(br):
@@ -120,7 +143,7 @@ FIGHTS = {'st': ('boss',), 'aoe': ('aoe', 'elite1'), 'aoe_sus': ('aoe_sus', 'eli
 
 
 def _reset(mode, level, talents):
-    """The model's module state for one evaluation (also used by sheet())."""
+    """The model's module state for one evaluation."""
     M.MODE = mode
     M.B.clear(); M.G.clear(); M.TANK_DMG.clear()
     M.RESHIFT[0] = False
@@ -258,9 +281,11 @@ def evaluate(cls, talents, gear_profile, spec=None, role='dps', mode='elite', re
     spec None: best rotation - every rotation the class has, the best per result; role 'tank' gives threat (and the
     damage of the threat rotation), role 'heal' healing. Rotations the build can't play are skipped.
     results: which of RESULTS to compute (fewer is faster). char=True adds the model's character stats (spec only).
+    sheet: the character sheet (see sheet()); its model column follows the spec, or in best rotation the single-target
+    rotation (DPS), the threat rotation (tank) or the healing rotation (healer).
 
     Returns {level, dps: {st|aoe|aoe_sus: {value, breakdown, rotation, note?}} or None, tps: {st|aoe: ...},
-    hps: {value, breakdown, rotation, mps, casts, oom_s, mana, regen}}; tps and hps only when they apply.
+    hps: {value, breakdown, rotation, mps, casts, oom_s, mana, regen}, sheet}; tps and hps only when they apply.
     The best-rotation path also returns runs and tank_runs (every candidate, raw) for the debug output.
     """
     level = level_for(sum(talents.values()))
@@ -272,6 +297,7 @@ def evaluate(cls, talents, gear_profile, spec=None, role='dps', mode='elite', re
         if 'tps' in want and spec in M.TANKS: out['tps'] = _threat(cls, spec, talents, gear_profile)
         if 'hps' in want and spec in H.SPECS: out['hps'] = _healing(cls, [spec], talents, gear_profile)
         if char: out['char'] = M.char(spec)
+        out['sheet'] = _sheet(cls, out, spec, role, talents, gear_profile)
         return out
     tank = role == 'tank' and cls in TANK
     out['runs'] = []
@@ -283,6 +309,7 @@ def evaluate(cls, talents, gear_profile, spec=None, role='dps', mode='elite', re
             out['dps'] = {r: dict(v, note='Tank rotation: abilities chosen for threat, not damage.') for r, v in dps.items()}
     if role == 'heal' and cls in HEALER:
         out['hps'] = _healing(cls, HEALER[cls], talents, gear_profile)
+    out['sheet'] = _sheet(cls, out, None, role, talents, gear_profile)
     return out
 
 
@@ -295,8 +322,8 @@ def calculate(payload, debug=False, mode='elite'):
     level = level_for(sum(talents.values()))
     prof = gear_profile(p.get('gear', []), level)
     res = dict(cls=cls, level=level, role=role, points=sum(talents.values()))
-    res['sheet'] = sheet(cls, talents, prof, level, mode)
     ev = evaluate(cls, talents, prof, role=role, mode=mode)
+    res['sheet'] = ev['sheet']
     name = lambda r: rotation_name(cls, r['rotation'], level, r['breakdown'])
     d = ev['dps']
     best = None
@@ -323,7 +350,8 @@ def calculate(payload, debug=False, mode='elite'):
         h = ev['hps']
         res['hps'] = dict(hps=float(h['value']), oom_s=(None if h['oom_s'] is None else float(h['oom_s'])), mana=float(h['mana']),
                           spend=float(h['mps']), detail=clean(h['breakdown']),
-                          casts={k: round(v * 60, 1) for k, v in h['casts'].items() if v > 1e-9})
+                          casts={k: round(v * 60, 1) for k, v in h['casts'].items() if v > 1e-9},
+                          rotation=' '.join(w.capitalize() for w in h['rotation'].split('-')))   # 'holy-paladin' -> 'Holy Paladin'
     if debug:
         raw = lambda br: {k: float(v) for k, v in (br or {}).items() if isinstance(v, (int, float))}
         dbg = dict(runs=[dict(key=r['key'], st=float(r['st']), ae=float(r['ae']), aes=float(r['aes']),

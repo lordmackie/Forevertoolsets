@@ -5,18 +5,32 @@ local truthy, b2n, iff, psum = Py.truthy, Py.b, Py.iff, Py.sum
 local R, K, mk, lv_cost = M.R, M.K, M.mk, M.lv_cost
 local min, max = math.min, math.max
 
-local function mage(key, tname, ab_stack, ice_barrier)
-  local t = M.TGT[tname]; local n = t.n
+-- The Mage's stats step (see M.stats): Arcane Intellect; Arcane Mind; hit (Precision), spell crit (Arcane Instability),
+-- spell power by school (sp: the spec's own school). ab_stack: one Arcane Blast stack kept up (a rotation option)
+local function mage_stats(key, buffs, ab_stack)
+  if buffs == nil then buffs = true end
   local s = M.char(key)
-  s.intellect = s.intellect + 31 * R("Arcane Intellect", nil, "mage")
-  local tal = s.tal; local T = M.Tget(tal)
+  if buffs then s.intellect = s.intellect + 31 * R("Arcane Intellect", nil, "mage") end   -- Arcane Intellect (self)
+  local T = M.Tget(s.tal)
   if truthy(T("Arcane Mind")) then s.intellect = s.intellect * (1 + 0.02 * T("Arcane Mind")) end
   if ab_stack then s.spell_damage = s.spell_damage + 0.12 * s.intellect end
   local hit = s.hit + 2 * T("Precision", 0)
-  local haste = 1 + s.haste / 100
   local c0 = M.spell_crit(s, T("Arcane Instability", 0))
-  local gen = 1 + 0.01 * T("Arcane Instability", 0) + iff(truthy(T("Arcane Power")), 0.30 * M.up(15, 180), 0)
   local sp_f, sp_fr, sp_a = M.spell_power(s, "fire"), M.spell_power(s, "frost"), M.spell_power(s, "arcane")
+  local sp = sp_f
+  if key == "frost-mage" then sp = sp_fr elseif key == "arcane-mage" then sp = sp_a end
+  return s, { hit = hit, scrit = c0, sp_f = sp_f, sp_fr = sp_fr, sp_a = sp_a, sp = sp, reads = M.CASTER_READS }
+end
+
+local function mage(key, tname, ab_stack, ice_barrier)
+  local t = M.TGT[tname]; local n = t.n
+  local s, v = mage_stats(key, true, ab_stack)
+  local tal = s.tal; local T = M.Tget(tal)
+  local hit = v.hit
+  local haste = 1 + s.haste / 100
+  local c0 = v.scrit
+  local gen = 1 + 0.01 * T("Arcane Instability", 0) + iff(truthy(T("Arcane Power")), 0.30 * M.up(15, 180), 0)
+  local sp_f, sp_fr, sp_a = v.sp_f, v.sp_fr, v.sp_a
   local fire_c = c0 + 0.02 * T("Critical Mass", 0)
   local ign = 0.08 * T("Ignite", 0)
   local fire_mult = gen + iff(T("Improved Scorch") == 3, 0.15, 0) + iff(truthy(T("Fire Power")), 0.04 * T("Fire Power", 0) * 0.75, 0)
@@ -257,3 +271,4 @@ end
 
 M.mage = M.with_fight(mage)
 M.FN.Mage = M.mage
+M.STATS.Mage = mage_stats

@@ -10,6 +10,7 @@ local D = ns.ModelData
 local M = {}
 ns.Model = M
 M.FN = {}        -- class name -> model function (filled by the class files, wrapped by M.with_fight)
+M.STATS = {}     -- class name -> stats step (filled by the class files; Python's STATS)
 
 M.FIGHT = 120.0
 M.RESHIFT = { false }   -- a Cat Form build that shifts out to cast: one Cat Form shift back per pull is charged
@@ -164,6 +165,15 @@ function M.spell_power(s, school)
   return sp
 end
 
+-- Attack power from strength and agility by class, without forms (casters: strength - 10)
+function M.attack_power(s)
+  local cls = s.cls
+  if cls == "Warrior" or cls == "Paladin" or cls == "Shaman" then return 3 * M.LV - 20 + 2 * s.strength + s.attack_power end
+  if cls == "Rogue" or cls == "Hunter" then return 2 * M.LV - 20 + s.strength + s.agility + s.attack_power end
+  if cls == "Druid" then return 2 * s.strength - 20 + s.attack_power end
+  return s.strength - 10 + s.attack_power
+end
+
 function M.melee_crit(s, bonus)
   local per = (M.AGI_CRIT[s.cls] or 20) * max(0.2, M.LV / 60)
   return ((M.MELEE_BASE_CRIT[s.cls] or 0) + s.agility / per + s.crit + (bonus or 0.0)) / 100
@@ -172,6 +182,60 @@ end
 function M.spell_crit(s, bonus)
   local sc = M.SPELL_CRIT[s.cls] or { 1.0, 60 }
   return (sc[1] + s.intellect / (sc[2] * max(0.2, M.LV / 60)) + s.crit + (bonus or 0.0)) / 100
+end
+
+-- ---------------- the stats step ----------------
+-- Each class has a stats step next to its class code (warrior_stats ... druid_stats, paladin_stats over Ret60/Tank60's
+-- char_stats, ns.Heal.stats for the healers): step(key, buffs, extra) -> s, v (buffs nil = true). s is the class's working
+-- stats (char() plus its self-buffs and talents), v the values its formula reads and v.reads, the character sheet's rows
+-- that formula reads. The class function reads s and v before its rotation; buffs false leaves out everything that needs
+-- a buff, form, stance, aura, weapon imbue or target debuff (the Unbuffed column). M.stats(key, role) runs a step both ways.
+function M.cat(a, b)
+  local out = {}
+  for _, x in ipairs(a) do out[#out + 1] = x end
+  for _, x in ipairs(b) do out[#out + 1] = x end
+  return out
+end
+M.MELEE_READS = { "strength", "agility", "ap", "mcrit", "hit", "haste", "weapon" }
+M.CASTER_READS = { "intellect", "spirit", "sp", "scrit", "hit", "haste", "mp5", "mana" }
+M.HEAL_READS = { "intellect", "spirit", "heal", "scrit", "haste", "mp5", "mana" }
+
+-- One column of the character sheet: s's stats and v's values over the defaults below (the in-game formulas).
+-- reads: the rows the model's formula reads (the others become false, Python's None); nil keeps every row.
+function M.layer(cls, s, v, reads)
+  local out = { strength = s.strength, agility = s.agility, stamina = s.stamina, intellect = s.intellect, spirit = s.spirit,
+    hit = s.hit, haste = s.haste, mp5 = s.mp5, weapon = 1 }
+  for k, x in pairs(v) do if k ~= "reads" then out[k] = x end end
+  if out.ap == nil then out.ap = M.attack_power(s) end
+  if out.sp == nil then out.sp = M.spell_power(s) end
+  if out.heal == nil then out.heal = s.spell_healing + s.spell_power end
+  if out.mcrit == nil and M.AGI_CRIT[cls] then out.mcrit = M.melee_crit(s) end
+  if out.scrit == nil and M.SPELL_CRIT[cls] then out.scrit = M.spell_crit(s) end
+  if out.mana == nil and M.BASE_MANA[cls] then out.mana = M.BASE_MANA[cls] * M.lin() + 15 * out.intellect end
+  if out.armor == nil then out.armor = (s.g.stats.armor or 0) + 2 * s.agility end
+  if out.feral_ap == nil and cls == "Druid" then out.feral_ap = s.feral_attack_power end
+  if reads then
+    local r = {}
+    for _, k in ipairs(reads) do r[k] = true end
+    for k in pairs(out) do if not r[k] then out[k] = false end end
+  end
+  return out
+end
+
+-- The stats step of one model, for the character sheet: {unbuffed, final}, two layers of sheet rows (see Python's stats()).
+function M.stats(key, role)
+  local cls = Py.capitalize(M.B[key][1])
+  if role == "heal" then
+    local H = ns.Heal
+    local function lay(s, reads) return M.layer(cls, s, { heal = s.H, scrit = s.scrit, mana = s.mana }, reads) end
+    return { unbuffed = lay(H.stats(key, false), nil), final = lay(H.stats(key), M.HEAL_READS) }
+  end
+  local step = M.STATS[cls]
+  local extra = nil
+  if cls == "Shaman" then extra = role == "tank" end
+  local s0, v0 = step(key, false, extra)
+  local s1, v1 = step(key, true, extra)
+  return { unbuffed = M.layer(cls, s0, v0), final = M.layer(cls, s1, v1, v1.reads) }
 end
 
 -- Melee attack table (Python class Melee)

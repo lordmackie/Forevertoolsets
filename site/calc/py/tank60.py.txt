@@ -61,18 +61,20 @@ def talents_effects(t):
     )
 
 
-def char_stats(gear, tal):
+def char_stats(gear, tal, buffs=True):
+    """The tank's stats (the Paladin's stats step for Protection). buffs=False: no Blessing of Kings or Devotion Aura."""
     s = {k: 0.0 for k in ('strength', 'agility', 'stamina', 'intellect', 'spirit', 'attack_power', 'crit', 'hit',
                           'haste', 'expertise', 'spell_power', 'spell_damage', 'holy_damage', 'spell_healing', 'mp5',
                           'armor', 'weapon_dps', 'defense', 'dodge', 'parry', 'block', 'block_rating', 'hp5')}
     for k, v in BASE.items(): s[k] += v
     for k, v in gear.items():
         if k in s: s[k] += v
-    for k in ('strength', 'agility', 'stamina', 'intellect', 'spirit'): s[k] *= KINGS
+    if buffs:
+        for k in ('strength', 'agility', 'stamina', 'intellect', 'spirit'): s[k] *= KINGS
     s['strength'] *= 1 + tal['str_mult']; s['intellect'] *= 1 + tal['int_mult']
     s['hp'] = BASE_HP + 20 + (s['stamina'] - 20) * 10
     s['mana'] = BASE_MANA + 15 * s['intellect']
-    s['armor_total'] = s['armor'] * (1 + tal['toughness']) + 2 * s['agility'] + DEVOTION
+    s['armor_total'] = s['armor'] * (1 + tal['toughness']) + 2 * s['agility'] + (DEVOTION if buffs else 0)
     s['defense_skill'] = 5 * LEVEL + s['defense'] + tal['defense']
     s['ap'] = 3 * LEVEL - 20 + 2 * s['strength'] + s['attack_power']
     s['sp'] = s['spell_power'] + s['spell_damage'] + s['holy_damage'] + s['spell_healing'] / 3

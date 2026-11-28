@@ -53,3 +53,17 @@ _Avoid_: MODE (in prose), scenario
 **Result**:
 One number the model reports for a **Rotation**: single target, burst AoE, sustained AoE, threat, or healing.
 _Avoid_: output, score
+
+### What the character has
+
+**Character sheet**:
+The calculator's Stats block: each stat in two columns, **Unbuffed** and **Model stats** ("In the model"), from one stats step per class (`model.stats`, `engine.sheet`). The model column follows the selected model: the spec's own **Rotation**, or with *best rotation* the single-target one (DPS), the threat one (tank) or the healing one (healer).
+_Avoid_: stats panel, char (the raw `M.char` stats)
+
+**Unbuffed**:
+Base stats, gear and passive talents only, like the in-game sheet with your buffs off. A talent is passive when it applies with no buff, form, stance, aura, weapon imbue or target debuff active.
+_Avoid_: base stats (they exclude gear), naked
+
+**Model stats**:
+Exactly the stats a class's formula reads for its **Rotation**: **Unbuffed** plus its own buffs, forms, target debuffs and fight averages. A stat the formula does not read has none (the sheet shows "—").
+_Avoid_: buffed stats, final stats (in prose; `final` is the code's layer name)

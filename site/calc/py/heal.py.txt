@@ -34,14 +34,16 @@ def cap_cd(cd):
     return 1 / cd if cd < FIGHT else 1 / FIGHT
 
 
-def stats(key):
+def stats(key, buffs=True):
+    """The healers' stats step: char() with the intellect and spirit talents, Blessing of Wisdom (a Paladin's own; buffs),
+    spell crit, healing power H (Spiritual Guidance), mana, regeneration and haste."""
     A.BASE.setdefault('Paladin', (105, 65, 100, 70, 82))                    # Paladin base stats (ret60)
     s = A.char(key)
     T = s['tal'].get
     cls = s['cls']
     A.talent_stat_mults(s, T)
     A.CLS[0] = cls.lower()
-    if cls == 'Paladin': s['mp5'] += 40 * A.R('Blessing of Wisdom', cls='paladin')        # Blessing of Wisdom on himself
+    if buffs and cls == 'Paladin': s['mp5'] += 40 * A.R('Blessing of Wisdom', cls='paladin')        # Blessing of Wisdom on himself
     b, per = SPELL_CRIT[cls]
     s['scrit'] = (b + s['intellect'] / (per * max(0.2, A.LV / 60)) + s['crit'] + (6 if T('Conviction') == 3 else 2 * T('Conviction', 0))
                   + 5 * (T('Thundering Strikes', 0) / 5) + 2 * T("Nature's Majesty", 0)) / 100

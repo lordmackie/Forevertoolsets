@@ -11,20 +11,56 @@ local function vsum(d)
   return Py.sum(xs)
 end
 
+-- True if this Druid rotation is cast in caster or Moonkin form (Cat Form comes at level 20, Bear Form at 10)
+function M.druid_caster(key)
+  return key == "balance-druid" or key == "restoration-druid" or (key == "feral-dps-druid" and M.LV < 20) or (key == "feral-tank-druid" and M.LV < 10)
+end
+
+-- The Druid's stats step (see M.stats and Python's druid_stats): Mark of the Wild; Heart of the Wild. Caster rotations:
+-- hit (Nature's Reach), spell power (sp: Arcane), spell crit (Nature's Majesty, Moonkin Form). Cat and Bear: their form's
+-- attack power (Predatory Strikes), melee crit (Sharpened Claws, Leader of the Pack, Nature's Majesty).
+-- buffs false: no Mark of the Wild and no form, and Living Spirit
+local function druid_stats(key, buffs)
+  if buffs == nil then buffs = true end
+  local s = M.char(key)
+  if buffs then
+    for _, k_ in ipairs({ "strength", "agility", "intellect", "spirit" }) do s[k_] = s[k_] + 12 * R("Mark of the Wild", nil, "druid") end
+  end
+  local T = M.Tget(s.tal)
+  if truthy(T("Heart of the Wild")) then s.intellect = s.intellect * (1 + 0.02 * T("Heart of the Wild")) end
+  if not buffs then s.spirit = s.spirit * (1 + 0.05 * T("Living Spirit", 0)) end      -- the DPS models leave it out
+  if M.druid_caster(key) then
+    return s, { hit = s.hit + 2 * T("Nature's Reach", 0), sp_a = M.spell_power(s, "arcane"), sp_n = M.spell_power(s, "nature"),
+      sp = M.spell_power(s, "arcane"), scrit = M.spell_crit(s, 2 * T("Nature's Majesty", 0) + iff(buffs and truthy(T("Moonkin Form")), 3, 0)),
+      reads = M.CASTER_READS }
+  end
+  if not buffs then return s, { mcrit = M.melee_crit(s, 2 * T("Nature's Majesty", 0)) } end
+  local ps = 0.5 * M.LV * T("Predatory Strikes", 0)
+  local v = { ps = ps, mcrit = M.melee_crit(s, 3 * T("Sharpened Claws", 0) + iff(truthy(T("Leader of the Pack")), 3, 0) + 2 * T("Nature's Majesty", 0)),
+    hit = s.hit }
+  if key ~= "feral-tank-druid" then
+    v.ap = 2 * s.strength + s.agility + 40 + 12 + s.feral_attack_power + s.attack_power + ps
+    v.reads = M.cat(M.MELEE_READS, { "feral_ap" })
+    if truthy(T("Shifting Power")) then v.reads = M.cat(v.reads, { "intellect", "mp5", "mana" }) end
+  else
+    v.ap = 2 * s.strength - 20 + 210 * M.lin() + s.feral_attack_power + s.attack_power + ps
+    v.reads = M.cat(M.MELEE_READS, { "feral_ap" })
+  end
+  return s, v
+end
+
 local function druid(key, tname, tps)
   tps = tps or false
   local t = M.TGT[tname]; local n = t.n
-  local s = M.char(key)
-  for _, k_ in ipairs({ "strength", "agility", "intellect", "spirit" }) do s[k_] = s[k_] + 12 * R("Mark of the Wild", nil, "druid") end
+  local s, v = druid_stats(key)
   local tal = s.tal; local T = M.Tget(tal); local g = s.g
-  if truthy(T("Heart of the Wild")) then s.intellect = s.intellect * (1 + 0.02 * T("Heart of the Wild")) end
   local haste = 1 + s.haste / 100
   local nat = 0.02 * T("Naturalist", 0)
   local genesis = 0.02 * T("Genesis", 0)
-  if key == "balance-druid" or key == "restoration-druid" or (key == "feral-dps-druid" and M.LV < 20) or (key == "feral-tank-druid" and M.LV < 10) then
-    local hit = s.hit + 2 * T("Nature's Reach", 0)
-    local sp_a, sp_n = M.spell_power(s, "arcane"), M.spell_power(s, "nature")
-    local c = M.spell_crit(s, 2 * T("Nature's Majesty", 0) + iff(truthy(T("Moonkin Form")), 3, 0))
+  if M.druid_caster(key) then
+    local hit = v.hit
+    local sp_a, sp_n = v.sp_a, v.sp_n
+    local c = v.scrit
     local mf_ = 0.02 * T("Moonfury", 0)
     local cm = 1.5 + 0.5 * 0.2 * T("Vengeance", 0)
     local mult = 1 + nat + mf_
@@ -69,8 +105,8 @@ local function druid(key, tname, tps)
   end
   -- ---- feral ----
   local w = g.mh
-  local ps = 0.5 * M.LV * T("Predatory Strikes", 0)
-  local crit = M.melee_crit(s, 3 * T("Sharpened Claws", 0) + iff(truthy(T("Leader of the Pack")), 3, 0) + 2 * T("Nature's Majesty", 0))
+  local ps = v.ps
+  local crit = v.mcrit
   local cm_ab = 2 + 0.1 * T("Natural Instinct", 0)
   local rt = 0.03 * T("Rend and Tear", 0)
   local sfury = 0.05 * T("Savage Fury", 0)
@@ -84,7 +120,7 @@ local function druid(key, tname, tps)
   local wm, csh = Mt:white()
   local ym = Mt:yellow(cm_ab)
   if not bear then
-    local ap = 2 * s.strength + s.agility + 40 + 12 + s.feral_attack_power + s.attack_power + ps
+    local ap = v.ap
     local nd = w.dps * 1.0 + ap / 14 * 1.0          -- Forever: cat auto attack = weapon DPS at 1.0 s
     local br = Py.od()
     Py.set(br, "Melee swings", haste / 1.0 * nd * wm * arm * (1 + nat))
@@ -169,7 +205,7 @@ local function druid(key, tname, tps)
     end
     return tot, br
   end
-  local ap = 2 * s.strength - 20 + 210 * M.lin() + s.feral_attack_power + s.attack_power + ps
+  local ap = v.ap
   local nd = w.dps * 2.5 + ap / 14 * 2.5                  -- Forever: bear swing = weapon DPS at 2.5 s
   local swings = haste / 2.5
   local land, c = Mt.land_y, Mt.crit
@@ -231,3 +267,4 @@ end
 
 M.druid = M.with_fight(druid)
 M.FN.Druid = M.druid
+M.STATS.Druid = druid_stats
