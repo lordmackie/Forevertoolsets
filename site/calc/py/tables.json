@@ -9,6 +9,7 @@
   "model.AMMO_DPS": "Thorium-grade ammunition (Classic).",
   "model.COST": "Mana per cast at level 60 (Wowhead WoW Forever tooltips). Computed values: Arcane Blast = 0.15 * 1213 (15% of the Mage base mana; exactly 181.95), Shadow Word: Pain x4 = 4 * 470, Moonfire x4 = 4 * 375, Insect Swarm x4 = 4 * 160, Wrath + 2 Starfire (Eclipse) = 120 + 2 * 340.",
   "model.BASE_MANA": "Base mana at level 60, also read by heal.py. The Paladin's base mana and crit constants (BASE_MANA, AGI_CRIT, MELEE_BASE_CRIT, SPELL_CRIT) reach ret60.py and tank60.py through model.paladin_consts() and their apply_level.",
+  "model.BASE_DODGE": "Base dodge % by class, flat at every level. Druid 0.9: the Classic 1.12 value (warcraft.wiki.gg Talk:Dodge) and wowsims Forever's ClassBaseDodge (sim/core/base_stats.go); no Forever-specific value is published. Read by the Bear Druid's Natural Reaction rage estimate. No racial dodge (the model has no race).",
   "model.REGEN": "Spirit regen: [base, spirit divisor], (base + spirit/div) per 2 s. Also read by heal.py."
  },
  "engine": {
@@ -71,6 +72,9 @@
    "Shaman": 1.7,
    "Druid": 0.9,
    "Paladin": 0.65
+  },
+  "BASE_DODGE": {
+   "Druid": 0.9
   },
   "SPELL_CRIT": {
    "Mage": [0.2, 59.5],

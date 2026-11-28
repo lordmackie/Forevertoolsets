@@ -35,8 +35,8 @@ function M.set_level(level)
   M.RAGE_C = 0.0091107836 * LV * LV + 3.225598133 * LV + 4.2652911
   local T = M.TGT
   for k in pairs(T) do T[k] = nil end
-  T.boss = { miss = 9, dodge = 6.5, parry = 14, glance = 0.40, gm = 0.65, sup = 1.8, smiss = 17, armor = 3731 * (LV + 3) / 63, n = 1 }
-  T.aoe = { miss = 5, dodge = 5, parry = 5, glance = 0.10, gm = 0.95, sup = 0, smiss = 4, armor = 3400 * LV / 60, n = 4 }
+  T.boss = { miss = 9, dodge = 6.5, parry = 14, glance = 0.40, gm = 0.65, sup = 1.8, smiss = 17, armor = 3731 * (LV + 3) / 63, n = 1, skill_diff = 15 }
+  T.aoe = { miss = 5, dodge = 5, parry = 5, glance = 0.10, gm = 0.95, sup = 0, smiss = 4, armor = 3400 * LV / 60, n = 4, skill_diff = 0 }
   T.elite1 = Py.copy(T.aoe, { n = 1 })
   if M.MODE ~= "chart" then T.boss = Py.copy(T.elite1) end
   M.INC1 = iff(M.MODE == "chart", 2500, 1000)
@@ -95,6 +95,7 @@ M.set_level(60)
 M.BASE = D.model.BASE
 M.AGI_CRIT = D.model.AGI_CRIT
 M.MELEE_BASE_CRIT = D.model.MELEE_BASE_CRIT
+M.BASE_DODGE = D.model.BASE_DODGE
 M.SPELL_CRIT = D.model.SPELL_CRIT
 M.AMMO_DPS = D.model.AMMO_DPS
 
