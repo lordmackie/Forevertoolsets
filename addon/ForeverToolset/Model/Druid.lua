@@ -213,7 +213,9 @@ local function druid(key, tname, tps)
   local rage_sw = 4.5 * 2.5 * (Mt.land_w + csh)
   local rage = (2.5 * iff(tname == "boss", M.INC1, 4 * 1000) * M.lin(1.5) * 0.45 / M.RAGE_C)
   local in_swings = iff(tname == "boss", 1, 4) / 2.0
-  local dodge = (5 + s.agility / M.agi_per_pct("Druid") + (s.dodge or 0) + T("Natural Reaction", 0)) / 100
+  -- Dodge (for Natural Reaction only): see model.py
+  local dodge = (M.BASE_DODGE.Druid + s.agility / M.agi_per_pct("Druid") + (s.dodge or 0) + 2 * T("Feral Swiftness", 0)
+    + T("Natural Reaction", 0) - t.skill_diff * 0.04) / 100
   rage = rage + in_swings * dodge * 5 * T("Natural Reaction", 0) / 5
   rage = rage + 20 / 60 * R("Enrage", "avail")
   local bf_rage = 5 * T("Blood Frenzy", 0) / 2
