@@ -8,6 +8,9 @@ rotation non-stop from full mana, with the spec's regeneration and mana tools.
 Spell values: top-rank tooltips from Wowhead's WoW Forever data; healing coefficients from the wowsims WoW Forever
 spell data. Heals crit for 150% (Holy Power raises the bonus); heal-over-time ticks can crit as damage over time does.
 Absorbs (Power Word: Shield, Divine Aegis) count as healing.
+
+Self-buffs (the class's own, as the DPS and tank models have them): Restoration Druid, Mark of the Wild; Holy Paladin,
+Blessing of Kings once learned (level 20), Blessing of Wisdom before. A Paladin keeps one blessing on itself.
 """
 import sys, math, json, os
 import model as A
@@ -35,15 +38,25 @@ def cap_cd(cd):
 
 
 def stats(key, buffs=True):
-    """The healers' stats step: char() with the intellect and spirit talents, Blessing of Wisdom (a Paladin's own; buffs),
-    spell crit, healing power H (Spiritual Guidance), mana, regeneration and haste."""
+    """The healers' stats step: char() with the self-buffs (buffs=True: a Druid's Mark of the Wild; a Paladin's Blessing
+    of Kings once learned at 20, the tank's constant and gate, else Blessing of Wisdom, never both), the intellect and
+    spirit talents (after the buffs, so Heart of the Wild and Living Spirit multiply them), spell crit, healing power H
+    (Spiritual Guidance), mana, regeneration and haste."""
     A.BASE.setdefault('Paladin', (105, 65, 100, 70, 82))                    # Paladin base stats (ret60)
     s = A.char(key)
     T = s['tal'].get
     cls = s['cls']
+    kings = 1.0
+    if buffs and cls == 'Druid': A.mark_of_the_wild(s)                      # Mark of the Wild on itself
+    if buffs and cls == 'Paladin':
+        import tank60
+        tank60.MODE = A.MODE
+        tank60.apply_level(A.LV, A.R, A.lin, A.paladin_consts())
+        kings = tank60.KINGS                                                 # the tank's Kings: 1.10 once learned (20), else 1.0
+        for k in ('strength', 'agility', 'stamina', 'intellect', 'spirit'): s[k] *= kings
     A.talent_stat_mults(s, T)
     A.CLS[0] = cls.lower()
-    if buffs and cls == 'Paladin': s['mp5'] += 40 * A.R('Blessing of Wisdom', cls='paladin')        # Blessing of Wisdom on himself
+    if buffs and cls == 'Paladin' and kings == 1.0: s['mp5'] += 40 * A.R('Blessing of Wisdom', cls='paladin')   # Blessing of Wisdom before Kings
     b, per = SPELL_CRIT[cls]
     s['scrit'] = (b + s['intellect'] / (per * max(0.2, A.LV / 60)) + s['crit'] + (6 if T('Conviction') == 3 else 2 * T('Conviction', 0))
                   + 5 * (T('Thundering Strikes', 0) / 5) + 2 * T("Nature's Majesty", 0)) / 100

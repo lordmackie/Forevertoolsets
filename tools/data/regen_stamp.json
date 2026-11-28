@@ -2,20 +2,20 @@
  "model": {
   "inputs": {
    "site/calc/py/engine.py.txt": "5faff69f8040c96dd8c4c1e1fd7713efd783bdf26ee5d520eab6dc0cf1a14636",
-   "site/calc/py/heal.py.txt": "15cc90030ddc4252fb8baa6451eff5bcb512bc9c03920311d0df52aba4fc5203",
+   "site/calc/py/heal.py.txt": "19167d65024ff779c628fead390fa8f36871aeea0102de0d89917a72ad61b221",
    "site/calc/py/learn.json": "867d6f6b3ac7c739a67b4ef91377fc9bffc0a4bd0db28313d8f6f19cef1daa72",
    "site/calc/py/lp.py.txt": "2c43b4a945873f3697293e52d778d3f54d10b0f9b54996ed75af8ab36be21cb6",
    "site/calc/py/manifest.json": "cb4b8892f5068111ba5b51c4c8d043265ee4fc0a54cd0a1c8beaeec53b6a588a",
-   "site/calc/py/model.py.txt": "b87ebc5fe8b48a43cf4156e79c7753cfbed2ccdf15eab01873f684754d4bf842",
+   "site/calc/py/model.py.txt": "11a887c1cc5f0d31b778cb6ff3d7140fc6cd65e271ef9938ac0f1416f3452add",
    "site/calc/py/rankcast.json": "07570054738ef1fb428fd27ce1d90b806e14e554ba0525874d2569c2b88ef2a3",
    "site/calc/py/ranks.json": "a45a613b368da3d416a66be74f13e353e7b35f6b152ecd3c423d3a26e4c31950",
    "site/calc/py/ret60.py.txt": "6438678a3aee73ccf4f84fe9ea6f8fd734065d545e6425addd5284c645ecf27c",
    "site/calc/py/tables.json": "405d092ece08899853b8ad90678dd5e8dfce6db612ce320833aa37299a649753",
    "site/calc/py/tank60.py.txt": "847405ab73bb944a56a4e600741022a98589935c5e96fc045a98d12d5a5207cf",
-   "addon/ForeverToolset/Model/Core.lua": "3f13395bde73effa4d4fb35678772adf8e087007d5e03ec2289b9ef0f8486c52",
-   "addon/ForeverToolset/Model/Druid.lua": "28205721b26a4d48db01227d56e87d54a3f4bde445f6aaeb5d37e7a1cb0f1a2e",
+   "addon/ForeverToolset/Model/Core.lua": "39a2e1d70dbfd783502a2369e5dfa16aec472752e830a48d900b106cca6e79f9",
+   "addon/ForeverToolset/Model/Druid.lua": "60d8d7f12ef8fc42ba41016d8925c46726bea7ca56fd53115aec3c6837fd9df0",
    "addon/ForeverToolset/Model/Engine.lua": "9a69de7a4a0ae636d9ed7e111442aecc1841048c8b2b2aaaa6c80044726eea78",
-   "addon/ForeverToolset/Model/Heal.lua": "5860827ced02940caf0cb175132d65b1a9ce8e4eda2eb8c79045dfa7117a2560",
+   "addon/ForeverToolset/Model/Heal.lua": "020ab6ce593bdbd3f43d8ffc2992710a209f35ffbbe5be022f10017374193959",
    "addon/ForeverToolset/Model/Hunter.lua": "4b062f54a241304cf7b3b4f9a9d48634798b0b7ed627007b26e8796b70b3a423",
    "addon/ForeverToolset/Model/Lp.lua": "fe42880f1d0e50664e4ec3ff0c2edbe7aa3d365a9b829926b964370577072576",
    "addon/ForeverToolset/Model/Mage.lua": "68de61b30750fb221e52a871fb21809b76289f9a43ed37cb10e9ce2e69c0359c",
@@ -34,11 +34,11 @@
  "weights": {
   "inputs": {
    "site/calc/py/engine.py.txt": "5faff69f8040c96dd8c4c1e1fd7713efd783bdf26ee5d520eab6dc0cf1a14636",
-   "site/calc/py/heal.py.txt": "15cc90030ddc4252fb8baa6451eff5bcb512bc9c03920311d0df52aba4fc5203",
+   "site/calc/py/heal.py.txt": "19167d65024ff779c628fead390fa8f36871aeea0102de0d89917a72ad61b221",
    "site/calc/py/learn.json": "867d6f6b3ac7c739a67b4ef91377fc9bffc0a4bd0db28313d8f6f19cef1daa72",
    "site/calc/py/lp.py.txt": "2c43b4a945873f3697293e52d778d3f54d10b0f9b54996ed75af8ab36be21cb6",
    "site/calc/py/manifest.json": "cb4b8892f5068111ba5b51c4c8d043265ee4fc0a54cd0a1c8beaeec53b6a588a",
-   "site/calc/py/model.py.txt": "b87ebc5fe8b48a43cf4156e79c7753cfbed2ccdf15eab01873f684754d4bf842",
+   "site/calc/py/model.py.txt": "11a887c1cc5f0d31b778cb6ff3d7140fc6cd65e271ef9938ac0f1416f3452add",
    "site/calc/py/rankcast.json": "07570054738ef1fb428fd27ce1d90b806e14e554ba0525874d2569c2b88ef2a3",
    "site/calc/py/ranks.json": "a45a613b368da3d416a66be74f13e353e7b35f6b152ecd3c423d3a26e4c31950",
    "site/calc/py/ret60.py.txt": "6438678a3aee73ccf4f84fe9ea6f8fd734065d545e6425addd5284c645ecf27c",
@@ -59,12 +59,12 @@
    "tools/wsim_tools.py": "740ff2a82a09b25f5902376dc6935b3f5d522ab4d003c0a3ad0afdd172a97d00"
   },
   "outputs": {
-   "site/gear/data.json": "a011cb6b49d0c0edf95d2a44e2e1e97ddfe94293c9a5e5e9643efc0db5226bad"
+   "site/gear/data.json": "6d88db3a3528deec55e1c8864e9fcf1a39e720c9b11b441e26d1e320ce3be0d8"
   }
  },
  "addon": {
   "inputs": {
-   "site/gear/data.json": "a011cb6b49d0c0edf95d2a44e2e1e97ddfe94293c9a5e5e9643efc0db5226bad",
+   "site/gear/data.json": "6d88db3a3528deec55e1c8864e9fcf1a39e720c9b11b441e26d1e320ce3be0d8",
    "site/gear/rank.js": "c3ee8ca1c0a61422d8d8360ed294253ab6ce2d898a0219d0ebf7f1ee7f09c997",
    "site/calc/talents.json": "041fa68fe91f8cbde3f564dd6ede4f4b80632a4ae82bfcf9eeb765b5edff0e86",
    "site/calc/py/learn.json": "867d6f6b3ac7c739a67b4ef91377fc9bffc0a4bd0db28313d8f6f19cef1daa72",
@@ -75,30 +75,30 @@
    "tools/gen_addon_data.mjs": "7460ddf4c2a8814a9f9db117aa72449fc853b5fad059c84e3b73bc4594106f61"
   },
   "outputs": {
-   "addon/ForeverToolset/Data/Items.lua": "8ce1cec1c87f9a9a6fa981c719ea0b6468bf65f8c5b81e18f62c06661fe3fa0a",
-   "addon/ForeverToolset/Data/ModelData.lua": "e8a62cfc361f8e2ca1f83f75b35225b1fbf42a26bc0f5998bf33b0bc1c5577af",
-   "addon/ForeverToolset/Data/RankMeta.lua": "d10dd7e533ffa796231cac35e120e653e75772eda40ef19c88b6a85ea4c68c1b",
-   "addon/ForeverToolset/Data/Rank_Druid.lua": "ce30c8cbeccfdc90373f06ac832400895dd51ec040183f6dfc453c35ff1f1896",
-   "addon/ForeverToolset/Data/Rank_Hunter.lua": "f2dae72f0fad6de2c2d1607c48c6578cc96e7eafe1094957d70a427211055859",
-   "addon/ForeverToolset/Data/Rank_Mage.lua": "d7e95a928c74b0ce4330fc9e51fb590b33bfa8890efee3797387747da42d84c4",
-   "addon/ForeverToolset/Data/Rank_Paladin.lua": "9e6ef450d5b87a951a154be89b60e29c66040b941c50e45200a60448e2d8bd9c",
-   "addon/ForeverToolset/Data/Rank_Priest.lua": "edfb9740f6d4a132129c0fea8eef51282a0f1aeb1952d21f36357f28109df00e",
-   "addon/ForeverToolset/Data/Rank_Rogue.lua": "336dc52c26e6b4a7d108c559419c54f2a116519868559314adacf7a11c4f5767",
-   "addon/ForeverToolset/Data/Rank_Shaman.lua": "1369f9446543430b6353edc7bce49b65fc69ce99722134eaa35e2c713bef4b8b",
-   "addon/ForeverToolset/Data/Rank_Warlock.lua": "320a9f0ca2ed5836013d51f8efdee27cb69cc15e7505fc6b3ee46d0325bd96c1",
-   "addon/ForeverToolset/Data/Rank_Warrior.lua": "b0f7b1f9107458d35131fa91d589eade0175f18166a6c7ca7b0c06453c38a378",
-   "addon/ForeverToolset/Data/Specs.lua": "6c25682dccbf22643b6b62da628190606cfd15101330eb8863aa556e4ddf5176",
-   "addon/ForeverToolset/Data/Talents.lua": "49bf167bf89b8a9d93dc40b393fd839fbed0e85dd91f490e8eccb4fefe73b19d"
+   "addon/ForeverToolset/Data/Items.lua": "7c2086f2bc50a2513bfa06da5d9ebd72fb50b9e5e6e8b9f6df02c3baa3977de8",
+   "addon/ForeverToolset/Data/ModelData.lua": "7440117caa8ca094281f2d59cecd27345d99fcaa1b0a694b92886524fa5faf48",
+   "addon/ForeverToolset/Data/RankMeta.lua": "e5959acb0003672b64aefff89b8dcd46e8804a5e5686febc21e050c240606b33",
+   "addon/ForeverToolset/Data/Rank_Druid.lua": "e0d0e91126339f7ded9cbf77c4cad6471ec8bb2e2fcbbfdcf991f7b193889fd4",
+   "addon/ForeverToolset/Data/Rank_Hunter.lua": "da10b382172a576a74e8a46593eabdb4d8f1db43cef8ea361e151ae1d7ab0aaa",
+   "addon/ForeverToolset/Data/Rank_Mage.lua": "4e407e547f1ae99ef321925abc786317629a8fe965f591e4fa9f5c10e166c996",
+   "addon/ForeverToolset/Data/Rank_Paladin.lua": "8310c0ffb3f97854602a13c672871ea6513da5eaeb9e4183c43904bfede497b4",
+   "addon/ForeverToolset/Data/Rank_Priest.lua": "cda4dc2426e506cec6568d1573e33465b3f67e37d25b9f576ae744e0f056876a",
+   "addon/ForeverToolset/Data/Rank_Rogue.lua": "da42fe43f4899a388ff42417e1edf48a95d66d86564181cb74e2bb43d4fcf08f",
+   "addon/ForeverToolset/Data/Rank_Shaman.lua": "f4b9624ad143dae56928956266c37ea03149ebb6ab5c4103f93c2a1c25a8fb59",
+   "addon/ForeverToolset/Data/Rank_Warlock.lua": "f372f41e489385e31b038aef1648338c3b4ea1f72faf38bac1166f60ba95fde9",
+   "addon/ForeverToolset/Data/Rank_Warrior.lua": "3b49b0e5f05075ebf11ebee514ef5d977328f61d90683edc17c10b06dfe55a2e",
+   "addon/ForeverToolset/Data/Specs.lua": "4ad43af8bef3ba8c458e76f5b72304cb0e5682f668395d31eb2c8ccfa1b36060",
+   "addon/ForeverToolset/Data/Talents.lua": "caf964bcf75f06490f573ffe84bc24ae485ed70b23dde6694033e42bda5f1906"
   }
  },
  "charts": {
   "inputs": {
    "site/calc/py/engine.py.txt": "5faff69f8040c96dd8c4c1e1fd7713efd783bdf26ee5d520eab6dc0cf1a14636",
-   "site/calc/py/heal.py.txt": "15cc90030ddc4252fb8baa6451eff5bcb512bc9c03920311d0df52aba4fc5203",
+   "site/calc/py/heal.py.txt": "19167d65024ff779c628fead390fa8f36871aeea0102de0d89917a72ad61b221",
    "site/calc/py/learn.json": "867d6f6b3ac7c739a67b4ef91377fc9bffc0a4bd0db28313d8f6f19cef1daa72",
    "site/calc/py/lp.py.txt": "2c43b4a945873f3697293e52d778d3f54d10b0f9b54996ed75af8ab36be21cb6",
    "site/calc/py/manifest.json": "cb4b8892f5068111ba5b51c4c8d043265ee4fc0a54cd0a1c8beaeec53b6a588a",
-   "site/calc/py/model.py.txt": "b87ebc5fe8b48a43cf4156e79c7753cfbed2ccdf15eab01873f684754d4bf842",
+   "site/calc/py/model.py.txt": "11a887c1cc5f0d31b778cb6ff3d7140fc6cd65e271ef9938ac0f1416f3452add",
    "site/calc/py/rankcast.json": "07570054738ef1fb428fd27ce1d90b806e14e554ba0525874d2569c2b88ef2a3",
    "site/calc/py/ranks.json": "a45a613b368da3d416a66be74f13e353e7b35f6b152ecd3c423d3a26e4c31950",
    "site/calc/py/ret60.py.txt": "6438678a3aee73ccf4f84fe9ea6f8fd734065d545e6425addd5284c645ecf27c",
@@ -114,7 +114,7 @@
    "tools/run_charts.py": "291933bb7a6d65a7c47ccec1ab5b5599c5ed6e3a75e9c0bb7248e42d0dbc1f79"
   },
   "outputs": {
-   "site/charts/index.html#arrays": "1a0f26125ecbefd1f52e30beee98b3f680ffcf9d8e519c4bfb30cca550ea9be3"
+   "site/charts/index.html#arrays": "18f5f0b31f27146aba7ff9f3cd1d2b2ab06a61602117fb9c2cd165898f688e5c"
   }
  }
 }
