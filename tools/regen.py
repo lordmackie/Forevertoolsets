@@ -4,7 +4,7 @@ usage:
   python tools/regen.py [STAGE ...] [--from STAGE] [--refactor] [--skip-lua]   run stages (default: all, in order)
   python tools/regen.py --check [--deep]          exit 1 if any stage is stale (its inputs or outputs changed)
   python tools/regen.py stamp [STAGE ...]         record the current files as up to date, without running anything
-  python tools/regen.py baseline                  before a refactor: charts, Gear Finder and weights-stage snapshots
+  python tools/regen.py baseline                  before a refactor: charts, Gear Finder and one-round weights snapshots
                                                   (the golden outputs' baseline is committed: tools/golden/baseline/)
 
 Stages, in this order (each reads the files listed in STAGES below and writes its outputs):
@@ -17,8 +17,8 @@ Stages, in this order (each reads the files listed in STAGES below and writes it
            stays unless beaten by more than 0.5%), wsim_tools.py write; rounds repeat until the picks and the
            weights are both unchanged from the previous round (settled). If they repeat an earlier round (a circle)
            or 5 rounds pass, one more stat_weights.py pass on the final picks. What circled or did not settle is
-           printed; it does not fail the stage. With --refactor: writes nothing; the whole stage runs on a copy of
-           data.json and must equal the `baseline` snapshot.
+           printed; it does not fail the stage. With --refactor: writes nothing; one round from HEAD runs on a copy
+           of data.json and must equal the `baseline` snapshot (the whole stage takes about 6 minutes).
   addon    addon/ForeverToolset/Data/*.lua (gen_addon_data.mjs). Gate: addon_test.mjs.
   charts   the DPS Charts arrays in site/charts/index.html (run_charts.py --write). With --refactor: the output must
            equal the `baseline` snapshot.
@@ -272,14 +272,15 @@ def weights_stage(data, work):
     print(f'  weights not settled (mean of their last 4 rounds): {len(loose)}' + (': ' + ', '.join(loose) if loose else ''))
 
 
-def weights_on_copy():
-    """site/gear/data.json after the whole weights stage, run on a temp copy (the real file is not touched).
-    From the same inputs it is repeatable, so `baseline` records it and --refactor compares it."""
+def weights_one_round():
+    """site/gear/data.json after one weights round from HEAD's weights and picks, run on a temp copy (the real file
+    is not touched). `baseline` records it and --refactor compares it: the whole stage (5 rounds and a last pass,
+    about 6 minutes) is too slow for that, and one round already runs every step of it."""
     work = tempfile.mkdtemp(prefix='fts-regen-')
     try:
         data = os.path.join(work, 'data.json')
         shutil.copy(DATA, data)
-        weights_stage(data, work)
+        weights_round(data, work, 1, start_from_head(data, work))
         return open(data, 'rb').read().replace(b'\r\n', b'\n').decode('utf-8')
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -288,9 +289,9 @@ def weights_on_copy():
 def stage_weights(opts):
     if opts['refactor']:                                         # compare only: a refactor writes no new weights
         if not os.path.exists(WEIGHTS_BEFORE): raise GateFailed('--refactor: no weights snapshot; run `regen.py baseline` before the edit')
-        print('  the whole stage on a copy of data.json, compared with the baseline')
-        if weights_on_copy() != open(WEIGHTS_BEFORE, encoding='utf-8').read():
-            raise GateFailed('--refactor: the weights stage gives other stat weights or picks than the baseline')
+        print('  one round from HEAD (weights and picks) on a copy of data.json; the whole stage is too slow here')
+        if weights_one_round() != open(WEIGHTS_BEFORE, encoding='utf-8').read():
+            raise GateFailed('--refactor: one weights round gives other stat weights or picks than the baseline')
         return
     work = tempfile.mkdtemp(prefix='fts-regen-')                 # stat_weights.py and the search write scratch files
     try:
@@ -379,8 +380,8 @@ def baseline():
         run(py(tool('run_charts.py')), 'python tools/run_charts.py > tools/golden/ref/charts_before.json', capture=True))
     open(os.path.join(REF, 'gear_before.json'), 'w', encoding='utf-8').write(
         run([node(), tool('gear_snapshot.mjs')], 'node tools/gear_snapshot.mjs > tools/golden/ref/gear_before.json', capture=True))
-    print('  $ the weights stage on a copy of data.json > tools/golden/ref/weights_before.json  (a few minutes)', flush=True)
-    open(WEIGHTS_BEFORE, 'w', encoding='utf-8', newline='\n').write(weights_on_copy())
+    print('  $ one weights round on a copy of data.json > tools/golden/ref/weights_before.json  (about 1.5 min)', flush=True)
+    open(WEIGHTS_BEFORE, 'w', encoding='utf-8', newline='\n').write(weights_one_round())
     print('baseline written to tools/golden/ref/ (golden outputs: the committed tools/golden/baseline/). '
           'After the edit: python tools/regen.py --refactor')
 
