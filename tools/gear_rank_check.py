@@ -2,7 +2,7 @@
 
 usage: python tools/gear_rank_check.py [data.json] [--levels 10,20,...] [--specs key,key]
 Needs Node.js. For every spec, level 10-60, faction (both, Alliance, Horde) and "include items with no known source"
-setting it compares, between the two: the weights, the number of usable items, the armor type per slot, the weapon
+setting it compares, between the two: the weights, the caps and every row's room (capped stats), the number of usable items, the armor type per slot, the weapon
 mode and notes, and the full order of every row. Prints the first differences and exits 1 if there are any.
 """
 import hashlib, json, os, shutil, subprocess, sys, tempfile
@@ -30,7 +30,7 @@ const crypto = require('crypto');
 const idx = new Map(D.items.map((it, i) => [it, i]));
 const out = [];
 for (const key of job.specs) for (const L of job.levels) {
-  out.push(['W', key, L, G.weightsAt(D.specs[key], L)]);
+  out.push(['W', key, L, G.weightsAt(D.specs[key], L), G.capAt(D.specs[key], L), G.roomAt(D.specs[key], L)]);
   for (const fac of job.facs) for (const src of job.src) {
     const R = G.rankRows(D, key, L, fac, src);
     const s = JSON.stringify([R.ohMode, R.weaponNotes, R.usedType, R.usable, G.ROWS.map(r => R.rows[r].map(x => idx.get(x[1])))]);
@@ -51,12 +51,16 @@ js = json.load(open(os.path.join(tmp, 'out.json')))
 shutil.rmtree(tmp, ignore_errors=True)
 
 idx = {id(it): i for i, it in enumerate(D['items'])}
-bad, n = [], 0
+bad, n, ncap = [], 0, 0
 for rec in js:
     if rec[0] == 'W':
-        _, key, L, w = rec
-        mine = GR.weights_at(D['specs'][key], L)
+        _, key, L, w, cap, room = rec
+        S = D['specs'][key]
+        mine = GR.weights_at(S, L)
         if mine != w: bad.append(('weights', key, L, {k: (mine.get(k), w.get(k)) for k in set(mine) | set(w) if mine.get(k) != w.get(k)}))
+        if GR.cap_at(S, L) != cap: bad.append(('cap', key, L, GR.cap_at(S, L), cap))
+        if GR.room_at(S, L) != room: bad.append(('room', key, L, GR.room_at(S, L), room))
+        ncap += bool(cap)
         continue
     _, key, L, fac, src, h = rec
     R = GR.rank_rows(D, key, L, fac, src)
@@ -64,6 +68,7 @@ for rec in js:
                    separators=(',', ':'), ensure_ascii=False)
     n += 1
     if hashlib.sha1(s.encode('utf-8')).hexdigest() != h: bad.append(('rows', key, L, fac, src))
-print(f'{n} rankings compared ({len(SPECS)} specs x {len(LEVELS)} levels x 3 factions x 2 source settings): {len(bad)} differ')
+print(f'{n} rankings compared ({len(SPECS)} specs x {len(LEVELS)} levels x 3 factions x 2 source settings), '
+      f'with caps and rooms at {ncap} spec-levels: {len(bad)} differ')
 for b in bad[:15]: print('  ', b)
 sys.exit(1 if bad else 0)
