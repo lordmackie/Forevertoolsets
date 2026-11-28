@@ -174,8 +174,13 @@ function M.attack_power(s)
   return s.strength - 10 + s.attack_power
 end
 
+-- Agility per 1% melee crit, and per 1% dodge: the class's level-60 value, falling with level (floor 0.2 x)
+function M.agi_per_pct(cls)
+  return (M.AGI_CRIT[cls] or 20) * max(0.2, M.LV / 60)
+end
+
 function M.melee_crit(s, bonus)
-  local per = (M.AGI_CRIT[s.cls] or 20) * max(0.2, M.LV / 60)
+  local per = M.agi_per_pct(s.cls)
   return ((M.MELEE_BASE_CRIT[s.cls] or 0) + s.agility / per + s.crit + (bonus or 0.0)) / 100
 end
 

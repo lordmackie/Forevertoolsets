@@ -222,8 +222,13 @@ def stats(key, role='dps'):
     return dict(unbuffed=layer(cls, s0, v0), final=layer(cls, s1, v1, v1['reads']))
 
 
+def agi_per_pct(cls):
+    """Agility per 1% melee crit, and per 1% dodge: the class's level-60 value, falling with level (floor 0.2 x)."""
+    return AGI_CRIT.get(cls, 20) * max(0.2, LV / 60)
+
+
 def melee_crit(s, bonus=0.0):
-    per = AGI_CRIT.get(s['cls'], 20) * max(0.2, LV / 60)        # agility per 1% crit grows with level
+    per = agi_per_pct(s['cls'])
     return (MELEE_BASE_CRIT.get(s['cls'], 0) + s['agility'] / per + s['crit'] + bonus) / 100
 
 
@@ -1778,7 +1783,7 @@ def druid(key, tname, tps=False):
     rage_sw = 4.5 * 2.5 * (M.land_w + csh)
     rage = (2.5 * (INC1 if tname == 'boss' else 4 * 1000) * lin(1.5) * 0.45 / RAGE_C)
     in_swings = (1 if tname == 'boss' else 4) / 2.0
-    dodge = (5 + s['agility'] / 20 + s.get('dodge', 0) + T('Natural Reaction', 0)) / 100
+    dodge = (5 + s['agility'] / agi_per_pct('Druid') + s.get('dodge', 0) + T('Natural Reaction', 0)) / 100
     rage += in_swings * dodge * 5 * T('Natural Reaction', 0) / 5
     rage += 20 / 60 * R('Enrage', 'avail')
     bf_rage = 5 * T('Blood Frenzy', 0) / 2               # per crit

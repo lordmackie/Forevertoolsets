@@ -78,18 +78,23 @@ def char_stats(gear, tal, buffs=True):
     s['defense_skill'] = 5 * LEVEL + s['defense'] + tal['defense']
     s['ap'] = 3 * LEVEL - 20 + 2 * s['strength'] + s['attack_power']
     s['sp'] = s['spell_power'] + s['spell_damage'] + s['holy_damage'] + s['spell_healing'] / 3
-    lv = max(0.2, LEVEL / 60)                    # Agility / Intellect per 1% crit scale with level
-    s['mcrit'] = (BASE_MELEE_CRIT + s['agility'] / (AGI_PER_CRIT * lv) + s['crit'] + tal['crit']) / 100
+    lv = max(0.2, LEVEL / 60)                    # Intellect per 1% crit scales with level
+    s['mcrit'] = (BASE_MELEE_CRIT + s['agility'] / agi_per_pct() + s['crit'] + tal['crit']) / 100
     s['scrit'] = (BASE_SPELL_CRIT + s['intellect'] / (INT_PER_SCRIT * lv) + s['crit'] + tal['crit']) / 100
     s['block_value'] = (s['block'] + s['strength'] / 20) * (1 + tal['shield_spec_bv'])
     return s
+
+
+def agi_per_pct():
+    """Agility per 1% melee crit, and per 1% dodge, at LEVEL: the level-60 value falling with level (floor 0.2 x)."""
+    return AGI_PER_CRIT * max(0.2, LEVEL / 60)
 
 
 def defense_table(s, tal, tgt, hs_uptime, redoubt_uptime):
     """Attack table of the mob hitting the tank (one roll). Returns fractions and damage-taken numbers."""
     d = (s['defense_skill'] - 5 * LEVEL) * 0.04 - tgt['skill_diff'] * 0.04
     miss = 5 + d
-    dodge = 0.65 + s['agility'] / 20 + s['dodge'] + d
+    dodge = 0.65 + s['agility'] / agi_per_pct() + s['dodge'] + d
     parry = 5 + s['parry'] + tal['parry'] + d
     block = 5 + s['block_rating'] + d + hs_uptime * HOLY_SHIELD['block'] + redoubt_uptime * tal['redoubt']
     crit = max(0.0, 5 + tgt['skill_diff'] * 0.04 - (s['defense_skill'] - 5 * LEVEL) * 0.04)
