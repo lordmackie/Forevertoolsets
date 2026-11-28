@@ -40,7 +40,10 @@ For each spec at levels 10, 20, 30, 40, 50 and 60:
 4. Settling. Better weights pick different gear, and different gear changes the weights. So the character is
    dressed again with the new weights (blended half and half with the previous ones), until the picks stop
    changing; then the weights are measured once more on those picks. If the picks go round in a circle, the
-   weights over the circle are averaged. At most 12 rounds.
+   weights over the circle are averaged, each different set counted once (sets that match at 3 decimals are the
+   same), so the answer doesn't depend on where the circle was entered. This is what happens to stats with a cap,
+   like hit: below the cap they are worth a lot, above it nothing, so they get the average of the two. If 12 rounds
+   pass without a repeat, the last 4 rounds are averaged and the spec-level is listed as "not settled".
 
 Stats nothing measures (Spell Penetration, resistances) get no weight.
 """
@@ -248,6 +251,13 @@ def mean(ws):
             if abs(sum(w.get(k, 0) for w in ws) / len(ws)) >= 0.005}
 
 
+def circle_mean(states):
+    """The mean of a circle's weights, each distinct state counted once (states equal at 3 decimals, the stored
+    precision), in a fixed order, so the result is the same wherever the circle was entered."""
+    distinct = {json.dumps({k: round(v, 3) for k, v in w.items()}, sort_keys=True): w for w in states}
+    return mean([distinct[s] for s in sorted(distinct)])
+
+
 def settle(key, L):
     """Weights and picks that agree. Returns (weights, rounds, how it ended)."""
     wl = DATA['specs'][key]['wl']
@@ -262,13 +272,13 @@ def settle(key, L):
             wl[str(L)] = w_new                               # them keep these picks? then they agree
             if json.dumps(dress(key, L)[1], sort_keys=True) == sig: return w_new, r + 1, 'settled'
         elif sig in seen:                                    # a circle: average the weights measured around it
-            w = mean(hist[seen[sig]:] + [w_new])
+            w = circle_mean(hist[seen[sig]:])
             wl[str(L)] = w
             return w, r + 1, f'circle of {r - seen[sig]}'
         seen[sig], prev = r, sig
         hist.append(w_new)
         cur = blend(cur, w_new)
-    w = mean(hist[-4:])
+    w = circle_mean(hist[-4:])
     wl[str(L)] = w
     return w, ROUNDS, 'not settled'
 

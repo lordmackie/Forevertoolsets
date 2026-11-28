@@ -52,9 +52,11 @@ Shows the **top 3 items for every slot at your exact level**, and how to get eac
   - **Healers:** mostly the most healing you can put out, plus getting through one pull before you drink.
   - **Tanks:** how long you survive plus threat.
   - Everyone also gets a small share for surviving while leveling.
+  - Stats with a cap, like hit, get the average of their value below and above the cap.
 - **Weapons picked by simulation** for specs that swing a weapon: Warriors, Rogues, Retribution and Protection Paladins, Enhancement Shamans, Feral Druids and Survival Hunters.
   - Speed and weapon type matter too much for a stat score to judge them.
   - So the #1 weapon is the one that does the most damage (or threat, for tanks) in the Build Calculator's model.
+  - A new weapon only takes over the #1 spot when it does more than 0.5% better, so near-ties don't flip back and forth.
   - When you dual-wield, the #1 and #2 weapons are the pair it picked.
 - **Weapon setups:**
   - Fury Warriors and Rogues dual-wield, so you wear the #1 and #2 one-handers together.

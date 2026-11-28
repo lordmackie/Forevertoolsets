@@ -4,7 +4,8 @@ usage: python tools/stat_weights.py [data.json] [--write] [--specs a,b] [--level
   data.json defaults to site/gear/data.json. Without --write: writes stat_weights.json (the 28 specs) to the current
   folder, to compare. With --write: replaces "specs" in data.json; everything else, and every unchanged weight set,
   stays byte-identical. After the weights change, rerun the weapon picks (tools/gear_weapons.py), then the weights
-again (the character wears the simulated weapons), until the weapon #1 picks stop changing (2-3 rounds).
+again (the character wears the simulated weapons), until picks and weights stop changing: tools/regen.py weights
+runs that loop, always from the committed data.json.
 The simulation is published on the site as a .txt file; this loads it as a module with tools/ (gear_rank, calc_model, chart_builds) importable.
 --specs / --levels run only those (for testing; not with --write).
 """

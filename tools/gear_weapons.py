@@ -7,6 +7,11 @@ best few combinations go into data.json as 'wsim' (tools/wsim_tools.py), so the 
 signature, so Alliance/Horde twins and filters still work).
 
 usage: python tools/gear_weapons.py <out.json> [--data site/gear/data.json] [--model site/calc/py] [--chart]
+                                     [--current data.json]
+  --current  the data.json whose wsim row 1 is the current #1 pick (default: --data). The current pick stays #1
+           unless a challenger beats it by more than 0.5% (MARGIN; tanks: threat), so near-ties don't flip the pick
+           from run to run. If it is no longer a candidate (out of the top weapons or the items), the best one wins.
+           Only row 1 keeps the current pick; the other rows stay in damage order. Not with --chart.
   --chart  the DPS Charts' search instead: level 60 only, against the charts' level-63 boss (model MODE 'chart'),
            (Paladin tanks use Seal of Fury, as everywhere).
 Talents: each spec's 51-point chart build (tools/chart_builds.py), cut to the level's points in tree order.
@@ -30,6 +35,8 @@ OUT = os.path.abspath(args[0])
 DATA = os.path.abspath(opt('--data', os.path.join(ROOT, 'site/gear/data.json')))
 MODEL = os.path.abspath(opt('--model', os.path.join(ROOT, 'site/calc/py')))
 CHART = '--chart' in args
+CURRENT = None if CHART else os.path.abspath(opt('--current', DATA))
+MARGIN = 0.005                       # a challenger must beat the current #1 pick by more than this (0.5%)
 
 import calc_model as CM
 E, M, _ = CM.load(MODEL)
@@ -49,6 +56,18 @@ def score(key, L, g, tal):
 
 
 sig = lambda it: None if it is None else IT.sig_of(it)      # written as JSON: [equip, type, speed, [[stat, value], ...]]
+pair = lambda m, o: json.dumps([sig(m), sig(o)])
+
+
+def current_picks(path):
+    """{(spec, level): the #1 combination in that data.json's wsim, as pair()}."""
+    if not path: return {}
+    C = json.load(open(path, encoding='utf-8'))
+    it = lambda i: None if i is None else C['items'][i]
+    return {(k, int(L)): pair(it(rows[0][0]), it(rows[0][1])) for k, lv in C['wsim'].items() for L, rows in lv.items() if rows}
+
+
+CUR = current_picks(CURRENT)
 out, t0 = {}, time.time()
 for key in SPECS:
     out[key] = {}
@@ -81,9 +100,12 @@ for key in SPECS:
             except Exception: continue
             res.append((v, m, o))
         res.sort(key=lambda x: -x[0])
+        held = [x for x in res if pair(x[1], x[2]) == CUR.get((key, L))][:1]   # the current #1 pick, if still a candidate
+        if held and res[0][0] <= held[0][0] * (1 + MARGIN):
+            res = held + [x for x in res if x is not held[0]]                 # it stays #1; the rest in damage order
         seen, keep = set(), []
         for v, m, o in res:                                  # the best 5 distinct combinations
-            k_ = json.dumps([sig(m), sig(o)])
+            k_ = pair(m, o)
             if k_ in seen: continue
             seen.add(k_); keep.append([round(v, 1), sig(m), sig(o)])
             if len(keep) == 5: break
