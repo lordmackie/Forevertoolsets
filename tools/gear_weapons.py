@@ -10,7 +10,8 @@ usage: python tools/gear_weapons.py <out.json> [--data site/gear/data.json] [--m
                                      [--current data.json]
   --current  the data.json whose wsim row 1 is the current #1 pick (default: --data). The current pick stays #1
            unless a challenger beats it by more than 0.5% (MARGIN; tanks: threat), so near-ties don't flip the pick
-           from run to run. If it is no longer a candidate (out of the top weapons or the items), the best one wins.
+           from run to run. It is always simulated while it is still an item, even outside the top 8/10 by score
+           (owner's decision 11, model-fixes 04); if it is no longer an item, the best one wins.
            Only row 1 keeps the current pick; the other rows stay in damage order. Not with --chart.
   --chart  the DPS Charts' search instead: level 60 only, against the charts' level-63 boss (model MODE 'chart'),
            (Paladin tanks use Seal of Fury, as everywhere).
@@ -60,11 +61,20 @@ pair = lambda m, o: json.dumps([sig(m), sig(o)])
 
 
 def current_picks(path):
-    """{(spec, level): the #1 combination in that data.json's wsim, as pair()}."""
+    """{(spec, level): the #1 combination in that data.json's wsim, as (main hand, off hand or None) rows of D's
+    items (matched by signature, the lowest index), or None when one of them is no longer an item."""
     if not path: return {}
     C = json.load(open(path, encoding='utf-8'))
-    it = lambda i: None if i is None else C['items'][i]
-    return {(k, int(L)): pair(it(rows[0][0]), it(rows[0][1])) for k, lv in C['wsim'].items() for L, rows in lv.items() if rows}
+    first = {}
+    for it in D['items']: first.setdefault(json.dumps(sig(it)), it)
+    find = lambda i: None if i is None else first.get(json.dumps(sig(C['items'][i])), False)
+    out = {}
+    for k, lv in C['wsim'].items():
+        for L, rows in lv.items():
+            if not rows: continue
+            m, o = find(rows[0][0]), find(rows[0][1])
+            out[(k, int(L))] = None if m in (None, False) or o is False else (m, o)
+    return out
 
 
 CUR = current_picks(CURRENT)
@@ -79,6 +89,8 @@ for key in SPECS:
         elif key in TWO: combos = [(w, None) for w in c['two'][:8]]
         elif key in TANK: combos = [(m, cur_oh) for m in c['mh'][:10]]
         else: combos = [(m, o) for m in c['mh'][:8] for o in c['oh'][:8] if m[G.name] != o[G.name]] + [(w, None) for w in c['two'][:8]]
+        cur = CUR.get((key, L))                           # the held #1 pick is always simulated, even outside the top 8/10
+        if cur and pair(*cur) not in {pair(m, o) for m, o in combos}: combos.append(cur)
         base = GR.bis(D, key, L)
 
         def swap(m, o):                                   # base gear with these weapons (stats swapped, no rescan)
@@ -100,7 +112,7 @@ for key in SPECS:
             except Exception: continue
             res.append((v, m, o))
         res.sort(key=lambda x: -x[0])
-        held = [x for x in res if pair(x[1], x[2]) == CUR.get((key, L))][:1]   # the current #1 pick, if still a candidate
+        held = [x for x in res if cur and pair(x[1], x[2]) == pair(*cur)][:1]  # the current #1 pick, if it scored
         if held and res[0][0] <= held[0][0] * (1 + MARGIN):
             res = held + [x for x in res if x is not held[0]]                 # it stays #1; the rest in damage order
         seen, keep = set(), []
