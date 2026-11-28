@@ -87,10 +87,15 @@ function T6.char_stats(gear, tal, buffs)
   s.ap = 3 * T6.LEVEL - 20 + 2 * s.strength + s.attack_power
   s.sp = s.spell_power + s.spell_damage + s.holy_damage + s.spell_healing / 3
   local lv = max(0.2, T6.LEVEL / 60)
-  s.mcrit = (T6.BASE_MELEE_CRIT + s.agility / (T6.AGI_PER_CRIT * lv) + s.crit + tal.crit) / 100
+  s.mcrit = (T6.BASE_MELEE_CRIT + s.agility / T6.agi_per_pct() + s.crit + tal.crit) / 100
   s.scrit = (T6.BASE_SPELL_CRIT + s.intellect / (T6.INT_PER_SCRIT * lv) + s.crit + tal.crit) / 100
   s.block_value = (s.block + s.strength / 20) * (1 + tal.shield_spec_bv)
   return s
+end
+
+-- Agility per 1% melee crit, and per 1% dodge, at LEVEL: the level-60 value falling with level (floor 0.2 x)
+function T6.agi_per_pct()
+  return T6.AGI_PER_CRIT * max(0.2, T6.LEVEL / 60)
 end
 
 -- Attack table of the mob hitting the tank (one roll)
@@ -98,7 +103,7 @@ function T6.defense_table(s, tal, tgt, hs_uptime, redoubt_uptime)
   local LEVEL = T6.LEVEL
   local d = (s.defense_skill - 5 * LEVEL) * 0.04 - tgt.skill_diff * 0.04
   local miss = 5 + d
-  local dodge = 0.65 + s.agility / 20 + s.dodge + d
+  local dodge = 0.65 + s.agility / T6.agi_per_pct() + s.dodge + d
   local parry = 5 + s.parry + tal.parry + d
   local block = 5 + s.block_rating + d + hs_uptime * T6.HOLY_SHIELD.block + redoubt_uptime * tal.redoubt
   local crit = max(0.0, 5 + tgt.skill_diff * 0.04 - (s.defense_skill - 5 * LEVEL) * 0.04)
