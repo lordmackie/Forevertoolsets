@@ -16,10 +16,19 @@ function M.druid_caster(key)
   return key == "balance-druid" or key == "restoration-druid" or (key == "feral-dps-druid" and M.LV < 20) or (key == "feral-tank-druid" and M.LV < 10)
 end
 
+-- The Bear tank's defense skill (5 x level + gear defense) and dodge in percent against a mob of your level: see
+-- model.py's bear_defense.
+local function bear_defense(s, T, bear_form)
+  local dodge = (M.BASE_DODGE.Druid + s.agility / M.agi_per_pct("Druid") + s.dodge + 0.04 * s.defense
+    + 2 * T("Feral Swiftness", 0) + iff(bear_form, T("Natural Reaction", 0), 0))
+  return { defense = 5 * M.LV + s.defense, dodge = dodge }
+end
+
 -- The Druid's stats step (see M.stats and Python's druid_stats): Mark of the Wild; Heart of the Wild. Caster rotations:
 -- hit (Nature's Reach), spell power (sp: Arcane), spell crit (Nature's Majesty, Moonkin Form). Cat and Bear: their form's
 -- attack power (Predatory Strikes), melee crit (Sharpened Claws, Leader of the Pack, Nature's Majesty).
--- buffs false: no Mark of the Wild and no form, and Living Spirit
+-- buffs false: no Mark of the Wild and no form, and Living Spirit. Bear tank: defense skill and dodge against a mob
+-- of your level (no boss term; druid takes it off), both columns; Natural Reaction in Bear Form only.
 local function druid_stats(key, buffs)
   if buffs == nil then buffs = true end
   local s = M.char(key)
@@ -32,7 +41,14 @@ local function druid_stats(key, buffs)
       sp = M.spell_power(s, "arcane"), scrit = M.spell_crit(s, 2 * T("Nature's Majesty", 0) + iff(buffs and truthy(T("Moonkin Form")), 3, 0)),
       reads = M.CASTER_READS }
   end
-  if not buffs then return s, { mcrit = M.melee_crit(s, 2 * T("Nature's Majesty", 0)) } end
+  if not buffs then
+    local v = { mcrit = M.melee_crit(s, 2 * T("Nature's Majesty", 0)) }
+    if key == "feral-tank-druid" then
+      local d = bear_defense(s, T, false)
+      v.defense = d.defense; v.dodge = d.dodge
+    end
+    return s, v
+  end
   local ps = 0.5 * M.LV * T("Predatory Strikes", 0)
   local v = { ps = ps, mcrit = M.melee_crit(s, 3 * T("Sharpened Claws", 0) + iff(truthy(T("Leader of the Pack")), 3, 0) + 2 * T("Nature's Majesty", 0)),
     hit = s.hit }
@@ -42,7 +58,9 @@ local function druid_stats(key, buffs)
     if truthy(T("Shifting Power")) then v.reads = M.cat(v.reads, { "intellect", "mp5", "mana" }) end
   else
     v.ap = 2 * s.strength - 20 + 210 * M.lin() + s.feral_attack_power + s.attack_power + ps
-    v.reads = M.cat(M.MELEE_READS, { "feral_ap" })
+    local d = bear_defense(s, T, true)
+    v.defense = d.defense; v.dodge = d.dodge
+    v.reads = M.cat(M.MELEE_READS, { "feral_ap", "defense", "dodge" })
   end
   return s, v
 end
@@ -213,9 +231,8 @@ local function druid(key, tname, tps)
   local rage_sw = 4.5 * 2.5 * (Mt.land_w + csh)
   local rage = (2.5 * iff(tname == "boss", M.INC1, 4 * 1000) * M.lin(1.5) * 0.45 / M.RAGE_C)
   local in_swings = iff(tname == "boss", 1, 4) / 2.0
-  -- Dodge (for Natural Reaction only): see model.py
-  local dodge = (M.BASE_DODGE.Druid + s.agility / M.agi_per_pct("Druid") + (s.dodge or 0) + 2 * T("Feral Swiftness", 0)
-    + T("Natural Reaction", 0) - t.skill_diff * 0.04) / 100
+  -- Dodge (for Natural Reaction only): the sheet's (bear_defense), less the attacker's skill term; see model.py
+  local dodge = (v.dodge - t.skill_diff * 0.04) / 100
   rage = rage + in_swings * dodge * 5 * T("Natural Reaction", 0) / 5
   rage = rage + 20 / 60 * R("Enrage", "avail")
   local bf_rage = 5 * T("Blood Frenzy", 0) / 2

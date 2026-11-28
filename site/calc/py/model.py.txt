@@ -142,7 +142,7 @@ def char(key, extra=None):
     s = {k: 0.0 for k in ('strength', 'agility', 'stamina', 'intellect', 'spirit', 'attack_power', 'ranged_attack_power',
                           'feral_attack_power', 'crit', 'hit', 'haste', 'expertise', 'spell_power', 'spell_damage',
                           'spell_healing', 'fire_damage', 'frost_damage', 'shadow_damage', 'nature_damage', 'arcane_damage',
-                          'holy_damage', 'mp5', 'block', 'weapon_dps', 'ranged_dps')}
+                          'holy_damage', 'mp5', 'block', 'weapon_dps', 'ranged_dps', 'dodge', 'defense')}
     for k, v in zip(('strength', 'agility', 'stamina', 'intellect', 'spirit'), BASE[cls]):
         s[k] += 20 + (v - 20) * (LV - 1) / 59                 # base stats grow from about 20 at level 1
     for k, v in g['stats'].items():
@@ -1615,7 +1615,8 @@ def druid_stats(key, buffs=True):
     """The Druid's stats step (see stats()): Mark of the Wild; Heart of the Wild. Caster rotations: hit (Nature's Reach),
     spell power (sp: Arcane), spell crit (Nature's Majesty, Moonkin Form). Cat and Bear: their form's attack power
     (Predatory Strikes), melee crit (Sharpened Claws, Leader of the Pack, Nature's Majesty). buffs=False: no Mark of the
-    Wild and no form (caster attack power, crit without the form's talents), and Living Spirit."""
+    Wild and no form (caster attack power, crit without the form's talents), and Living Spirit. Bear tank: defense skill and
+    dodge against a mob of your level (no boss term; druid() takes it off), both columns; Natural Reaction in Bear Form only."""
     s = char(key)
     if buffs: mark_of_the_wild(s)                                             # Mark of the Wild (self)
     T = s['tal'].get
@@ -1626,7 +1627,9 @@ def druid_stats(key, buffs=True):
                        sp=spell_power(s, 'arcane'), scrit=spell_crit(s, 2 * T("Nature's Majesty", 0) + (3 if buffs and T('Moonkin Form') else 0)),
                        reads=CASTER_READS)
     if not buffs:
-        return s, dict(mcrit=melee_crit(s, 2 * T("Nature's Majesty", 0)), reads=None)
+        v = dict(mcrit=melee_crit(s, 2 * T("Nature's Majesty", 0)), reads=None)
+        if key == 'feral-tank-druid': v.update(bear_defense(s, T, False))
+        return s, v
     ps = 0.5 * LV * T('Predatory Strikes', 0)
     v = dict(ps=ps, mcrit=melee_crit(s, 3 * T('Sharpened Claws', 0) + (3 if T('Leader of the Pack') else 0) + 2 * T("Nature's Majesty", 0)), hit=s['hit'])
     if key != 'feral-tank-druid':
@@ -1634,8 +1637,18 @@ def druid_stats(key, buffs=True):
         v['reads'] = MELEE_READS + ('feral_ap',) + (('intellect', 'mp5', 'mana') if T('Shifting Power') else ())
     else:
         v['ap'] = 2 * s['strength'] - 20 + 210 * lin() + s['feral_attack_power'] + s['attack_power'] + ps
-        v['reads'] = MELEE_READS + ('feral_ap',)
+        v.update(bear_defense(s, T, True))
+        v['reads'] = MELEE_READS + ('feral_ap', 'defense', 'dodge')
     return s, v
+
+
+def bear_defense(s, T, bear_form):
+    """The Bear tank's defense skill (5 x level + gear defense) and dodge in percent against a mob of your level: 0.9% base
+    (1.12 and wowsims Forever; tables.json BASE_DODGE), agility, gear dodge, 0.04% per point of gear defense, Feral
+    Swiftness 2% a rank (Forever: all forms), Natural Reaction 1% a rank (Bear Form only). No racial dodge."""
+    dodge = (BASE_DODGE['Druid'] + s['agility'] / agi_per_pct('Druid') + s['dodge'] + 0.04 * s['defense']
+             + 2 * T('Feral Swiftness', 0) + (T('Natural Reaction', 0) if bear_form else 0))
+    return dict(defense=5 * LV + s['defense'], dodge=dodge)
 
 
 def druid(key, tname, tps=False):
@@ -1785,15 +1798,14 @@ def druid(key, tname, tps=False):
     att = lambda cost: cost * (land + 0.2 * (1 - land))  # 80% of the Rage back on a miss
     white_hit = nd * wm * arm * (1 + nat)
     # ---- Rage (wowsims Forever): a landed bear swing gives 4.5 x 2.5 = 11.25, a crit twice that; damage taken
-    # as for a warrior tank; Natural Reaction 5 per dodge; Blood Frenzy 5 per crit; Enrage 20 a minute ----
+    # as for a warrior tank (flat: its 0.45 already includes average avoidance, so dodged swings are not taken out);
+    # Natural Reaction 5 per dodge; Blood Frenzy 5 per crit; Enrage 20 a minute ----
     rage_sw = 4.5 * 2.5 * (M.land_w + csh)
     rage = (2.5 * (INC1 if tname == 'boss' else 4 * 1000) * lin(1.5) * 0.45 / RAGE_C)
     in_swings = (1 if tname == 'boss' else 4) / 2.0
-    # Dodge (for Natural Reaction only): 0.9% base (1.12 and wowsims Forever; tables.json BASE_DODGE), agility,
-    # Feral Swiftness 2% a rank (Forever: all forms), Natural Reaction 1% a rank; 0.04% less per point of the
-    # attacker's weapon skill above 5 x level (the chart boss: 15). No racial dodge; gear dodge: ticket 06.
-    dodge = (BASE_DODGE['Druid'] + s['agility'] / agi_per_pct('Druid') + s.get('dodge', 0) + 2 * T('Feral Swiftness', 0)
-             + T('Natural Reaction', 0) - t['skill_diff'] * 0.04) / 100
+    # Dodge (for Natural Reaction only): the sheet's (bear_defense: base, agility, gear dodge and defense, Feral
+    # Swiftness, Natural Reaction), 0.04% less per point of the attacker's weapon skill above 5 x level (the chart boss: 15)
+    dodge = (v['dodge'] - t['skill_diff'] * 0.04) / 100
     rage += in_swings * dodge * 5 * T('Natural Reaction', 0) / 5
     rage += 20 / 60 * R('Enrage', 'avail')
     bf_rage = 5 * T('Blood Frenzy', 0) / 2               # per crit
