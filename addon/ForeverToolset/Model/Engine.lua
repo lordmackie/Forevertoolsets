@@ -9,7 +9,7 @@ local E = {}
 ns.Engine = E
 
 local D = ns.ModelData     -- the engine's tables (tables.json "engine")
-E.SPECS = D.engine.SPECS   -- class -> { {key, label, kind}, ... }; the first is the sheet's and wins ties
+E.SPECS = D.engine.SPECS   -- class -> { {key, label, kind}, ... }; the first wins ties
 E.TANK = D.engine.TANK
 -- threat function per tank class (Python: the f table in calculate); one per tank class
 E.TANK_FN = { Paladin = function(_, t) return M.paladin_tps(t) end,
@@ -48,42 +48,63 @@ function E.gear_profile(items, level)
   return { stats = st, mh = g.mh, oh = g.oh, ranged = g.ranged, wand = g.wand, shield = g.shield }
 end
 
--- Character sheet numbers: base stats + gear + the intellect and spirit talent multipliers (no self-buffs)
-function E.sheet(cls, talents, prof, level, mode)
-  E.reset(mode or "elite", level, talents)
-  local key = E.SPECS[cls][1][1]
-  M.B[key] = { cls:lower(), talents }; M.G[key] = prof
-  local s = M.char(key)
-  M.talent_stat_mults(s, M.Tget(talents))
-  local ap
-  if cls == "Warrior" or cls == "Paladin" or cls == "Shaman" then ap = 3 * level - 20 + 2 * s.strength
-  elseif cls == "Rogue" or cls == "Hunter" then ap = 2 * level - 20 + s.strength + s.agility
-  elseif cls == "Druid" then ap = 2 * s.strength - 20
-  else ap = s.strength end
-  ap = ap + s.attack_power
-  local rap = nil
-  if cls == "Hunter" then rap = 2 * level - 10 + 2 * s.agility + s.ranged_attack_power + s.attack_power end
-  local mc = M.AGI_CRIT[cls] and M.melee_crit(s) or nil
-  local sc
-  if M.SPELL_CRIT[cls] then sc = M.spell_crit(s) end
-  local out = { { "Level", level }, { "Strength", s.strength }, { "Agility", s.agility }, { "Stamina", s.stamina },
-    { "Intellect", s.intellect }, { "Spirit", s.spirit }, { "Attack power", ap } }
-  if rap ~= nil then out[#out + 1] = { "Ranged attack power", rap } end
-  if cls == "Druid" and truthy(s.feral_attack_power) then out[#out + 1] = { "Feral attack power (forms)", s.feral_attack_power } end
-  out[#out + 1] = { "Spell power", M.spell_power(s) }
-  out[#out + 1] = { "Healing power", s.spell_healing + s.spell_power }
-  if mc ~= nil then out[#out + 1] = { "Melee crit", Py.f1(mc * 100) .. "%" } end
-  if sc ~= nil then out[#out + 1] = { "Spell crit", Py.f1(sc * 100) .. "%" } end
-  out[#out + 1] = { "Hit", string.format("%g%%", s.hit) }
-  out[#out + 1] = { "Haste", string.format("%g%%", s.haste) }
-  out[#out + 1] = { "MP5", s.mp5 }
-  if M.BASE_MANA[cls] then out[#out + 1] = { "Mana", M.BASE_MANA[cls] * M.lin() + 15 * s.intellect } end
-  out[#out + 1] = { "Armor", (prof.stats.armor or 0) + 2 * s.agility }
-  if prof.mh then out[#out + 1] = { "Main hand", Py.f1(prof.mh.dps) .. " DPS, " .. Py.f1(prof.mh.speed) .. " s" } end
-  for _, kv in ipairs(out) do
-    if type(kv[2]) == "number" and kv[1] ~= "Level" then kv[2] = Py.round1(kv[2]) end
+-- The character sheet: rows {label, unbuffed, model} (see Python's sheet()). Unbuffed: base stats, gear and passive talents,
+-- like the in-game sheet with buffs off. Model: exactly the stats the selected model's formula reads (its own buffs, forms,
+-- target debuffs, fight averages): false (Python's None) where it equals Unbuffed, E.NOT_USED where that model does not
+-- read the row. st: M.stats() of the selected model (final nil: no model). No formulas here.
+E.SHEET = { { "Strength", "strength" }, { "Agility", "agility" }, { "Stamina", "stamina" }, { "Intellect", "intellect" }, { "Spirit", "spirit" },
+  { "Attack power", "ap" }, { "Ranged attack power", "rap" }, { "Feral attack power (forms)", "feral_ap" }, { "Spell power", "sp" },
+  { "Healing power", "heal" }, { "Melee crit", "mcrit" }, { "Spell crit", "scrit" }, { "Hit", "hit" }, { "Haste", "haste" }, { "MP5", "mp5" },
+  { "Mana", "mana" }, { "Health", "hp" }, { "Armor", "armor" }, { "Defense", "defense" }, { "Dodge", "dodge" }, { "Parry", "parry" },
+  { "Block", "block" }, { "Block value", "block_value" } }
+E.NOT_USED = "\226\128\148"      -- an em dash: the model cell of a row the model does not read
+
+local function sheet_fmt(k, x)
+  if k == "mcrit" or k == "scrit" then return Py.f1(x * 100) .. "%" end
+  if k == "hit" or k == "haste" then return string.format("%g%%", x) end
+  if k == "dodge" or k == "parry" or k == "block" then return Py.f1(x) .. "%" end
+  return Py.round1(x)
+end
+
+function E.sheet(cls, prof, level, st)
+  local u, f = st.unbuffed, st.final
+  local out = { { "Level", level, false } }
+  for _, lk in ipairs(E.SHEET) do
+    local label, k = lk[1], lk[2]
+    if u[k] ~= nil and not (k == "feral_ap" and not truthy(u[k])) then
+      local a = sheet_fmt(k, u[k])
+      local b = E.NOT_USED
+      if f and f[k] then b = sheet_fmt(k, f[k]) end
+      out[#out + 1] = { label, a, iff(b == a, false, b) }
+    end
+  end
+  if prof.mh then
+    out[#out + 1] = { "Main hand", Py.f1(prof.mh.dps) .. " DPS, " .. Py.f1(prof.mh.speed) .. " s", iff(f and f.weapon, false, E.NOT_USED) }
   end
   return out
+end
+
+-- evaluate()'s character sheet: the model column follows the selected model (own rotation: the spec; best rotation: the
+-- single-target rotation for DPS, the threat rotation for a tank, the healing rotation that won for a healer)
+local function eval_sheet(cls, out, spec, role, talents, prof)
+  local key, st_role
+  if spec then
+    key = spec
+    local own = false
+    for _, x in ipairs(E.SPECS[cls]) do if x[1] == spec then own = true end end
+    if ns.Heal.SPECS[spec] and (role == "heal" or not own) then st_role = "heal"
+    else st_role = iff(role == "tank", "tank", "dps") end
+  elseif out.hps then key, st_role = out.hps.rotation, "heal"
+  elseif out.tps then key, st_role = E.TANK[cls], "tank"
+  else
+    st_role = "dps"
+    if out.dps then key = out.dps.st.rotation end
+  end
+  local k_ = key or E.SPECS[cls][1][1]
+  M.B[k_] = { cls:lower(), talents }; M.G[k_] = prof
+  local st = M.stats(k_, st_role)
+  if not key then st.final = nil end
+  return E.sheet(cls, prof, out.level, st)
 end
 
 function E.clean(br)
@@ -328,6 +349,7 @@ function E.evaluate(cls, talents, prof, opts)
     if want.tps and E.TANK[cls] == spec then out.tps = threat(cls, spec, talents, prof) end
     if want.hps and ns.Heal.SPECS[spec] then out.hps = healing(cls, { spec }, talents, prof) end
     if opts.char then out.char = M.char(spec) end
+    out.sheet = eval_sheet(cls, out, spec, opts.role or "dps", talents, prof)
     return out
   end
   local role = opts.role or "dps"
@@ -344,6 +366,7 @@ function E.evaluate(cls, talents, prof, opts)
     end
   end
   if role == "heal" and E.HEALER[cls] then out.hps = healing(cls, E.HEALER[cls], talents, prof) end
+  out.sheet = eval_sheet(cls, out, nil, role, talents, prof)
   return out
 end
 
@@ -362,13 +385,13 @@ function E.calculate(p, mode)
   local prof = E.gear_profile(p.gear or {}, level)
   local res = { cls = cls, level = level, role = role, points = points }
   if not M.FN[cls] then res.unported = "class" return res end
-  res.sheet = E.sheet(cls, talents, prof, level, mode)
   if role == "tank" and E.TANK[cls] ~= nil and not E.TANK_FN[cls] then res.unported = "tank" return res end
   local ev_role = role
   if role == "heal" and E.HEALER[cls] then
     for _, key in ipairs(E.HEALER[cls]) do if not ns.Heal.SPECS[key] then res.unported = "heal"; ev_role = "dps" end end
   end
   local ev = E.evaluate(cls, talents, prof, { role = ev_role, mode = mode })
+  res.sheet = ev.sheet
   if #ev.errors > 0 then res.errors = ev.errors end
   local function name(r) return E.rotation_name(cls, r.rotation, level, r.breakdown) end
   local d, best = ev.dps, nil

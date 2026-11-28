@@ -19,6 +19,38 @@ local function prep_tank()
   T6.apply_level(M.LV, M.R, M.lin, M.paladin_consts())
 end
 
+M.PALADIN_READS = { "strength", "agility", "intellect", "spirit", "ap", "sp", "mcrit", "scrit", "hit", "haste", "mp5", "mana", "weapon" }
+M.TANK60_ROWS = { "hp", "defense", "dodge", "parry", "block", "block_value" }
+
+-- The Paladin's stats step (see M.stats and Python's paladin_stats): Ret60.char_stats (Retribution and the Holy damage
+-- rotation: Blessing of Might) and Tank60.char_stats (Protection: Blessing of Kings, Devotion Aura, and its defense
+-- against a mob of your level)
+local function paladin_stats(key, buffs)
+  if buffs == nil then buffs = true end
+  M.CLS[1] = "paladin"
+  R6.MODE = M.MODE; T6.MODE = M.MODE
+  local pal = M.paladin_consts()
+  local g = M.G[key]; local tal = M.B[key][2]
+  local stats = Py.copy(g.stats)
+  stats.weapon_dps = nil
+  if key == "protection-paladin" then
+    T6.apply_level(M.LV, M.R, M.lin, pal)
+    local te = T6.talents_effects(tal)
+    local s = T6.char_stats(stats, te, buffs)
+    local tb = T6.defense_table(s, te, T6.TARGETS.elite, 0.0, 0.0)
+    return s, { ap = s.ap, sp = s.sp, mcrit = s.mcrit, scrit = s.scrit, hit = s.hit + te.hit, mana = s.mana,
+      armor = s.armor_total, hp = s.hp, defense = s.defense_skill, dodge = tb.dodge * 100, parry = tb.parry * 100,
+      block = tb.block * 100, block_value = s.block_value,
+      reads = M.cat(M.cat(M.PALADIN_READS, { "stamina", "armor" }), M.TANK60_ROWS) }
+  end
+  R6.apply_level(M.LV, M.R, M.lin, pal)
+  local te = R6.talents_effects(tal)
+  stats.weapon_dps = g.mh.dps
+  local s = R6.char_stats(stats, te, iff(buffs, "might", "none"))
+  return s, { ap = s.ap, sp = s.sp, mcrit = s.mcrit, scrit = s.scrit, hit = s.hit + te.hit, mana = s.mana,
+    armor = s.armor + 2 * s.agility, reads = M.PALADIN_READS }
+end
+
 local function paladin(key, tname)
   R6.POOL_SCALE = M.pool_scale(); T6.POOL_SCALE = R6.POOL_SCALE
   R6.DOT_CRIT = true; T6.DOT_CRIT = true
@@ -112,5 +144,6 @@ end
 
 M.paladin = M.with_fight(paladin)
 M.FN.Paladin = M.paladin
+M.STATS.Paladin = paladin_stats
 local tps_ = M.with_fight(paladin_tps)
 function M.paladin_tps(tname) return tps_(nil, tname) end

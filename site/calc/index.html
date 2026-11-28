@@ -79,8 +79,11 @@ h2{font-family:Cinzel,serif;font-weight:600;color:var(--gold);font-size:19px;mar
 .brow .t{position:relative;padding:2px 6px;border-radius:4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .brow .t i{position:absolute;inset:0 auto 0 0;background:var(--acc);opacity:.28;border-radius:4px}
 .brow .v{text-align:right;font-variant-numeric:tabular-nums}
-.sheet{display:grid;grid-template-columns:1fr auto;gap:2px 12px;font-size:13px}
-.sheet dt{color:var(--muted)}.sheet dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.sheet{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.sheet th,.sheet td{padding:1px 0 1px 12px;text-align:right;font-weight:400;white-space:nowrap}
+.sheet thead th{color:var(--muted);font-size:12px;font-weight:600;vertical-align:bottom}
+.sheet tbody th{color:var(--muted);text-align:left;padding-left:0;white-space:normal}
+.sheet td.m{color:var(--gold2)}.sheet td.nu{color:var(--muted)}
 .note{color:var(--muted);font-size:13px}
 .stale{color:#ffb35a;font-size:13px;min-height:20px}
 .gear{margin-top:16px}
@@ -399,7 +402,14 @@ function render(r){
       {label:'AoE TPS',val:r.tps.aoe,name:'AoE threat',rot:r.tps.rotation_aoe,det:r.tps.aoe_detail,note:r.tps.note}]);}
   if(r.hps){h+='</div><div class="blk">';const o=r.hps.oom_s==null?'30+ min':(r.hps.oom_s>=90?(r.hps.oom_s/60).toFixed(1)+' min':Math.round(r.hps.oom_s)+' s');
     h+=`<h2>Healing</h2><div class="big"><div><small>Single-target HPS</small><strong>${n0(r.hps.hps)}</strong></div><div><small>Time until out of mana</small><strong>${o}</strong></div></div><p class="rot">${n0(r.hps.mana)} mana, spending ${n0(r.hps.spend)} a second at full output</p>${bars(r.hps.detail)}`;}
-  h+=`</div><div class="blk"><h2>Stats</h2><dl class="sheet">${r.sheet.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${typeof v==='number'?(Number.isInteger(v)?v:v.toFixed(1)):esc(v)}</dd>`).join('')}</dl></div>`;
+  // the sheet: [label, unbuffed, model]; model null = same as Unbuffed, '—' = not used by this model
+  const sv=v=>v==null?'':typeof v==='number'?(Number.isInteger(v)?v:v.toFixed(1)):esc(v);
+  // the model column follows the healing rotation (healers), the threat rotation (tanks) or the single-target rotation
+  const which=r.hps?'your healing rotation':r.tps?`your threat rotation (${esc(r.tps.rotation)})`:d?`your single-target rotation (${esc(d.rotation)})`:'';
+  h+=`</div><div class="blk"><h2>Stats</h2><p class="note">Unbuffed: your stats with no buffs, like the in-game sheet. `
+    +(which?`In the model: the stats ${which} actually uses, with your own buffs, forms, target debuffs and fight averages (blank: the same; —: not used).`:'In the model: no rotation is possible, so there is nothing to show (—).')+`</p>`
+    +`<table class="sheet"><thead><tr><th scope="col">Stat</th><th scope="col">Unbuffed</th><th scope="col">In the model</th></tr></thead><tbody>`
+    +r.sheet.map(([k,u,m])=>`<tr><th scope="row">${esc(k)}</th><td>${sv(u)}</td>`+(m==='—'?`<td class="nu" title="not used by this model">—</td>`:`<td class="m">${sv(m)}</td>`)+'</tr>').join('')+'</tbody></table></div>';
   $('out').innerHTML=h;$('out').dataset.has='1';$('stale').textContent='';
 }
 async function calculate(){

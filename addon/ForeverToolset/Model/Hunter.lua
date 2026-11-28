@@ -22,19 +22,34 @@ local function merged(a, b)
   return o
 end
 
-local function hunter(key, tname)
-  local t = M.TGT[tname]; local n = t.n
+M.HUNTER_READS = M.cat(M.MELEE_READS, { "intellect", "spirit", "rap", "mp5", "mana" })
+
+-- The Hunter's stats step (see M.stats): Aspect of the Hawk, Hunter's Mark, Trueshot Aura; Lightning Reflexes;
+-- ranged and melee attack power (Careful Aim), melee crit (Lethal Attacks), hit (Surefooted)
+local function hunter_stats(key, buffs)
+  if buffs == nil then buffs = true end
   local s = M.char(key)
-  s.ranged_attack_power = s.ranged_attack_power + (120 * R("Aspect of the Hawk", nil, "hunter") + 143 * R("Hunter's Mark", nil, "hunter"))
-  local tal = s.tal; local g = s.g; local T = M.Tget(tal)
+  if buffs then
+    s.ranged_attack_power = s.ranged_attack_power + (120 * R("Aspect of the Hawk", nil, "hunter") + 143 * R("Hunter's Mark", nil, "hunter"))
+  end
+  local T = M.Tget(s.tal)
   if truthy(T("Lightning Reflexes")) then s.agility = s.agility * (1 + 0.03 * T("Lightning Reflexes")) end
-  if truthy(T("Trueshot Aura")) then
+  if buffs and truthy(T("Trueshot Aura")) then
     s.ranged_attack_power = s.ranged_attack_power + 100 * R("Trueshot Aura", nil, "hunter", true)
   end
   local rap = 2 * M.LV - 10 + 2 * s.agility + s.ranged_attack_power + s.attack_power + s.intellect * 0.2 * T("Careful Aim", 0)
-  local map_ = 2 * M.LV - 20 + s.strength + s.agility + s.attack_power + s.intellect * 0.2 * T("Careful Aim", 0) + 120 * 0
-  local crit = M.melee_crit(s, T("Lethal Attacks", 0))
-  local hit = s.hit + T("Surefooted", 0)
+  local map_ = M.attack_power(s) + s.intellect * 0.2 * T("Careful Aim", 0) + 120 * 0
+  return s, { rap = rap, ap = map_, mcrit = M.melee_crit(s, T("Lethal Attacks", 0)), hit = s.hit + T("Surefooted", 0), reads = M.HUNTER_READS }
+end
+
+local function hunter(key, tname)
+  local t = M.TGT[tname]; local n = t.n
+  local s, v = hunter_stats(key)
+  local tal = s.tal; local g = s.g; local T = M.Tget(tal)
+  local rap = v.rap
+  local map_ = v.ap
+  local crit = v.mcrit
+  local hit = v.hit
   local pet = not truthy(T("Lone Wolf"))
   local gen = 1 + 0.01 * T("Focused Fire", 0) * b2n(pet) + iff(not pet, 0.20, 0) + 0.01 * T("Improved Tracking", 0)
   local cm_r = 2 + 0.06 * T("Mortal Shots", 0) * 1.0
@@ -181,3 +196,4 @@ end
 
 M.hunter = M.with_fight(hunter)
 M.FN.Hunter = M.hunter
+M.STATS.Hunter = hunter_stats

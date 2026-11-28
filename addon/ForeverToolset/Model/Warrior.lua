@@ -11,11 +11,21 @@ local function vsum(d)
   return Py.sum(xs)
 end
 
+-- The Warrior's stats step (see M.stats): Battle Shout; attack power, melee crit (Cruelty, Weaponmaster) and hit
+local function warrior_stats(key, buffs)
+  if buffs == nil then buffs = true end
+  local s = M.char(key)
+  if buffs then s.attack_power = s.attack_power + 241 * R("Battle Shout", nil, "warrior") end   -- Battle Shout (self)
+  local T = M.Tget(s.tal); local w = s.g.mh
+  local wm_ = truthy(T("Weaponmaster"))
+  return s, { ap = M.attack_power(s), mcrit = M.melee_crit(s, T("Cruelty", 0) + iff(wm_ and (w.type == "Axe" or w.type == "Polearm"), 5, 0)),
+    hit = s.hit, reads = M.MELEE_READS }
+end
+
 local function warrior(key, tname, tps, sunder)
   tps, sunder = tps or false, sunder or false
   local t = M.TGT[tname]; local n = t.n
-  local s = M.char(key)
-  s.attack_power = s.attack_power + 241 * R("Battle Shout", nil, "warrior")          -- Battle Shout (self)
+  local s, v = warrior_stats(key)
   local tal = s.tal; local g = s.g; local T = M.Tget(tal)
   local prot = key == "protection-warrior"
   -- stances: Defensive Stance at level 10, Berserker Stance at 30; until then Battle Stance
@@ -27,9 +37,9 @@ local function warrior(key, tname, tps, sunder)
   local w = g.mh; local spd = w.speed; local two = w.twohand
   local oh = g.oh
   local oh_mult = iff(oh ~= nil, 0.5 * (1 + 0.05 * T("Dual Wield Specialization", 0)), 0)
-  local ap = 3 * M.LV - 20 + 2 * s.strength + s.attack_power
+  local ap = v.ap
   local wm_ = truthy(T("Weaponmaster"))
-  local crit = M.melee_crit(s, T("Cruelty", 0) + iff(wm_ and (w.type == "Axe" or w.type == "Polearm"), 5, 0))
+  local crit = v.mcrit
   local ign = iff(wm_ and (w.type == "Mace" or w.type == "Staff"), 0.15, 0)
   local Mt = M.Melee.new(t, s.hit, s.expertise, crit, oh ~= nil, prot)
   local MO
@@ -253,3 +263,4 @@ end
 
 M.warrior = M.with_fight(warrior)
 M.FN.Warrior = M.warrior
+M.STATS.Warrior = warrior_stats

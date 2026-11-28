@@ -69,6 +69,24 @@ local function nums(t)              -- the numbers of a breakdown (an insertion-
   return out
 end
 
+-- the character sheet: rows {label, unbuffed, model}; a JSON null model cell (equal to Unbuffed) is false in Lua
+local function cmp_sheet(id, got, want)
+  if type(got) ~= "table" then fail(id, "sheet missing") return end
+  if #got ~= #want then fail(id, "sheet rows " .. #got .. " vs " .. #want) end
+  for k, row in ipairs(want) do
+    local g = got[k]
+    if not g or g[1] ~= row[1] then fail(id, "sheet row " .. k .. " " .. tostring(g and g[1]) .. " vs " .. tostring(row[1])) else
+      for c = 2, 3 do
+        local w, x = row[c], g[c]
+        if w == J.null then w = false end
+        if not (x == w or close(x, w)) then
+          fail(id, "sheet " .. tostring(row[1]) .. "[" .. c .. "] " .. tostring(x) .. " vs " .. tostring(w))
+        end
+      end
+    end
+  end
+end
+
 -- the DPS Charts: one chart spec through E.evaluate, every result raw
 local function chart_row(id, a, want)
   local ok, got = pcall(E.evaluate, a.cls, a.talents, lua_profile(a.gear_profile),
@@ -100,6 +118,7 @@ local function chart_row(id, a, want)
     cmp_br(id, "hps.breakdown", nums(gh.breakdown), nums(wh.breakdown))
     cmp_br(id, "hps.casts", nums(gh.casts), nums(wh.casts))
   end
+  cmp_sheet(id, got.sheet, want.sheet)
 end
 
 local t0 = os.clock()
@@ -193,13 +212,7 @@ for i = 1, #P do
           end
         end
       end
-      -- character sheet
-      for k, row in ipairs(want.sheet) do
-        local g = res.sheet[k]
-        if not g or g[1] ~= row[1] or not (g[2] == row[2] or close(g[2], row[2])) then
-          fail(id, "sheet " .. tostring(row[1]) .. " " .. tostring(g and g[2]) .. " vs " .. tostring(row[2]))
-        end
-      end
+      cmp_sheet(id, res.sheet, want.sheet)             -- character sheet
     end
   else
     skipped = skipped + 1

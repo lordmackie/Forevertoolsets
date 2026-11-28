@@ -12,14 +12,26 @@ local function with(share, k, v)
   return o
 end
 
+-- The Warlock's stats step (see M.stats): Demonic Knowledge (it needs the demon out: not Unbuffed); hit (Suppression),
+-- spell power for Shadow and Fire (sp: Fire for Destruction, Shadow otherwise), spell crit. Stamina: Life Tap's health
+local function warlock_stats(key, buffs)
+  if buffs == nil then buffs = true end
+  local s = M.char(key); local T = M.Tget(s.tal)
+  local hit = s.hit + T("Suppression", 0)
+  local dk = iff(buffs and T("Demonic Knowledge") == 3, 60, 0)
+  local sp_s, sp_f = M.spell_power(s, "shadow") + dk, M.spell_power(s, "fire") + dk
+  return s, { hit = hit, dk = dk, sp_s = sp_s, sp_f = sp_f, sp = iff(key == "destruction-warlock", sp_f, sp_s), scrit = M.spell_crit(s),
+    reads = M.cat(M.CASTER_READS, { "stamina" }) }
+end
+
 local function warlock(key, tname)
   local t = M.TGT[tname]; local n = t.n
-  local s = M.char(key); local tal = s.tal; local T = M.Tget(tal)
+  local s, v = warlock_stats(key); local tal = s.tal; local T = M.Tget(tal)
   local haste = 1 + s.haste / 100
-  local hit = s.hit + T("Suppression", 0)
-  local dk = iff(T("Demonic Knowledge") == 3, 60, 0)
-  local sp_s, sp_f = M.spell_power(s, "shadow") + dk, M.spell_power(s, "fire") + dk
-  local c = M.spell_crit(s)
+  local hit = v.hit
+  local dk = v.dk
+  local sp_s, sp_f = v.sp_s, v.sp_f
+  local c = v.scrit
   local demo = key == "demonology-warlock"; local destro = key == "destruction-warlock"
   local soul_link = iff(truthy(T("Soul Link")), 0.03, 0)
   local sacrifice = truthy(T("Demonic Sacrifice"))          -- Imp sacrificed: +15% Shadow (Demonic Pact keeps the Succubus out)
@@ -160,3 +172,4 @@ end
 
 M.warlock = M.with_fight(warlock)
 M.FN.Warlock = M.warlock
+M.STATS.Warlock = warlock_stats

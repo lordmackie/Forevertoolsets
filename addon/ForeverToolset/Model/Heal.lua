@@ -28,13 +28,16 @@ function H.cap_cd(cd)
   return 1 / H.FIGHT
 end
 
-function H.stats(key)
+-- The healers' stats step: char() with the intellect and spirit talents, Blessing of Wisdom (a Paladin's own; buffs, nil =
+-- true), spell crit, healing power H (Spiritual Guidance), mana, regeneration and haste
+function H.stats(key, buffs)
+  if buffs == nil then buffs = true end
   local s = M.char(key)
   local T = M.Tget(s.tal)
   local cls = s.cls
   M.talent_stat_mults(s, T)
   M.CLS[1] = cls:lower()
-  if cls == "Paladin" then s.mp5 = s.mp5 + 40 * M.R("Blessing of Wisdom", nil, "paladin") end
+  if buffs and cls == "Paladin" then s.mp5 = s.mp5 + 40 * M.R("Blessing of Wisdom", nil, "paladin") end
   local b, per = H.SPELL_CRIT[cls][1], H.SPELL_CRIT[cls][2]
   s.scrit = (b + s.intellect / (per * max(0.2, M.LV / 60)) + s.crit + iff(T("Conviction") == 3, 6, 2 * T("Conviction", 0))
     + 5 * (T("Thundering Strikes", 0) / 5) + 2 * T("Nature's Majesty", 0)) / 100

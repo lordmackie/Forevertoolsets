@@ -21,17 +21,50 @@ end
 local TOTEM = { searing = "Searing Totem", flametongue = "Flametongue Totem", magma = "Magma Totem", goa = "Grace of Air Totem",
   wft = "Windfury Totem" }
 
-local function shaman(key, tname, tps)
-  tps = tps or false
-  local t = M.TGT[tname]; local n = t.n
-  local s = M.char(key); local tal = s.tal; local T = M.Tget(tal); local g = s.g
+-- Enhancement's melee stats with one air totem ("goa": Grace of Air) and weapon imbue (rockbiter: Rockbiter Weapon):
+-- sets s.agility and returns attack power (Mental Dexterity) and melee crit (Thundering Strikes)
+local function shaman_melee(s, base_agi, air, rockbiter)
+  local T = M.Tget(s.tal)
+  s.agility = base_agi + iff(air == "goa", 89 * R("Grace of Air Totem", "cost"), 0)
+  local ap = M.attack_power(s) + 0.333 * T("Mental Dexterity", 0) * s.intellect
+  if rockbiter then ap = ap + 686 * R("Rockbiter Weapon") * (1 + 0.2 * T("Elemental Weapons", 0) / 3) end
+  return ap, M.melee_crit(s, T("Thundering Strikes", 0))
+end
+
+-- The Shaman's stats step (see M.stats and Python's shaman_stats): Mana Spring Totem, Strength of Earth Totem for
+-- Enhancement; Ancestral Knowledge; hit (Tidal Focus), spell power (Mental Quickness; sp: Nature), spell crit. tps given
+-- (the sheet): Enhancement's melee stats with Grace of Air once learned, Rockbiter Weapon for threat or before Windfury
+local function shaman_stats(key, buffs, tps)
+  if buffs == nil then buffs = true end
+  local s = M.char(key); local T = M.Tget(s.tal)
   if truthy(T("Ancestral Knowledge")) then s.intellect = s.intellect * (1 + 0.02 * T("Ancestral Knowledge")) end
-  s.mp5 = s.mp5 + 25 * R("Mana Spring Totem", "cost", "shaman") * (1 + 0.05 * T("Restorative Totems", 0))
-  local haste = 1 + s.haste / 100
+  if buffs then s.mp5 = s.mp5 + 25 * R("Mana Spring Totem", "cost", "shaman") * (1 + 0.05 * T("Restorative Totems", 0)) end
   local hit = s.hit + T("Tidal Focus", 0)
   local sp = M.spell_power(s, "nature") + 0.15 * T("Mental Quickness", 0) * s.intellect
   local sp_f = M.spell_power(s, "fire") + 0.15 * T("Mental Quickness", 0) * s.intellect
-  local c = M.spell_crit(s, T("Thundering Strikes", 0))
+  local v = { hit = hit, sp = sp, sp_f = sp_f, scrit = M.spell_crit(s, T("Thundering Strikes", 0)), reads = M.CASTER_READS }
+  local enh = key == "enhancement-shaman"
+  if buffs and enh then
+    s.strength = s.strength + 53 * R("Strength of Earth Totem", "cost") * b2n(R("Strength of Earth Totem", "avail") > 0)
+  end
+  if tps ~= nil then
+    local goa = buffs and enh and R("Grace of Air Totem", "avail") > 0
+    local rb = buffs and enh and (tps or not (R("Windfury Weapon", "avail") > 0))
+    v.ap, v.mcrit = shaman_melee(s, s.agility, iff(goa, "goa", "none"), rb)
+    if enh then v.hit = s.hit; v.reads = M.cat(M.CASTER_READS, M.MELEE_READS) end
+  end
+  return s, v
+end
+
+local function shaman(key, tname, tps)
+  tps = tps or false
+  local t = M.TGT[tname]; local n = t.n
+  local s, v = shaman_stats(key); local tal = s.tal; local T = M.Tget(tal); local g = s.g
+  local haste = 1 + s.haste / 100
+  local hit = v.hit
+  local sp = v.sp
+  local sp_f = v.sp_f
+  local c = v.scrit
   local cm = 1.5 + 0.5 * 0.2 * T("Elemental Fury", 0)
   local conc = 0.01 * T("Concussion", 0)
   local cof = 0.05 * T("Call of Flame", 0)
@@ -86,8 +119,7 @@ local function shaman(key, tname, tps)
     return M.rot_mana(key, s, ent, haste, M.cost_mult(key, T))
   end
   -- ---- Enhancement: the best legal totem combination for each fight ----
-  s.strength = s.strength + 53 * R("Strength of Earth Totem", "cost") * b2n(R("Strength of Earth Totem", "avail") > 0)
-  local base_agi = s.agility
+  local base_agi = s.agility                              -- Strength of Earth Totem: in shaman_stats
   local best
   local function has_t(k) return k == "none" or R(TOTEM[k], "avail") > 0 end
   local combos = {}
@@ -99,11 +131,8 @@ local function shaman(key, tname, tps)
   for _, fa in ipairs(combos) do
     for _, use_nova in ipairs({ false, true }) do
       local fire, air = fa[1], fa[2]
-      s.agility = base_agi + iff(air == "goa", 89 * R("Grace of Air Totem", "cost"), 0)
-      local ap = 3 * M.LV - 20 + 2 * s.strength + s.attack_power + 0.333 * T("Mental Dexterity", 0) * s.intellect
-      if tps or not wf_on then ap = ap + 686 * R("Rockbiter Weapon") * (1 + 0.2 * T("Elemental Weapons", 0) / 3) end
+      local ap, mcrit = shaman_melee(s, base_agi, air, tps or not wf_on)
       local w = g.mh; local spd = w.speed
-      local mcrit = M.melee_crit(s, T("Thundering Strikes", 0))
       local Mt = M.Melee.new(t, s.hit, s.expertise, mcrit)
       local arm = M.armor_mult(t)
       local wm, csh = Mt:white()
@@ -191,3 +220,4 @@ end
 
 M.shaman = M.with_fight(shaman)
 M.FN.Shaman = M.shaman
+M.STATS.Shaman = shaman_stats

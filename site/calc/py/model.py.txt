@@ -165,6 +165,63 @@ def spell_power(s, school=None):
     return sp
 
 
+def attack_power(s):
+    """Attack power from strength and agility by class, without forms (casters: strength - 10)."""
+    cls = s['cls']
+    if cls in ('Warrior', 'Paladin', 'Shaman'): return 3 * LV - 20 + 2 * s['strength'] + s['attack_power']
+    if cls in ('Rogue', 'Hunter'): return 2 * LV - 20 + s['strength'] + s['agility'] + s['attack_power']
+    if cls == 'Druid': return 2 * s['strength'] - 20 + s['attack_power']
+    return s['strength'] - 10 + s['attack_power']
+
+
+# ---------------- the stats step ----------------
+# Each class has a stats step next to its class code (warrior_stats ... druid_stats, paladin_stats over ret60/tank60's
+# char_stats, heal.stats for the healers): step(key, buffs=True) -> (s, v). s is the class's working stats (char() plus
+# its self-buffs and talents), v the values its formula reads (attack power, crit, hit, spell power, ...) and 'reads',
+# the character sheet's rows that formula reads. The class function reads s and v before its rotation; buffs=False
+# leaves out everything that needs a buff, form, stance, aura, weapon imbue or target debuff (the Unbuffed column).
+# stats(key, role) runs a step both ways for the character sheet.
+MELEE_READS = ('strength', 'agility', 'ap', 'mcrit', 'hit', 'haste', 'weapon')
+CASTER_READS = ('intellect', 'spirit', 'sp', 'scrit', 'hit', 'haste', 'mp5', 'mana')
+HEAL_READS = ('intellect', 'spirit', 'heal', 'scrit', 'haste', 'mp5', 'mana')
+
+
+def layer(cls, s, v, reads=None):
+    """One column of the character sheet: s's stats and v's values over the defaults below (the in-game formulas).
+    reads: the rows the model's formula reads (the others become None); None keeps every row."""
+    out = dict(strength=s['strength'], agility=s['agility'], stamina=s['stamina'], intellect=s['intellect'], spirit=s['spirit'],
+               hit=s['hit'], haste=s['haste'], mp5=s['mp5'], weapon=1)
+    out.update((k, x) for k, x in v.items() if k != 'reads')
+    if 'ap' not in out: out['ap'] = attack_power(s)
+    if 'sp' not in out: out['sp'] = spell_power(s)
+    if 'heal' not in out: out['heal'] = s['spell_healing'] + s['spell_power']
+    if 'mcrit' not in out and cls in AGI_CRIT: out['mcrit'] = melee_crit(s)
+    if 'scrit' not in out and cls in SPELL_CRIT: out['scrit'] = spell_crit(s)
+    if 'mana' not in out and cls in BASE_MANA: out['mana'] = BASE_MANA[cls] * lin() + 15 * out['intellect']
+    if 'armor' not in out: out['armor'] = s['g']['stats'].get('armor', 0) + 2 * s['agility']
+    if 'feral_ap' not in out and cls == 'Druid': out['feral_ap'] = s['feral_attack_power']
+    if reads is not None: out = {k: (x if k in reads else None) for k, x in out.items()}
+    return out
+
+
+def stats(key, role='dps'):
+    """The stats step of one model, for the character sheet: dict(unbuffed, final), two layers of sheet rows.
+    unbuffed: base stats, gear and passive talents (like the in-game sheet with buffs off); final: exactly the stats that
+    model's formula reads (self-buffs, forms, target debuffs), None for rows it does not read. key: the rotation;
+    role 'heal': the healing model (heal.stats), 'tank': the threat rotation. B[key] and G[key] must be set.
+    Enhancement's air totem is chosen per fight by the rotation: the sheet shows Grace of Air once learned."""
+    cls = B[key][0].capitalize()
+    if role == 'heal':
+        import heal
+        lay = lambda s, reads: layer(cls, s, dict(heal=s['H'], scrit=s['scrit'], mana=s['mana']), reads)
+        return dict(unbuffed=lay(heal.stats(key, buffs=False), None), final=lay(heal.stats(key), HEAL_READS))
+    step = STATS[cls]
+    kw = dict(tps=role == 'tank') if cls == 'Shaman' else {}
+    s0, v0 = step(key, False, **kw)
+    s1, v1 = step(key, **kw)
+    return dict(unbuffed=layer(cls, s0, v0), final=layer(cls, s1, v1, v1['reads']))
+
+
 def melee_crit(s, bonus=0.0):
     per = AGI_CRIT.get(s['cls'], 20) * max(0.2, LV / 60)        # agility per 1% crit grows with level
     return (MELEE_BASE_CRIT.get(s['cls'], 0) + s['agility'] / per + s['crit'] + bonus) / 100
@@ -209,10 +266,18 @@ def spell_mult(t, hit, crit, cm=1.5):
 # =====================================================================
 
 
+def warrior_stats(key, buffs=True):
+    """The Warrior's stats step (see stats()): Battle Shout; attack power, melee crit (Cruelty, Weaponmaster) and hit."""
+    s = char(key)
+    if buffs: s['attack_power'] += 241 * R('Battle Shout', cls='warrior')          # Battle Shout (self)
+    T = s['tal'].get; w = s['g']['mh']
+    return s, dict(ap=attack_power(s), mcrit=melee_crit(s, T('Cruelty', 0) + (5 if T('Weaponmaster') and w['type'] in ('Axe', 'Polearm') else 0)),
+                   hit=s['hit'], reads=MELEE_READS)
+
+
 def warrior(key, tname, tps=False, sunder=False):
     t = TGT[tname]; n = t['n']
-    s = char(key)
-    s['attack_power'] += 241 * R('Battle Shout', cls='warrior')                    # Battle Shout (self)
+    s, v = warrior_stats(key)
     tal = s['tal']; g = s['g']; T = tal.get
     prot = key == 'protection-warrior'
     # stances: Defensive Stance is learned at level 10, Berserker Stance at 30; until then the warrior stays in Battle Stance
@@ -222,8 +287,8 @@ def warrior(key, tname, tps=False, sunder=False):
     w = g['mh']; spd = w['speed']; two = w['twohand']
     oh = g['oh'] if g.get('oh') else None
     oh_mult = 0.5 * (1 + 0.05 * T('Dual Wield Specialization', 0)) if oh else 0
-    ap = 3 * LV - 20 + 2 * s['strength'] + s['attack_power']
-    crit = melee_crit(s, T('Cruelty', 0) + (5 if T('Weaponmaster') and w['type'] in ('Axe', 'Polearm') else 0))
+    ap = v['ap']
+    crit = v['mcrit']
     ign = 0.15 if T('Weaponmaster') and w['type'] in ('Mace', 'Staff') else 0
     M = Melee(t, s['hit'], s['expertise'], crit, dual=bool(oh), front=prot)
     MO = Melee(t, s['hit'] + (10 / 3) * T('Furious Precision', 0), s['expertise'], crit, dual=True) if oh else None
@@ -407,16 +472,23 @@ def warrior(key, tname, tps=False, sunder=False):
 # =====================================================================
 # ROGUE
 # =====================================================================
+def rogue_stats(key, buffs=True):
+    """The Rogue's stats step (see stats()): no self-buffs; attack power, melee crit (Malice, Hack and Slash), hit (Precision)."""
+    s = char(key); T = s['tal'].get; mh = s['g']['mh']
+    return s, dict(ap=attack_power(s), mcrit=melee_crit(s, T('Malice', 0) + (5 if T('Hack and Slash') == 5 and mh['type'] in ('Dagger', 'Fist Weapon') else 0)),
+                   hit=s['hit'] + T('Precision', 0), reads=MELEE_READS)
+
+
 def rogue(key, tname, _snd=True, expose=False):
     t = TGT[tname]; n = t['n']
-    s = char(key); tal = s['tal']; g = s['g']; T = tal.get
+    s, v = rogue_stats(key); tal = s['tal']; g = s['g']; T = tal.get
     mh, oh = g['mh'], g.get('oh')
     has_oh = bool(oh)
     if not oh: oh = dict(dps=0.0, speed=1e9, type='None', twohand=False)
-    ap = 2 * LV - 20 + s['strength'] + s['agility'] + s['attack_power']
+    ap = v['ap']
     dagger = mh['type'] == 'Dagger'
-    crit = melee_crit(s, T('Malice', 0) + (5 if T('Hack and Slash') == 5 and mh['type'] in ('Dagger', 'Fist Weapon') else 0))
-    hit = s['hit'] + T('Precision', 0)
+    crit = v['mcrit']
+    hit = v['hit']
     M = Melee(t, hit, s['expertise'] + T('Weapon Expertise', 0), crit, dual=bool(g.get('oh')))
     hs5 = T('Hack and Slash') == 5
     # Expose Armor kept up (our own debuff, 5 points, 30 s): its armor, averaged over the fight (about 5 s to apply)
@@ -569,17 +641,30 @@ def hcost(name):
     return c if c > 0 else 1.0
 
 
+HUNTER_READS = MELEE_READS + ('intellect', 'spirit', 'rap', 'mp5', 'mana')
+
+
+def hunter_stats(key, buffs=True):
+    """The Hunter's stats step (see stats()): Aspect of the Hawk, Hunter's Mark, Trueshot Aura; Lightning Reflexes;
+    ranged and melee attack power (Careful Aim), melee crit (Lethal Attacks), hit (Surefooted)."""
+    s = char(key)
+    if buffs: s['ranged_attack_power'] += 120 * R('Aspect of the Hawk', cls='hunter') + 143 * R("Hunter's Mark", cls='hunter')   # Aspect of the Hawk + Hunter's Mark
+    T = s['tal'].get
+    if T('Lightning Reflexes'): s['agility'] *= 1 + 0.03 * T('Lightning Reflexes')
+    if buffs and T('Trueshot Aura'): s['ranged_attack_power'] += 100 * R('Trueshot Aura', cls='hunter', talent=True)   # 20/35/50/75/100 by rank (Nov 3)
+    rap = 2 * LV - 10 + 2 * s['agility'] + s['ranged_attack_power'] + s['attack_power'] + s['intellect'] * 0.2 * T('Careful Aim', 0)
+    map_ = attack_power(s) + s['intellect'] * 0.2 * T('Careful Aim', 0) + 120 * 0
+    return s, dict(rap=rap, ap=map_, mcrit=melee_crit(s, T('Lethal Attacks', 0)), hit=s['hit'] + T('Surefooted', 0), reads=HUNTER_READS)
+
+
 def hunter(key, tname):
     t = TGT[tname]; n = t['n']
-    s = char(key)
-    s['ranged_attack_power'] += 120 * R('Aspect of the Hawk', cls='hunter') + 143 * R("Hunter's Mark", cls='hunter')   # Aspect of the Hawk + Hunter's Mark
+    s, v = hunter_stats(key)
     tal = s['tal']; g = s['g']; T = tal.get
-    if T('Lightning Reflexes'): s['agility'] *= 1 + 0.03 * T('Lightning Reflexes')
-    if T('Trueshot Aura'): s['ranged_attack_power'] += 100 * R('Trueshot Aura', cls='hunter', talent=True)   # 20/35/50/75/100 by rank (Nov 3)
-    rap = 2 * LV - 10 + 2 * s['agility'] + s['ranged_attack_power'] + s['attack_power'] + s['intellect'] * 0.2 * T('Careful Aim', 0)
-    map_ = 2 * LV - 20 + s['strength'] + s['agility'] + s['attack_power'] + s['intellect'] * 0.2 * T('Careful Aim', 0) + 120 * 0
-    crit = melee_crit(s, T('Lethal Attacks', 0))
-    hit = s['hit'] + T('Surefooted', 0)
+    rap = v['rap']
+    map_ = v['ap']
+    crit = v['mcrit']
+    hit = v['hit']
     pet = not T('Lone Wolf')
     gen = 1 + 0.01 * T('Focused Fire', 0) * pet + (0.20 if not pet else 0) + 0.01 * T('Improved Tracking', 0)
     cm_r = 2 + 0.06 * T('Mortal Shots', 0) * 1.0
@@ -908,18 +993,31 @@ def mk(name, mode, dmg, ct, **kw):
     d = dict(name=name, mode=mode, dmg=dmg, ct=ct); d.update(kw); return d
 
 
-def mage(key, tname, ab_stack=False, ice_barrier=False):
-    t = TGT[tname]; n = t['n']
+def mage_stats(key, buffs=True, ab_stack=False):
+    """The Mage's stats step (see stats()): Arcane Intellect; Arcane Mind; hit (Precision), spell crit (Arcane
+    Instability), spell power by school (sp: the spec's own school). ab_stack: one Arcane Blast stack kept up (a rotation
+    option; the sheet shows the stats without it, and the stacks of the Arcane rotation are averaged inside the rotation)."""
     s = char(key)
-    s['intellect'] += 31 * R('Arcane Intellect', cls='mage')                         # Arcane Intellect (self)
-    tal = s['tal']; T = tal.get
+    if buffs: s['intellect'] += 31 * R('Arcane Intellect', cls='mage')               # Arcane Intellect (self)
+    T = s['tal'].get
     if T('Arcane Mind'): s['intellect'] *= 1 + 0.02 * T('Arcane Mind')
     if ab_stack: s['spell_damage'] += 0.12 * s['intellect']                          # one Arcane Blast stack kept up: 12% of Intellect as spell damage
     hit = s['hit'] + 2 * T('Precision', 0)
-    haste = 1 + s['haste'] / 100
     c0 = spell_crit(s, T('Arcane Instability', 0))
-    gen = 1 + 0.01 * T('Arcane Instability', 0) + (0.30 * up(15, 180) if T('Arcane Power') else 0)
     sp_f, sp_fr, sp_a = spell_power(s, 'fire'), spell_power(s, 'frost'), spell_power(s, 'arcane')
+    sp = {'frost-mage': sp_fr, 'arcane-mage': sp_a}.get(key, sp_f)
+    return s, dict(hit=hit, scrit=c0, sp_f=sp_f, sp_fr=sp_fr, sp_a=sp_a, sp=sp, reads=CASTER_READS)
+
+
+def mage(key, tname, ab_stack=False, ice_barrier=False):
+    t = TGT[tname]; n = t['n']
+    s, v = mage_stats(key, ab_stack=ab_stack)
+    tal = s['tal']; T = tal.get
+    hit = v['hit']
+    haste = 1 + s['haste'] / 100
+    c0 = v['scrit']
+    gen = 1 + 0.01 * T('Arcane Instability', 0) + (0.30 * up(15, 180) if T('Arcane Power') else 0)
+    sp_f, sp_fr, sp_a = v['sp_f'], v['sp_fr'], v['sp_a']
     fire_c = c0 + 0.02 * T('Critical Mass', 0)
     ign = 0.08 * T('Ignite', 0)
     fire_mult = gen + (0.15 if T('Improved Scorch') == 3 else 0) + (0.04 * T('Fire Power', 0) * 0.75 if T('Fire Power') else 0)   # ~3 Fire effects up: +9%
@@ -1142,18 +1240,30 @@ def mage(key, tname, ab_stack=False, ice_barrier=False):
     return rot_mana(key, s, ent, haste, cost_mult(key, T, fire_c))
 
 
-def priest(key, tname):
-    t = TGT[tname]; n = t['n']
-    s = char(key); tal = s['tal']; T = tal.get
+def priest_stats(key, buffs=True):
+    """The Priest's stats step (see stats()): no self-buffs; Mental Strength; spell power and hit for Shadow and Holy
+    spells (Spiritual Guidance, Shadow Focus, Holy Precision; sp and hit: the spec's own school), spell crit."""
+    s = char(key); T = s['tal'].get
     if T('Mental Strength'): s['intellect'] *= 1 + 0.02 * T('Mental Strength')
-    haste = 1 + s['haste'] / 100
     sp_sh, sp_h = spell_power(s, 'shadow'), spell_power(s, 'holy')
     if T('Spiritual Guidance'): sp_h += 0.016 * T('Spiritual Guidance') * s['spirit']; sp_sh += 0.016 * T('Spiritual Guidance') * s['spirit']
-    c = spell_crit(s)
-    shadow = key == 'shadow-priest'
-    pi = 0.20 * up(15, 180) if T('Power Infusion') else 0
     hit_sh = s['hit'] + T('Shadow Focus', 0)
     hit_h = s['hit'] + 6 * T('Holy Precision', 0)
+    shadow = key == 'shadow-priest'
+    return s, dict(sp_sh=sp_sh, sp_h=sp_h, scrit=spell_crit(s), hit_sh=hit_sh, hit_h=hit_h, sp=sp_sh if shadow else sp_h,
+                   hit=hit_sh if shadow else hit_h, reads=CASTER_READS)
+
+
+def priest(key, tname):
+    t = TGT[tname]; n = t['n']
+    s, v = priest_stats(key); tal = s['tal']; T = tal.get
+    haste = 1 + s['haste'] / 100
+    sp_sh, sp_h = v['sp_sh'], v['sp_h']
+    c = v['scrit']
+    shadow = key == 'shadow-priest'
+    pi = 0.20 * up(15, 180) if T('Power Infusion') else 0
+    hit_sh = v['hit_sh']
+    hit_h = v['hit_h']
     sh_mult = 1 + 0.02 * T('Darkness', 0) + (0.10 if T('Shadowform') else 0) + (0.10 if T('Shadow Weaving') == 3 else 0) + pi
     sh_cm = 2.0 if T('Shadowform') else 1.5
     twin = 0.01 * T('Twin Disciplines', 0)
@@ -1193,14 +1303,26 @@ def priest(key, tname):
     return rot_mana(key, s, ent, haste, cost_mult(key, T))
 
 
+def warlock_stats(key, buffs=True):
+    """The Warlock's stats step (see stats()): Demonic Knowledge (it needs the demon out: not Unbuffed); hit
+    (Suppression), spell power for Shadow and Fire (sp: Fire for Destruction, Shadow otherwise), spell crit.
+    Stamina is read too: Life Tap's health."""
+    s = char(key); T = s['tal'].get
+    hit = s['hit'] + T('Suppression', 0)
+    dk = 60 if buffs and T('Demonic Knowledge') == 3 else 0
+    sp_s, sp_f = spell_power(s, 'shadow') + dk, spell_power(s, 'fire') + dk
+    return s, dict(hit=hit, dk=dk, sp_s=sp_s, sp_f=sp_f, sp=sp_f if key == 'destruction-warlock' else sp_s, scrit=spell_crit(s),
+                   reads=CASTER_READS + ('stamina',))
+
+
 def warlock(key, tname):
     t = TGT[tname]; n = t['n']
-    s = char(key); tal = s['tal']; T = tal.get
+    s, v = warlock_stats(key); tal = s['tal']; T = tal.get
     haste = 1 + s['haste'] / 100
-    hit = s['hit'] + T('Suppression', 0)
-    dk = 60 if T('Demonic Knowledge') == 3 else 0
-    sp_s, sp_f = spell_power(s, 'shadow') + dk, spell_power(s, 'fire') + dk
-    c = spell_crit(s)
+    hit = v['hit']
+    dk = v['dk']
+    sp_s, sp_f = v['sp_s'], v['sp_f']
+    c = v['scrit']
     demo = key == 'demonology-warlock'; destro = key == 'destruction-warlock'
     soul_link = 0.03 if T('Soul Link') else 0
     sacrifice = bool(T('Demonic Sacrifice'))                                # Imp sacrificed: +15% Shadow (Demonic Pact keeps the Succubus out)
@@ -1305,16 +1427,47 @@ def warlock(key, tname):
     return v + pet, dict(share, **{'Demon pet (' + pet_name + ')': pet})
 
 
-def shaman(key, tname, tps=False):
-    t = TGT[tname]; n = t['n']
-    s = char(key); tal = s['tal']; T = tal.get; g = s['g']
+def shaman_melee(s, base_agi, air, rockbiter):
+    """Enhancement's melee stats with one air totem ('goa': Grace of Air) and weapon imbue (rockbiter: Rockbiter Weapon):
+    sets s['agility'] and returns (attack power with Mental Dexterity, melee crit with Thundering Strikes)."""
+    T = s['tal'].get
+    s['agility'] = base_agi + (89 * R('Grace of Air Totem', 'cost') if air == 'goa' else 0)
+    ap = attack_power(s) + 0.333 * T('Mental Dexterity', 0) * s['intellect']
+    if rockbiter: ap += 686 * R('Rockbiter Weapon') * (1 + 0.2 * T('Elemental Weapons', 0) / 3)   # Rockbiter Weapon instead of Windfury Weapon
+    return ap, melee_crit(s, T('Thundering Strikes', 0))
+
+
+def shaman_stats(key, buffs=True, tps=None):
+    """The Shaman's stats step (see stats()): Mana Spring Totem, and for Enhancement Strength of Earth Totem;
+    Ancestral Knowledge; hit (Tidal Focus), spell power (Mental Quickness; sp: Nature), spell crit (Thundering Strikes).
+    Enhancement's melee stats depend on the totems and imbue the rotation picks per fight (shaman_melee): with tps given
+    (the sheet: True for the tank's threat rotation) they are added as Grace of Air once learned, Rockbiter Weapon for
+    threat or before Windfury Weapon."""
+    s = char(key); T = s['tal'].get
     if T('Ancestral Knowledge'): s['intellect'] *= 1 + 0.02 * T('Ancestral Knowledge')
-    s['mp5'] += 25 * R('Mana Spring Totem', 'cost', 'shaman') * (1 + 0.05 * T('Restorative Totems', 0))    # Mana Spring Totem (10 mana / 2 s)
-    haste = 1 + s['haste'] / 100
+    if buffs: s['mp5'] += 25 * R('Mana Spring Totem', 'cost', 'shaman') * (1 + 0.05 * T('Restorative Totems', 0))    # Mana Spring Totem (10 mana / 2 s)
     hit = s['hit'] + T('Tidal Focus', 0)
     sp = spell_power(s, 'nature') + 0.15 * T('Mental Quickness', 0) * s['intellect']
     sp_f = spell_power(s, 'fire') + 0.15 * T('Mental Quickness', 0) * s['intellect']
-    c = spell_crit(s, T('Thundering Strikes', 0))
+    v = dict(hit=hit, sp=sp, sp_f=sp_f, scrit=spell_crit(s, T('Thundering Strikes', 0)), reads=CASTER_READS)
+    enh = key == 'enhancement-shaman'
+    if buffs and enh: s['strength'] += 53 * R('Strength of Earth Totem', 'cost') * (R('Strength of Earth Totem', 'avail') > 0)   # Strength of Earth Totem
+    if tps is not None:
+        goa = buffs and enh and R('Grace of Air Totem', 'avail') > 0
+        rb = buffs and enh and (tps or not R('Windfury Weapon', 'avail') > 0)
+        v['ap'], v['mcrit'] = shaman_melee(s, s['agility'], 'goa' if goa else 'none', rb)
+        if enh: v.update(hit=s['hit'], reads=CASTER_READS + MELEE_READS)
+    return s, v
+
+
+def shaman(key, tname, tps=False):
+    t = TGT[tname]; n = t['n']
+    s, v = shaman_stats(key); tal = s['tal']; T = tal.get; g = s['g']
+    haste = 1 + s['haste'] / 100
+    hit = v['hit']
+    sp = v['sp']
+    sp_f = v['sp_f']
+    c = v['scrit']
     cm = 1.5 + 0.5 * 0.2 * T('Elemental Fury', 0)
     conc = 0.01 * T('Concussion', 0)
     cof = 0.05 * T('Call of Flame', 0)
@@ -1366,8 +1519,7 @@ def shaman(key, tname, tps=False):
     # Windfury and Flametongue Totems exclude each other; since the Nov 16 hotfix Windfury Totem also works with
     # Windfury Weapon (its extra attacks respect armor and have an internal cooldown - assumed 3 s).
     # The best legal combination is chosen for each fight.
-    s['strength'] += 53 * R('Strength of Earth Totem', 'cost') * (R('Strength of Earth Totem', 'avail') > 0)   # Strength of Earth Totem
-    base_agi = s['agility']
+    base_agi = s['agility']                               # Strength of Earth Totem: in shaman_stats
     best = None
     TOTEM = {'searing': 'Searing Totem', 'flametongue': 'Flametongue Totem', 'magma': 'Magma Totem', 'goa': 'Grace of Air Totem', 'wft': 'Windfury Totem'}
     has_t = lambda k: k == 'none' or R(TOTEM[k], 'avail') > 0
@@ -1376,11 +1528,8 @@ def shaman(key, tname, tps=False):
               if has_t(f_) and has_t(a_)]                                        # every fire totem is tried, on one target too
     wf_on = R('Windfury Weapon', 'avail') > 0
     for fire, air, use_nova in [(f_, a_, u_) for f_, a_ in combos for u_ in (False, True)]:     # Fire Nova used or not
-        s['agility'] = base_agi + (89 * R('Grace of Air Totem', 'cost') if air == 'goa' else 0)
-        ap = 3 * LV - 20 + 2 * s['strength'] + s['attack_power'] + 0.333 * T('Mental Dexterity', 0) * s['intellect']
-        if tps or not wf_on: ap += 686 * R('Rockbiter Weapon') * (1 + 0.2 * T('Elemental Weapons', 0) / 3)   # Rockbiter Weapon instead of Windfury Weapon
+        ap, mcrit = shaman_melee(s, base_agi, air, tps or not wf_on)
         w = g['mh']; spd = w['speed']
-        mcrit = melee_crit(s, T('Thundering Strikes', 0))
         M = Melee(t, s['hit'], s['expertise'], mcrit)
         arm = armor_mult(t)
         wm, csh = M.white()
@@ -1445,19 +1594,50 @@ def shaman(key, tname, tps=False):
     return tot, br
 
 
+def druid_caster(key):
+    """True if this Druid rotation is cast in caster or Moonkin form (Cat Form comes at level 20, Bear Form at 10)."""
+    return key in ('balance-druid', 'restoration-druid') or (key == 'feral-dps-druid' and LV < 20) or (key == 'feral-tank-druid' and LV < 10)
+
+
+def druid_stats(key, buffs=True):
+    """The Druid's stats step (see stats()): Mark of the Wild; Heart of the Wild. Caster rotations: hit (Nature's Reach),
+    spell power (sp: Arcane), spell crit (Nature's Majesty, Moonkin Form). Cat and Bear: their form's attack power
+    (Predatory Strikes), melee crit (Sharpened Claws, Leader of the Pack, Nature's Majesty). buffs=False: no Mark of the
+    Wild and no form (caster attack power, crit without the form's talents), and Living Spirit."""
+    s = char(key)
+    if buffs:
+        for k_ in ('strength', 'agility', 'intellect', 'spirit'): s[k_] += 12 * R('Mark of the Wild', cls='druid')   # Mark of the Wild (self)
+    T = s['tal'].get
+    if T('Heart of the Wild'): s['intellect'] *= 1 + 0.02 * T('Heart of the Wild')
+    if not buffs: s['spirit'] *= 1 + 0.05 * T('Living Spirit', 0)              # the DPS models leave it out (heal.stats has it)
+    if druid_caster(key):
+        return s, dict(hit=s['hit'] + 2 * T("Nature's Reach", 0), sp_a=spell_power(s, 'arcane'), sp_n=spell_power(s, 'nature'),
+                       sp=spell_power(s, 'arcane'), scrit=spell_crit(s, 2 * T("Nature's Majesty", 0) + (3 if buffs and T('Moonkin Form') else 0)),
+                       reads=CASTER_READS)
+    if not buffs:
+        return s, dict(mcrit=melee_crit(s, 2 * T("Nature's Majesty", 0)), reads=None)
+    ps = 0.5 * LV * T('Predatory Strikes', 0)
+    v = dict(ps=ps, mcrit=melee_crit(s, 3 * T('Sharpened Claws', 0) + (3 if T('Leader of the Pack') else 0) + 2 * T("Nature's Majesty", 0)), hit=s['hit'])
+    if key != 'feral-tank-druid':
+        v['ap'] = 2 * s['strength'] + s['agility'] + 40 + 12 + s['feral_attack_power'] + s['attack_power'] + ps
+        v['reads'] = MELEE_READS + ('feral_ap',) + (('intellect', 'mp5', 'mana') if T('Shifting Power') else ())
+    else:
+        v['ap'] = 2 * s['strength'] - 20 + 210 * lin() + s['feral_attack_power'] + s['attack_power'] + ps
+        v['reads'] = MELEE_READS + ('feral_ap',)
+    return s, v
+
+
 def druid(key, tname, tps=False):
     t = TGT[tname]; n = t['n']
-    s = char(key)
-    for k_ in ('strength', 'agility', 'intellect', 'spirit'): s[k_] += 12 * R('Mark of the Wild', cls='druid')   # Mark of the Wild (self)
+    s, v = druid_stats(key)
     tal = s['tal']; T = tal.get; g = s['g']
-    if T('Heart of the Wild'): s['intellect'] *= 1 + 0.02 * T('Heart of the Wild')
     haste = 1 + s['haste'] / 100
     nat = 0.02 * T('Naturalist', 0)
     genesis = 0.02 * T('Genesis', 0)
-    if key in ('balance-druid', 'restoration-druid') or (key == 'feral-dps-druid' and LV < 20) or (key == 'feral-tank-druid' and LV < 10):
-        hit = s['hit'] + 2 * T("Nature's Reach", 0)
-        sp_a, sp_n = spell_power(s, 'arcane'), spell_power(s, 'nature')
-        c = spell_crit(s, 2 * T("Nature's Majesty", 0) + (3 if T('Moonkin Form') else 0))
+    if druid_caster(key):
+        hit = v['hit']
+        sp_a, sp_n = v['sp_a'], v['sp_n']
+        c = v['scrit']
         mf_ = 0.02 * T('Moonfury', 0)
         cm = 1.5 + 0.5 * 0.2 * T('Vengeance', 0)
         mult = 1 + nat + mf_
@@ -1496,8 +1676,8 @@ def druid(key, tname, tps=False):
         return v, share
     # ---- feral ----
     w = g['mh']
-    ps = 0.5 * LV * T('Predatory Strikes', 0)
-    crit = melee_crit(s, 3 * T('Sharpened Claws', 0) + (3 if T('Leader of the Pack') else 0) + 2 * T("Nature's Majesty", 0))
+    ps = v['ps']
+    crit = v['mcrit']
     cm_ab = 2 + 0.1 * T('Natural Instinct', 0)
     rt = 0.03 * T('Rend and Tear', 0)
     sfury = 0.05 * T('Savage Fury', 0)
@@ -1511,7 +1691,7 @@ def druid(key, tname, tps=False):
     wm, csh = M.white()
     ym = M.yellow(cm_ab)
     if not bear:
-        ap = 2 * s['strength'] + s['agility'] + 40 + 12 + s['feral_attack_power'] + s['attack_power'] + ps
+        ap = v['ap']
         nd = w['dps'] * 1.0 + ap / 14 * 1.0          # Forever: cat auto attack = weapon DPS at 1.0 s
         br = {'Melee swings': haste / 1.0 * nd * wm * arm * (1 + nat)}
         energy = 10.0
@@ -1586,7 +1766,7 @@ def druid(key, tname, tps=False):
             gain = (tot - bleed) * (1 - arm0 / arm)
             br = show_gain(br, tot, gain, 'Faerie Fire (armor removed)')
         return tot, br
-    ap = 2 * s['strength'] - 20 + 210 * lin() + s['feral_attack_power'] + s['attack_power'] + ps
+    ap = v['ap']
     nd = w['dps'] * 2.5 + ap / 14 * 2.5                  # Forever: bear swing = weapon DPS at 2.5 s
     swings = haste / 2.5
     land, c = M.land_y, M.crit
@@ -1648,6 +1828,38 @@ def paladin_consts():
     """The Paladin's level-60 base mana and crit constants from this module's tables, for ret60/tank60.apply_level."""
     return dict(BASE_MANA=BASE_MANA['Paladin'], BASE_MELEE_CRIT=MELEE_BASE_CRIT['Paladin'], AGI_PER_CRIT=AGI_CRIT['Paladin'],
                 BASE_SPELL_CRIT=SPELL_CRIT['Paladin'][0], INT_PER_SCRIT=SPELL_CRIT['Paladin'][1])
+
+
+PALADIN_READS = ('strength', 'agility', 'intellect', 'spirit', 'ap', 'sp', 'mcrit', 'scrit', 'hit', 'haste', 'mp5', 'mana', 'weapon')
+TANK60_ROWS = ('hp', 'defense', 'dodge', 'parry', 'block', 'block_value')
+
+
+def paladin_stats(key, buffs=True):
+    """The Paladin's stats step (see stats()): the detailed models' own, ret60.char_stats (Retribution and the Holy
+    damage rotation: Blessing of Might) and tank60.char_stats (Protection: Blessing of Kings, Devotion Aura, and its
+    defense: health, defense skill, dodge, parry and block against a mob of your level, block value; Holy Shield's block is
+    a fight average inside the tank model). s is that model's stats dict; ret60/tank60 levels are set as paladin() does."""
+    import ret60, tank60
+    CLS[0] = 'paladin'
+    ret60.MODE = tank60.MODE = MODE
+    pal = paladin_consts()
+    g = G[key]; tal = B[key][1]
+    stats = dict(g['stats'])
+    stats.pop('weapon_dps', None)
+    if key == 'protection-paladin':
+        tank60.apply_level(LV, R, lin, pal)
+        te = tank60.talents_effects(tal)
+        s = tank60.char_stats(stats, te, buffs)
+        tb = tank60.defense_table(s, te, tank60.TARGETS['elite'], 0.0, 0.0)
+        return s, dict(ap=s['ap'], sp=s['sp'], mcrit=s['mcrit'], scrit=s['scrit'], hit=s['hit'] + te['hit'], mana=s['mana'],
+                       armor=s['armor_total'], hp=s['hp'], defense=s['defense_skill'], dodge=tb['dodge'] * 100, parry=tb['parry'] * 100,
+                       block=tb['block'] * 100, block_value=s['block_value'], reads=PALADIN_READS + ('stamina', 'armor') + TANK60_ROWS)
+    ret60.apply_level(LV, R, lin, pal)
+    te = ret60.talents_effects(tal)
+    stats['weapon_dps'] = g['mh']['dps']
+    s = ret60.char_stats(stats, te, 'might' if buffs else None)
+    return s, dict(ap=s['ap'], sp=s['sp'], mcrit=s['mcrit'], scrit=s['scrit'], hit=s['hit'] + te['hit'], mana=s['mana'],
+                   armor=s['armor'] + 2 * s['agility'], reads=PALADIN_READS)
 
 
 def paladin(key, tname):
@@ -1799,3 +2011,5 @@ paladin_tps = _with_fight(paladin_tps, 0)
 TANKS['protection-paladin'] = paladin_tps
 FN = {'Warrior': warrior, 'Rogue': rogue, 'Hunter': hunter, 'Mage': mage, 'Priest': priest, 'Warlock': warlock,
       'Shaman': shaman, 'Druid': druid, 'Paladin': paladin}
+STATS = {'Warrior': warrior_stats, 'Rogue': rogue_stats, 'Hunter': hunter_stats, 'Mage': mage_stats, 'Priest': priest_stats,
+         'Warlock': warlock_stats, 'Shaman': shaman_stats, 'Druid': druid_stats, 'Paladin': paladin_stats}   # stats steps
