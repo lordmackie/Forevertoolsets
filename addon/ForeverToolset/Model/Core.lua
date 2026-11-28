@@ -130,7 +130,8 @@ end
 -- ---------------- character ----------------
 local STAT_KEYS = { "strength", "agility", "stamina", "intellect", "spirit", "attack_power", "ranged_attack_power",
   "feral_attack_power", "crit", "hit", "haste", "expertise", "spell_power", "spell_damage", "spell_healing", "fire_damage",
-  "frost_damage", "shadow_damage", "nature_damage", "arcane_damage", "holy_damage", "mp5", "block", "weapon_dps", "ranged_dps" }
+  "frost_damage", "shadow_damage", "nature_damage", "arcane_damage", "holy_damage", "mp5", "block", "weapon_dps", "ranged_dps",
+  "dodge", "defense" }
 local BASE_KEYS = { "strength", "agility", "stamina", "intellect", "spirit" }
 
 function M.char(key, extra)
