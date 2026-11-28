@@ -103,7 +103,7 @@
       <li>Items that need a profession to wear (such as Engineering goggles) count from the level where that skill is reachable (skill ÷ 5) and show "needs Engineering 270".</li>
       <li>Where Wowhead has no required level (455 items, mostly raid and set gear), it's estimated as item level − 5, or 60 for raid gear, and marked "(est.)".</li>
     </ul>
-    <p>Each remaining item gets a score: every stat on it times its weight for your spec, added up. The top 3 per slot are shown, and weights change with level.</p>
+    <p>Each remaining item gets a score: every stat on it times its weight for your spec, added up. The top 3 per slot are shown, and weights change with level. Hit and expertise have a cap: past a point, more of them does nothing against an elite of your level (5% hit for attacks, 3% for spells and 5% expertise, less what your talents already give). They have one weight below the cap and another above it. An item's hit counts at the full weight only as far as the finder's other picks for your level leave room under the cap; the rest counts at the weight above it.</p>
     <p><b>Armor:</b> each class wears its best armor type: plate for Warriors and Paladins from 40 (mail before), mail for Hunters and Shamans from 40 (leather before), leather for Rogues and Druids, cloth for Mages, Priests and Warlocks. A slot drops to the next type only when nothing of the better type is usable yet. Backs, jewelry, trinkets and off-hands are open to everyone.</p>
     <p><b>Weapons picked by simulation:</b> stat weights can't see a weapon's speed or type, which matter a lot for the specs that swing it (normalized instant attacks, Deep Wounds, Heroic Strike, Seal and Windfury procs, weapon talents such as Weaponmaster and Hack and Slash). So for Warriors, Rogues, Retribution and Protection Paladins, Enhancement Shamans, Feral Druids and Survival Hunters, the #1 weapon (both #1 and #2 when dual-wielding) is the combination that does the most damage in the Build Calculator's model at your level (the most threat for tanks), among the top-scoring weapons. The other picks are by score. If the simulated choice is filtered out (faction, items with no known source), the next best simulated choice is shown.</p>
     <p><b>Weapons:</b> Fury Warriors and Rogues dual-wield, so their Weapon row lists one-handers and you wear #1 and #2 together (the pair is checked so main-hand-only and off-hand-only items end up in the right hand); the Off Hand row isn't used. Arms Warriors, Retribution Paladins, Enhancement Shamans and Feral Druids use a two-hander and no off-hand. Hunters take whichever scores higher: a two-hander, or a pair of one-handers worn together. Every other spec compares its best two-hander against its best one-hander plus off-hand (shield, held item or second weapon). If the two-hander wins, the Weapon row lists two-handers and the Off Hand row is left empty; otherwise it lists one-handers and the Off Hand row shows what goes with them.</p>
@@ -114,7 +114,7 @@
       <li><b>Tanks:</b> 40% threat, 60% survival. At level 60, survival leans two-thirds on the hits in a row you can take: level-60 tank gear already avoids so many hits that the average alone made Dodge and Parry look far too valuable.</li>
       <li><b>Survival:</b> half how long you last against an elite (one level above you for tanks), half how many hits in a row you can take (health and armor only, since dodging doesn't help against an unlucky streak).</li>
     </ul>
-    <p>Better weights pick different gear (weapons included), and different gear changes the weights, so the picks and weights are worked out again until they agree. Where two sets of picks are nearly equal, their weights are averaged: stats with a cap, like hit, get the average of their value below and above the cap. A new #1 weapon has to do more than 0.5% better than the current one, so near-ties don't flip back and forth. Feral Druids are weighted as casters at level 10, because before Cat Form at 20 they do the most damage by casting. Everything the calculator models counts, from WoW Forever's single Hit and Crit stats to Careful Aim and Mental Dexterity turning Intellect into attack power. Treat close scores as ties. Code: <a href="stat_weights_sim.txt" target="_blank" rel="noopener">stat-weight simulation</a> (all 28 specs, using the Build Calculator's model).</p>
+    <p>Better weights pick different gear (weapons included), and different gear changes the weights, so the picks and weights are worked out again until they agree. Where two sets of picks are nearly equal, their weights are averaged, except hit and expertise: their weights are measured right below and right above the cap, so they need no average. A new #1 weapon has to do more than 0.5% better than the current one, so near-ties don't flip back and forth. Feral Druids are weighted as casters at level 10, because before Cat Form at 20 they do the most damage by casting. Everything the calculator models counts, from WoW Forever's single Hit and Crit stats to Careful Aim and Mental Dexterity turning Intellect into attack power. Treat close scores as ties. Code: <a href="stat_weights_sim.txt" target="_blank" rel="noopener">stat-weight simulation</a> (all 28 specs, using the Build Calculator's model).</p>
     <p>Not scored: equip and use effects (common on trinkets), set bonuses and resistances. Wowhead doesn't record the special effects in this table, so treat trinkets as a shortlist. Profession skill levels come from wowtbc.gg's profession guides where it has them. The character level for each profession rank uses the standard Classic rule (Journeyman 10, Expert 20, Artisan 35), which WoW Forever may change.</p>
     <p id="weightsHead" style="margin-bottom:0"></p>
     <div class="weights" id="weights"></div>
@@ -188,7 +188,7 @@
     const fac=+$('fac').value, inclNoSrc=$('nosrc').checked;
     store.set('wf-cls',S.cls); store.set('wf-spec',key); store.set('wf-lvl',L); store.set('wf-fac',fac);
     const R=GearRank.rankRows(D,key,L,fac,inclNoSrc);
-    const {W,tiers,usedType,usable,ohMode}=R, weaponNote=R.weaponNotes.map(t=>`<div class="note">${t}</div>`).join('');
+    const {W,cap,tiers,usedType,usable,ohMode}=R, weaponNote=R.weaponNotes.map(t=>`<div class="note">${t}</div>`).join('');
     let rows='';
     for(const r of ROWS){
       const top=R.rows[r].slice(0,3).map(x=>x[1]);
@@ -209,7 +209,13 @@
     const PCT=new Set(['crit','spell_crit','hit','spell_hit','dodge','parry','block_rating','haste','expertise']);
     const NAMES={weapon_dps:'weapon DPS',ranged_dps:'ranged weapon DPS',block:'block value',block_rating:'block chance',crit:'crit (attacks and spells)',hit:'hit (attacks and spells)',spell_healing:'+healing',spell_damage:'spell damage',mp5:'MP5',hp5:'HP5',attack_power:'attack power',ranged_attack_power:'ranged attack power',feral_attack_power:'feral attack power'};
     $('weightsHead').textContent = `Weights for ${S.spec} ${S.cls} at level ${L}:`;
-    $('weights').innerHTML=Object.entries(W).filter(([k,v])=>v>=0.05).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<span class="pill">${esc(NAMES[k]||k.replace(/_/g,' '))}${PCT.has(k)?' (per 1%)':''} × ${v}</span>`).join('');
+    // a capped stat (hit, expertise): its weight up to the cap from gear and above it (W[k+'_over']); other stats: one weight
+    const over=k=>W[k+'_over']||0;
+    $('weights').innerHTML=Object.entries(W).filter(([k,v])=>!k.endsWith('_over')&&(v>=0.05||(cap[k]&&over(k)>=0.05))).sort((a,b)=>b[1]-a[1]).map(([k,v])=>{
+      const name=esc(NAMES[k]||k.replace(/_/g,' '));
+      if(cap[k]) return `<span class="pill">${name} ${v} per 1% up to ${cap[k]}% from gear, then ${over(k)}</span>`;
+      return `<span class="pill">${name}${PCT.has(k)?' (per 1%)':''} × ${v}</span>`;
+    }).join('');
   }
 
   function setLevel(v){v=Math.max(10,Math.min(60,parseInt(v)||10)); $('lvlNum').value=v; $('lvlRange').value=v; render();}

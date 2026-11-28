@@ -52,7 +52,7 @@ Shows the **top 3 items for every slot at your exact level**, and how to get eac
   - **Healers:** mostly the most healing you can put out, plus getting through one pull before you drink.
   - **Tanks:** how long you survive plus threat.
   - Everyone also gets a small share for surviving while leveling.
-  - Stats with a cap, like hit, get the average of their value below and above the cap.
+  - Hit and expertise have a cap: past it, more does nothing against an elite of your level. They get one weight below the cap and one above it (often 0). An item's hit counts at the weight below the cap only as far as the finder's other picks leave room.
 - **Weapons picked by simulation** for specs that swing a weapon: Warriors, Rogues, Retribution and Protection Paladins, Enhancement Shamans, Feral Druids and Survival Hunters.
   - Speed and weapon type matter too much for a stat score to judge them.
   - So the #1 weapon is the one that does the most damage (or threat, for tanks) in the Build Calculator's model.

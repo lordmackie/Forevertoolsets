@@ -313,6 +313,13 @@ def evaluate(cls, talents, gear_profile, spec=None, role='dps', mode='elite', re
     return out
 
 
+def gear_cap(cls, talents, spec):
+    """The spec's caps from gear against the elite of its level (model.gear_cap): {'hit': %, 'expertise': %}, only the
+    capped stats. The level is the talents' (9 + points, at most 60), as in evaluate(). Used by the Gear Finder's
+    cap-aware stat weights (site/gear/stat_weights_sim.txt)."""
+    _reset('elite', level_for(sum(talents.values())), talents)
+    return M.gear_cap(cls, spec)
+
 def calculate(payload, debug=False, mode='elite'):
     """The Build Calculator: payload {cls, role, talents, gear} -> JSON for the page. mode 'chart' is for the golden tests.
     debug=True adds res['debug']: every candidate rotation's raw totals and unrounded breakdowns (golden tests)."""

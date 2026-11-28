@@ -77,13 +77,54 @@
     new Set([...Object.keys(wa),...Object.keys(wb)]).forEach(k=>{out[k]=Math.round(((wa[k]||0)+t*((wb[k]||0)-(wa[k]||0)))*100)/100;});
     return out;
   }
-  function score(it,W){const st=it[F.stats]; let s=0; for(const k in st) if(W[k]) s+=st[k]*W[k]; return s;}
+  // ---- capped stats (hit, expertise): a weight below the cap (W[k]), one above it (W[k+'_over']) and the cap ----
+  // The cap is the gear's hit (expertise) past which the spec gains nothing against an elite of its level; it is the
+  // stored level's at or below L, never interpolated (a talent point is all-or-nothing). An item's capped stat counts at
+  // the below-cap weight up to its row's room, the rest at the above-cap weight: room = cap - (the published set's
+  // total - that row's stored item), with the set's and the rows' amounts (S.capset) interpolated like the weights.
+  const r2=x=>Math.round(x*100)/100;
+  function capAt(S,L){
+    if(!S.cap) return {};
+    const ks=Object.keys(S.cap).map(Number).sort((a,b)=>a-b);
+    let a=ks[0]; for(const k of ks) if(k<=L) a=k;
+    return S.cap[a]||{};
+  }
+  function roomAt(S,L){
+    const cap=capAt(S,L), ks=Object.keys(cap), out={};
+    if(!ks.length||!S.capset) return out;
+    const lv=Object.keys(S.capset).map(Number).sort((a,b)=>a-b);
+    const amt=get=>{
+      if(L<=lv[0]) return get(S.capset[lv[0]]); if(L>=lv[lv.length-1]) return get(S.capset[lv[lv.length-1]]);
+      let a=lv[0],b=lv[1]; for(let j=0;j<lv.length-1;j++){ if(L>=lv[j]&&L<=lv[j+1]){a=lv[j];b=lv[j+1];break;} }
+      const t=(L-a)/(b-a), va=get(S.capset[a]), vb=get(S.capset[b]);
+      return r2(va+t*(vb-va));
+    };
+    for(const r of ROWS){
+      const o={};
+      for(const k of ks){
+        const set=amt(c=>(c.set||{})[k]||0), row=amt(c=>((c.rows||{})[r]||{})[k]||0);
+        o[k]=r2(cap[k]-(set-row));
+      }
+      out[r]=o;
+    }
+    return out;
+  }
+  // an item's score in one row: its stats times the weights; room: that row's room per capped stat (none: plain weights)
+  function score(it,W,room){
+    const st=it[F.stats]; let s=0;
+    for(const k in st){
+      const v=st[k];
+      if(room&&room[k]!==undefined){ const b=Math.max(0,Math.min(v,room[k])); s+=b*(W[k]||0)+(v-b)*(W[k+'_over']||0); }
+      else if(W[k]) s+=v*W[k];
+    }
+    return s;
+  }
 
   // Rank every usable item for one spec at one level. Returns the ordered pool for each row ([score, item] pairs),
-  // plus what the page explains: weights, armor tiers, weapon mode (normal/dual/twohand) and weapon notes.
+  // plus what the page explains: weights, caps and rooms, armor tiers, weapon mode (normal/dual/twohand) and weapon notes.
   function rankRows(D,key,L,fac,inclNoSrc){
     const S=D.specs[key];
-    const W=weightsAt(S,L), bit=CLASS_BIT[S.cls];
+    const W=weightsAt(S,L), cap=capAt(S,L), room=roomAt(S,L), bit=CLASS_BIT[S.cls];
     const pools={}; ROWS.forEach(r=>pools[r]=[]);
     let usable=0;
     for(const it of D.items){
@@ -92,8 +133,8 @@
       if(fac && it[F.faction] && it[F.faction]!==fac) continue;
       if((it[F.flags]&2) && !inclNoSrc) continue;
       const rs=rowsFor(it,S,L); if(!rs.length) continue;
-      usable++; const sc=score(it,W);
-      for(const r of rs) pools[r].push([sc,it]);
+      usable++;
+      for(const r of rs) pools[r].push([score(it,W,room[r]),it]);
     }
     const tiers=armorTiers(S.cls,L), usedType={};
     for(const r of ROWS){
@@ -184,11 +225,11 @@
       const keepOrder = r==='Weapon' && (ohMode==='dual' || sims.length);
       ordered[r]=keepOrder ? pools[r] : pools[r].sort(byScore);
     }
-    return {S,W,tiers,usedType,usable,ohMode,weaponNotes,rows:ordered};
+    return {S,W,cap,room,tiers,usedType,usable,ohMode,weaponNotes,rows:ordered};
   }
 
   const api={F,CLASS_BIT,MELEE,RANGED_OK,RELIC,SHIELD,DUAL,DUAL_SPECS,TWOHAND_SPECS,PAIR_OR_2H,ARMOR,ARMOR_ROWS,ROWS,
-    armorOK,armorTiers,rowsFor,weightsAt,score,rankRows};
+    armorOK,armorTiers,rowsFor,weightsAt,capAt,roomAt,score,rankRows};
   root.GearRank=api;
   if(typeof module==='object'&&module.exports) module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

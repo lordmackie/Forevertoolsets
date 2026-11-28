@@ -370,6 +370,14 @@ function E.evaluate(cls, talents, prof, opts)
   return out
 end
 
+-- the spec's caps from gear against the elite of its level (M.gear_cap); the level is the talents', as in E.evaluate
+function E.gear_cap(cls, talents, spec)
+  local points = 0
+  for _, v in pairs(talents) do points = points + v end
+  E.reset("elite", E.level_for(points), talents)
+  return M.gear_cap(cls, spec)
+end
+
 -- The Build Calculator: payload {cls = "Mage", role = "dps", talents = {name = rank}, gear = {{slot, equip, type, stats, speed}, ...}}
 -- -> the site's result table. mode "chart" is for the golden tests.
 function E.calculate(p, mode)
