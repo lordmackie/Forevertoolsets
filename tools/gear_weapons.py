@@ -13,6 +13,10 @@ usage: python tools/gear_weapons.py <out.json> [--data site/gear/data.json] [--m
            from run to run. It is always simulated while it is still an item, even outside the top 8/10 by score
            (owner's decision 11, model-fixes 04); if it is no longer an item, the best one wins.
            Only row 1 keeps the current pick; the other rows stay in damage order. Not with --chart.
+  --seen FILE  earlier #1 picks to simulate too, even outside the top 8/10 ({spec: {level: [[main-hand signature,
+           off-hand signature or null], ...]}}, as this script writes them). regen.py passes every #1 pick of the
+           run's earlier rounds (owner's decision 12, model-fixes 04), so a weapon that won once stays a candidate.
+           Those no longer an item are skipped. Only --current's pick is held by the margin.
   --chart  the DPS Charts' search instead: level 60 only, against the charts' level-63 boss (model MODE 'chart'),
            (Paladin tanks use Seal of Fury, as everywhere).
 Talents: each spec's 51-point chart build (tools/chart_builds.py), cut to the level's points in tree order.
@@ -77,7 +81,22 @@ def current_picks(path):
     return out
 
 
+def seen_picks(path):
+    """{(spec, level): [(main hand, off hand or None), ...]}: the --seen picks that are still items, as rows of D."""
+    if not path: return {}
+    first = {}
+    for it in D['items']: first.setdefault(json.dumps(sig(it)), it)
+    find = lambda s: None if s is None else first.get(json.dumps(s), False)
+    out = {}
+    for k, lv in json.load(open(path, encoding='utf-8')).items():
+        for L, prs in lv.items():
+            got = [(find(m), find(o)) for m, o in prs]
+            out[(k, int(L))] = [(m, o) for m, o in got if m not in (None, False) and o is not False]
+    return out
+
+
 CUR = current_picks(CURRENT)
+SEEN = {} if CHART else seen_picks(opt('--seen', None))
 out, t0 = {}, time.time()
 for key in SPECS:
     out[key] = {}
@@ -89,8 +108,10 @@ for key in SPECS:
         elif key in TWO: combos = [(w, None) for w in c['two'][:8]]
         elif key in TANK: combos = [(m, cur_oh) for m in c['mh'][:10]]
         else: combos = [(m, o) for m in c['mh'][:8] for o in c['oh'][:8] if m[G.name] != o[G.name]] + [(w, None) for w in c['two'][:8]]
-        cur = CUR.get((key, L))                           # the held #1 pick is always simulated, even outside the top 8/10
-        if cur and pair(*cur) not in {pair(m, o) for m, o in combos}: combos.append(cur)
+        cur = CUR.get((key, L))                           # the held #1 pick and the run's earlier #1 picks are always
+        have = {pair(m, o) for m, o in combos}            # simulated, even outside the top 8/10
+        for extra in ([cur] if cur else []) + SEEN.get((key, L), []):
+            if pair(*extra) not in have: combos.append(extra); have.add(pair(*extra))
         base = GR.bis(D, key, L)
 
         def swap(m, o):                                   # base gear with these weapons (stats swapped, no rescan)

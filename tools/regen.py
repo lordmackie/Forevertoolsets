@@ -200,12 +200,20 @@ WEIGHTS_BEFORE = os.path.join(REF, 'weights_before.json')
 
 def weights_round(data, work, rnd, current, pick=True):
     """One round of the weights stage on the data.json at `data` (rewritten in place); scratch files go to `work`.
-    `current` is the data.json whose #1 picks hold unless beaten by more than 0.5%. pick=False: weights only.
+    `current` is the data.json whose #1 picks hold unless beaten by more than 0.5%. Every #1 pick of the run's
+    earlier rounds (work/seen.json) is simulated too (decision 12). pick=False: weights only.
     Returns (stat_weights.py's output, wsim_tools.py's output)."""
     sw = run(py(tool('stat_weights.py'), data, '--write'), 'python tools/stat_weights.py --write  (about a minute)', cwd=work, capture=True)
     if not pick: return sw, ''
-    out = os.path.join(work, f'wsim{rnd}.json')
-    run(py(tool('gear_weapons.py'), out, '--data', data, '--current', current), 'python tools/gear_weapons.py  (about 20 s)', cwd=work, capture=True)
+    out, seen = os.path.join(work, f'wsim{rnd}.json'), os.path.join(work, 'seen.json')
+    if not os.path.exists(seen): open(seen, 'w', encoding='utf-8').write('{}')
+    run(py(tool('gear_weapons.py'), out, '--data', data, '--current', current, '--seen', seen), 'python tools/gear_weapons.py  (about 20 s)', cwd=work, capture=True)
+    S = json.load(open(seen, encoding='utf-8'))                  # every #1 pick of this run so far stays a candidate
+    for k, lv in json.load(open(out, encoding='utf-8')).items():
+        for L, rows in lv.items():
+            got = S.setdefault(k, {}).setdefault(L, [])
+            if rows and [rows[0][1], rows[0][2]] not in got: got.append([rows[0][1], rows[0][2]])
+    open(seen, 'w', encoding='utf-8').write(json.dumps(S))
     return sw, run(py(tool('wsim_tools.py'), 'write', data, out, data), 'python tools/wsim_tools.py write', cwd=work, capture=True).strip()
 
 
