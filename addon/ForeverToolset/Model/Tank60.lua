@@ -15,8 +15,9 @@ for _, kv in ipairs({ { "strength", 105 }, { "agility", 65 }, { "stamina", 100 }
   Py.set(T6.BASE, kv[1], kv[2])
 end
 T6.BASE_HP = 1381
--- BASE_MANA, BASE_MELEE_CRIT, AGI_PER_CRIT, BASE_SPELL_CRIT, INT_PER_SCRIT: set by apply_level from the paladin table
--- Paladin.lua passes (the model's BASE_MANA, MELEE_BASE_CRIT, AGI_CRIT, SPELL_CRIT); the crit values stay at level 60
+-- BASE_MANA, BASE_MELEE_CRIT, AGI_PER_CRIT, BASE_SPELL_CRIT, INT_PER_SCRIT, BASE_DODGE: set by apply_level from the paladin
+-- table Paladin.lua passes (the model's BASE_MANA, MELEE_BASE_CRIT, AGI_CRIT, SPELL_CRIT, BASE_DODGE); base dodge is flat
+-- at every level; the crit values stay at level 60
 -- (char_stats scales agility and intellect per 1% crit with the level)
 T6.KINGS = 1.10
 T6.DEVOTION = 735
@@ -103,7 +104,7 @@ function T6.defense_table(s, tal, tgt, hs_uptime, redoubt_uptime)
   local LEVEL = T6.LEVEL
   local d = (s.defense_skill - 5 * LEVEL) * 0.04 - tgt.skill_diff * 0.04
   local miss = 5 + d
-  local dodge = 0.65 + s.agility / T6.agi_per_pct() + s.dodge + d
+  local dodge = T6.BASE_DODGE + s.agility / T6.agi_per_pct() + s.dodge + d
   local parry = 5 + s.parry + tal.parry + d
   local block = 5 + s.block_rating + d + hs_uptime * T6.HOLY_SHIELD.block + redoubt_uptime * tal.redoubt
   local crit = max(0.0, 5 + tgt.skill_diff * 0.04 - (s.defense_skill - 5 * LEVEL) * 0.04)
@@ -245,12 +246,14 @@ local O = { BASE = deep(T6.BASE), HOLY_STRIKE = deep(T6.HOLY_STRIKE), HOLY_SHIEL
   JOTC = T6.JOTC, KINGS = T6.KINGS }
 local function update(t, src) for k, v in pairs(src) do t[k] = v end end
 
--- pal: the Paladin's level-60 BASE_MANA, BASE_MELEE_CRIT, AGI_PER_CRIT, BASE_SPELL_CRIT and INT_PER_SCRIT (model tables)
+-- pal: the Paladin's level-60 BASE_MANA, BASE_MELEE_CRIT, AGI_PER_CRIT, BASE_SPELL_CRIT and INT_PER_SCRIT, and its flat
+-- BASE_DODGE (model tables)
 function T6.apply_level(level, R, lin, pal)
   if O.BASE_MANA == nil then O.BASE_MANA = pal.BASE_MANA end
   T6.LEVEL = level
   T6.BASE_MELEE_CRIT, T6.AGI_PER_CRIT = pal.BASE_MELEE_CRIT, pal.AGI_PER_CRIT
   T6.BASE_SPELL_CRIT, T6.INT_PER_SCRIT = pal.BASE_SPELL_CRIT, pal.INT_PER_SCRIT
+  T6.BASE_DODGE = pal.BASE_DODGE
   for k_, t in pairs(T6.TARGETS) do
     for k in pairs(t) do t[k] = nil end
     update(t, O.TARGETS[k_])

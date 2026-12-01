@@ -14,11 +14,13 @@ import json, math, re, copy
 
 BASE = dict(strength=105, agility=65, stamina=100, intellect=70, spirit=82)   # Human paladin, level 60
 BASE_HP = 1381
-# set by apply_level from the paladin table model.py passes (model's BASE_MANA, MELEE_BASE_CRIT, AGI_CRIT, SPELL_CRIT);
+# set by apply_level from the paladin table model.py passes (model's BASE_MANA, MELEE_BASE_CRIT, AGI_CRIT, SPELL_CRIT,
+# BASE_DODGE); base dodge is flat at every level;
 # the crit values stay at level 60 (char_stats scales agility and intellect per 1% crit with the level)
 BASE_MANA = None
 BASE_MELEE_CRIT = AGI_PER_CRIT = None
 BASE_SPELL_CRIT = INT_PER_SCRIT = None
+BASE_DODGE = None
 KINGS = 1.10
 DEVOTION = 735                     # Devotion Aura rank 7
 
@@ -94,7 +96,7 @@ def defense_table(s, tal, tgt, hs_uptime, redoubt_uptime):
     """Attack table of the mob hitting the tank (one roll). Returns fractions and damage-taken numbers."""
     d = (s['defense_skill'] - 5 * LEVEL) * 0.04 - tgt['skill_diff'] * 0.04
     miss = 5 + d
-    dodge = 0.65 + s['agility'] / agi_per_pct() + s['dodge'] + d
+    dodge = BASE_DODGE + s['agility'] / agi_per_pct() + s['dodge'] + d
     parry = 5 + s['parry'] + tal['parry'] + d
     block = 5 + s['block_rating'] + d + hs_uptime * HOLY_SHIELD['block'] + redoubt_uptime * tal['redoubt']
     crit = max(0.0, 5 + tgt['skill_diff'] * 0.04 - (s['defense_skill'] - 5 * LEVEL) * 0.04)
@@ -334,8 +336,8 @@ MODE = 'elite'     # set by model.py: 'elite' makes the single target an elite o
 
 def apply_level(level, R, lin, pal):
     """Rescale the level-60 constants to `level` (pal: the Paladin's level-60 BASE_MANA, BASE_MELEE_CRIT, AGI_PER_CRIT,
-    BASE_SPELL_CRIT and INT_PER_SCRIT, from model.py's tables)."""
-    global _ORIG, LEVEL, BASE_HP, BASE_MANA, BASE_MELEE_CRIT, AGI_PER_CRIT, BASE_SPELL_CRIT, INT_PER_SCRIT, DEVOTION, JUDGE_MANA, JOTC_MANA, JOTC, KINGS, HS_ON, J_ON, RF_ON
+    BASE_SPELL_CRIT and INT_PER_SCRIT, and its flat BASE_DODGE, from model.py's tables)."""
+    global _ORIG, LEVEL, BASE_HP, BASE_MANA, BASE_MELEE_CRIT, AGI_PER_CRIT, BASE_SPELL_CRIT, INT_PER_SCRIT, BASE_DODGE, DEVOTION, JUDGE_MANA, JOTC_MANA, JOTC, KINGS, HS_ON, J_ON, RF_ON
     if _ORIG is None:
         _ORIG = copy.deepcopy(dict(BASE=BASE, HOLY_STRIKE=HOLY_STRIKE, HOLY_SHIELD=HOLY_SHIELD, CONSEC=CONSEC, SEALS=SEALS,
                                    BASE_HP=BASE_HP, BASE_MANA=pal['BASE_MANA'], DEVOTION=DEVOTION, TARGETS=TARGETS,
@@ -344,6 +346,7 @@ def apply_level(level, R, lin, pal):
     LEVEL = level
     BASE_MELEE_CRIT, AGI_PER_CRIT = pal['BASE_MELEE_CRIT'], pal['AGI_PER_CRIT']
     BASE_SPELL_CRIT, INT_PER_SCRIT = pal['BASE_SPELL_CRIT'], pal['INT_PER_SCRIT']
+    BASE_DODGE = pal['BASE_DODGE']
     for k_ in TARGETS: TARGETS[k_].clear(); TARGETS[k_].update(O['TARGETS'][k_])
     p = lambda n, m='amt', talent=False: R(n, m, 'paladin', talent)
     HS_ON, J_ON, RF_ON = p('Holy Strike', 'avail') > 0, p('Judgement', 'avail') > 0, p('Righteous Fury', 'avail') > 0
