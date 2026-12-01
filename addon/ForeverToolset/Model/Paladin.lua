@@ -5,10 +5,12 @@ local M, Py = ns.Model, ns.Py
 local truthy, b2n, iff = Py.truthy, Py.b, Py.iff
 local R6, T6 = ns.Ret60, ns.Tank60
 
--- The Paladin's level-60 base mana and crit constants from the model's tables, for Ret60/Tank60.apply_level
+-- The Paladin's level-60 base mana and crit constants and its base dodge from the model's tables, for
+-- Ret60/Tank60.apply_level
 function M.paladin_consts()
   return { BASE_MANA = M.BASE_MANA.Paladin, BASE_MELEE_CRIT = M.MELEE_BASE_CRIT.Paladin, AGI_PER_CRIT = M.AGI_CRIT.Paladin,
-    BASE_SPELL_CRIT = M.SPELL_CRIT.Paladin[1], INT_PER_SCRIT = M.SPELL_CRIT.Paladin[2] }
+    BASE_SPELL_CRIT = M.SPELL_CRIT.Paladin[1], INT_PER_SCRIT = M.SPELL_CRIT.Paladin[2],
+    BASE_DODGE = M.BASE_DODGE.Paladin }
 end
 
 local function prep_tank()
