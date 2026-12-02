@@ -89,7 +89,7 @@ Builds a character the way you would in game and works out what it does: **DPS f
 - **Burst AoE DPS:** total damage to four elites of your level in a 30-second pull, starting with full mana, as if you drank before it.
 - **Sustained AoE DPS:** the same pull repeated without drinking. One mana bar plus regeneration has to last 2 minutes of pulls (and a Warlock's Life Tap health likewise). Mana-hungry casters drop the most here.
 - **The rotation behind each number.** Select any of the result boxes (single-target, burst AoE, sustained AoE, and the threat boxes for tanks) to see the rotation used for that number, with a bar for each ability's damage or threat.
-- **Tanks:** single-target and AoE threat per second. The rotation is played for threat, and the DPS shown is that rotation's damage. Paladin tanks use Seal of Fury once they learn it.
+- **Tanks:** single-target and AoE threat per second. The rotation is played for threat, and the DPS shown is that rotation's damage. Paladin tanks use Seal of Fury once they learn it. Warrior and Bear tanks gain Rage from the hits they take, as Forever does it: your armor doesn't matter, but misses, dodges and parries give none, so more avoidance means a little less Rage. A Warrior's Revenge needs a block, dodge or parry first, and Shield Block can buy the missing ones.
 - **Healers:** healing per second, casting non-stop on one target, and how long until they run out of mana.
 - **Your character sheet:** your unbuffed stats, like the in-game sheet with buffs off, next to the stats the model actually uses (your own buffs, forms, target debuffs and fight averages).
 
@@ -148,7 +148,7 @@ They use the same models. The charts fight a **level-63 raid boss** for single t
 ## Data and credits
 
 - Item, spell and talent data, and the item and talent icons: [Wowhead – WoW Forever](https://www.wowhead.com/forever/items). Items were pulled on Nov 19, 2026. Their stats were checked against Wowhead's live item tooltips on Nov 25, which added the stats of the crafted Tier 1 sets.
-- Rage and Feral scaling values: the [wowsims WoW Forever simulator](https://github.com/wowsims/forever).
+- Rage and Feral scaling values: the [wowsims WoW Forever simulator](https://github.com/wowsims/forever). Rage from hits taken: Blizzard's October 8 beta note gives the rule's range and wowsims the values, checked in game with a level-16 Bear.
 - Profession skill levels, where Wowhead lacks them: wowtbc.gg's profession guides.
 - The Gear Finder's stat-weight simulation code is linked from its "How the ranking works" section.
 

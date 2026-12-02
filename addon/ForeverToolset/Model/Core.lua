@@ -32,11 +32,10 @@ M.MODE = "elite"
 function M.set_level(level)
   M.LV = level
   local LV = level
-  M.RAGE_C = 0.0091107836 * LV * LV + 3.225598133 * LV + 4.2652911
   local T = M.TGT
   for k in pairs(T) do T[k] = nil end
-  T.boss = { miss = 9, dodge = 6.5, parry = 14, glance = 0.40, gm = 0.65, sup = 1.8, smiss = 17, armor = 3731 * (LV + 3) / 63, n = 1, skill_diff = 15 }
-  T.aoe = { miss = 5, dodge = 5, parry = 5, glance = 0.10, gm = 0.95, sup = 0, smiss = 4, armor = 3400 * LV / 60, n = 4, skill_diff = 0 }
+  T.boss = { miss = 9, dodge = 6.5, parry = 14, glance = 0.40, gm = 0.65, sup = 1.8, smiss = 17, armor = 3731 * (LV + 3) / 63, n = 1, skill_diff = 15, level = LV + 3 }
+  T.aoe = { miss = 5, dodge = 5, parry = 5, glance = 0.10, gm = 0.95, sup = 0, smiss = 4, armor = 3400 * LV / 60, n = 4, skill_diff = 0, level = LV }
   T.elite1 = Py.copy(T.aoe, { n = 1 })
   if M.MODE ~= "chart" then T.boss = Py.copy(T.elite1) end
   M.INC1 = iff(M.MODE == "chart", 2500, 1000)
@@ -96,6 +95,7 @@ M.BASE = D.model.BASE
 M.AGI_CRIT = D.model.AGI_CRIT
 M.MELEE_BASE_CRIT = D.model.MELEE_BASE_CRIT
 M.BASE_DODGE = D.model.BASE_DODGE
+M.RAGE_TAKEN_ARMOR = D.model.RAGE_TAKEN_ARMOR   -- {attacker level, assumed armor reduction} for rage from hits taken
 M.SPELL_CRIT = D.model.SPELL_CRIT
 M.AMMO_DPS = D.model.AMMO_DPS
 
@@ -122,6 +122,45 @@ function M.up(dur, cd)
   return min(1.0, dur * ceil(M.FIGHT / cd) / M.FIGHT)
 end
 
+function M.rage_conversion(level)
+  return 0.0091107836 * level * level + 3.225598133 * level + 4.2652911
+end
+
+-- The armor reduction the game assumes for rage from a melee hit taken from an attacker of this level (RAGE_TAKEN_ARMOR)
+function M.rage_taken_armor(level)
+  local rows = M.RAGE_TAKEN_ARMOR
+  if level <= rows[1][1] then return rows[1][2] end
+  for i = 2, #rows do
+    if level <= rows[i][1] then
+      local lo, hi = rows[i - 1], rows[i]
+      return lo[2] + (hi[2] - lo[2]) * (level - lo[1]) / (hi[1] - lo[1])
+    end
+  end
+  return rows[#rows][2]
+end
+
+-- Attack table of the mob t hitting a Warrior or Bear tank (one roll), as fractions
+function M.tank_hits(t, defense, dodge, parry, block)
+  local sd = t.skill_diff * 0.04
+  local d = (defense - 5 * M.LV) * 0.04
+  local order = { { "miss", 5 + d - sd }, { "dodge", dodge - sd }, { "parry", parry - sd }, { "block", block - sd },
+    { "crit", max(0.0, 5 - d + sd) }, { "crush", iff(t.level - M.LV >= 3, 15.0, 0.0) } }
+  local left, tb = 100.0, {}
+  for _, kx in ipairs(order) do
+    local x = max(0.0, min(kx[2], left)); tb[kx[1]] = x / 100; left = left - x
+  end
+  tb.hit = left / 100
+  return tb
+end
+
+-- Rage per second a tank gains from the melee hits it takes (see model.py rage_taken)
+function M.rage_taken(t, tname, tb, dmg_taken)
+  dmg_taken = dmg_taken or 1.0
+  local inc = iff(tname == "boss", M.INC1, 4 * 1000) * M.lin(1.5) * dmg_taken
+  local out = tb.hit + tb.block + 2 * tb.crit + 1.5 * tb.crush
+  return 2.5 * (1 - M.rage_taken_armor(t.level)) * inc * out / M.rage_conversion(t.level)
+end
+
 function M.armor_mult(t, ignore)
   local a = t.armor * (1 - (ignore or 0.0))
   return 1 - a / (a + 400 + 85 * M.LV)
@@ -131,7 +170,7 @@ end
 local STAT_KEYS = { "strength", "agility", "stamina", "intellect", "spirit", "attack_power", "ranged_attack_power",
   "feral_attack_power", "crit", "hit", "haste", "expertise", "spell_power", "spell_damage", "spell_healing", "fire_damage",
   "frost_damage", "shadow_damage", "nature_damage", "arcane_damage", "holy_damage", "mp5", "block", "weapon_dps", "ranged_dps",
-  "dodge", "defense" }
+  "dodge", "defense", "parry", "block_rating" }
 local BASE_KEYS = { "strength", "agility", "stamina", "intellect", "spirit" }
 
 function M.char(key, extra)
