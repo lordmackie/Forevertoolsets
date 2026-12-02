@@ -229,10 +229,11 @@ local function druid(key, tname, tps)
   local function att(cost) return cost * (land + 0.2 * (1 - land)) end
   local white_hit = nd * wm * arm * (1 + nat)
   local rage_sw = 4.5 * 2.5 * (Mt.land_w + csh)
-  local rage = (2.5 * iff(tname == "boss", M.INC1, 4 * 1000) * M.lin(1.5) * 0.45 / M.RAGE_C)
   local in_swings = iff(tname == "boss", 1, 4) / 2.0
-  -- Dodge (for Natural Reaction only): the sheet's (bear_defense), less the attacker's skill term; see model.py
-  local dodge = (v.dodge - t.skill_diff * 0.04) / 100
+  -- the attack table from the sheet's defense skill and dodge (bear_defense); rage from the hits taken: see model.py
+  local tb = M.tank_hits(t, v.defense, v.dodge, 0.0, 0.0)
+  local rage = M.rage_taken(t, tname, tb)
+  local dodge = tb.dodge
   rage = rage + in_swings * dodge * 5 * T("Natural Reaction", 0) / 5
   rage = rage + 20 / 60 * R("Enrage", "avail")
   local bf_rage = 5 * T("Blood Frenzy", 0) / 2

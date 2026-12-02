@@ -11,6 +11,19 @@ local function vsum(d)
   return Py.sum(xs)
 end
 
+-- The Protection Warrior's defense skill, and dodge, parry and block in percent against a mob of your level, block value:
+-- see model.py's warrior_defense.
+local function warrior_defense(s, T)
+  local defense = 5 * M.LV + s.defense + 4 * T("Anticipation", 0)
+  local d = (defense - 5 * M.LV) * 0.04
+  local shield = truthy(s.g.shield)
+  return { defense = defense,
+    dodge = Py.get(M.BASE_DODGE, "Warrior", 0) + s.agility / M.agi_per_pct("Warrior") + s.dodge + d,
+    parry = 5 + s.parry + T("Deflection", 0) + d,
+    block = iff(shield, 5 + s.block_rating + T("Shield Specialization", 0) + d, 0.0),
+    block_value = s.block + s.strength / 20 }
+end
+
 -- The Warrior's stats step (see M.stats): Battle Shout; attack power, melee crit (Cruelty, Weaponmaster) and hit
 local function warrior_stats(key, buffs)
   if buffs == nil then buffs = true end
@@ -18,8 +31,14 @@ local function warrior_stats(key, buffs)
   if buffs then s.attack_power = s.attack_power + 241 * R("Battle Shout", nil, "warrior") end   -- Battle Shout (self)
   local T = M.Tget(s.tal); local w = s.g.mh
   local wm_ = truthy(T("Weaponmaster"))
-  return s, { ap = M.attack_power(s), mcrit = M.melee_crit(s, T("Cruelty", 0) + iff(wm_ and (w.type == "Axe" or w.type == "Polearm"), 5, 0)),
+  local v = { ap = M.attack_power(s), mcrit = M.melee_crit(s, T("Cruelty", 0) + iff(wm_ and (w.type == "Axe" or w.type == "Polearm"), 5, 0)),
     hit = s.hit, reads = M.MELEE_READS }
+  if key == "protection-warrior" then
+    local d = warrior_defense(s, T)
+    v.defense = d.defense; v.dodge = d.dodge; v.parry = d.parry; v.block = d.block; v.block_value = d.block_value
+    v.reads = M.cat(M.MELEE_READS, { "defense", "dodge", "parry", "block", "block_value" })
+  end
+  return s, v
 end
 
 local function warrior(key, tname, tps, sunder)
@@ -92,14 +111,23 @@ local function warrior(key, tname, tps, sunder)
   rage = rage + (iff(truthy(T("Anger Management")), 1 / 3, 0) + 20 / 60 * R("Bloodrage", "avail"))
   if truthy(T("Reckless Swings")) then rage = rage + 20 / 15 end
   if truthy(T("Improved Berserker Rage")) then rage = rage + 10 / 30 end
+  local shield = truthy(g.shield)
+  local rev_rate, sb_rate, unscaled_rage = 1 / 5, 0.0, 0.0
   if prot then
-    rage = rage + 2.5 * iff(tname == "boss", M.INC1, 4 * 1000) * M.lin(1.5) * 0.45 / M.RAGE_C
-    rage = rage + 5 * 0.25 * iff(tname == "boss", 1, 4) * (T("Shield Specialization", 0) / 5) / 2.0
+    -- rage from hits taken, Shield Specialization, Master of Defense, Revenge's triggers: see model.py
+    local in_sw = iff(tname == "boss", 1, 4) / 2.0
+    local tb = M.tank_hits(t, v.defense, v.dodge, v.parry, v.block)
+    rage = rage + M.rage_taken(t, tname, tb, iff(defensive, 0.9, 1.0))
+    unscaled_rage = in_sw * (tb.block * 5 * T("Shield Specialization", 0) / 5
+      + (tb.dodge + tb.parry) * 5 * T("Master of Defense", 0) / 2 * b2n(shield))
+    rage = rage + unscaled_rage
+    local trig = in_sw * (tb.block + tb.dodge + tb.parry)
+    if trig > 0 then rev_rate = 1 / (5 + exp(-5 * trig) / trig) else rev_rate = 0.0 end
+    if shield and truthy(R("Shield Block", "avail")) then sb_rate = 1 / 5 - rev_rate else sb_rate = 0.0 end
   end
   local ym = Mt:yellow(cm_ab, Mt.crit + crit_reck)
   -- ---- abilities: {name, dmg per use, extra, rage, rate cap /s} ----
   local abil = {}
-  local shield = truthy(g.shield)
   if truthy(T("Mortal Strike")) then abil[#abil + 1] = { "Mortal Strike", (wn + 160 * R("Mortal Strike", nil, nil, true)) * arm * ym, 0, 30, 1 / 6 } end
   if truthy(T("Bloodthirst")) then abil[#abil + 1] = { "Bloodthirst", (0.45 * ap + 48 * R("Bloodthirst", nil, nil, true)) * arm * ym, 0, 30, 1 / 6 } end
   if truthy(T("Shield Slam")) and shield then
@@ -112,7 +140,9 @@ local function warrior(key, tname, tps, sunder)
       * Mt:yellow(cm_ab, Mt.crit + 0.25 * T("Improved Overpower", 0) + crit_reck, true), 0, 5, op_rate }
   end
   if stance == "defensive" and truthy(R("Revenge", "avail")) then
-    abil[#abil + 1] = { "Revenge", (153 * R("Revenge") + 0.25 * ap) * (1 + 0.20 * T("Improved Revenge", 0)) * arm * ym, 0, 5, 1 / 5 }
+    local rev = (153 * R("Revenge") + 0.25 * ap) * (1 + 0.20 * T("Improved Revenge", 0)) * arm * ym
+    abil[#abil + 1] = { "Revenge", rev, 0, 5, rev_rate }
+    if sb_rate > 0 then abil[#abil + 1] = { "Revenge (after Shield Block)", rev, 0, 5 + 10, sb_rate } end
   end
   if stance == "berserker" and truthy(R("Whirlwind", "avail")) then
     local ww_cd = 10 - T("Improved Whirlwind", 0)
@@ -161,7 +191,7 @@ local function warrior(key, tname, tps, sunder)
     local items = {}
     for _, a in ipairs(abil) do
       local name, dmg, cost, rate = a[1], a[2], a[4], a[5]
-      local val = iff(name == "Revenge", 2.25 * dmg, dmg) * dmg_mult
+      local val = iff(name:sub(1, 7) == "Revenge", 2.25 * dmg, dmg) * dmg_mult
       if name == "Shield Slam" then val = dmg * dmg_mult + 255 * R("Shield Slam", nil, nil, true) * land end
       items[#items + 1] = { name = name, val = val * S, dmg = dmg * dmg_mult, cost = max(0, cost - focused), cap = rate, gcd = 1.5 }
     end
@@ -195,8 +225,8 @@ local function warrior(key, tname, tps, sunder)
     for _, it in ipairs(items) do
       if r[it.name] > 1e-9 then Py.set(th, it.name, r[it.name] * it.val) end
     end
-    local unscaled = 5 * (20 / 60 * b2n(K("Bloodrage")) + 5 * 0.25 * iff(tname == "boss", 1, 4) * (T("Shield Specialization", 0) / 5) / 2.0)
-    Py.set(th, "Rage gained (Bloodrage, Shield Specialization)", unscaled)
+    local unscaled = 5 * (20 / 60 * b2n(K("Bloodrage")) + unscaled_rage)
+    Py.set(th, "Rage gained (Bloodrage, Shield Specialization, Master of Defense)", unscaled)
     return vsum(th), th
   end
   -- Rage and global cooldowns go to the abilities that give the most damage (linear program)

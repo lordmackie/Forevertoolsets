@@ -42,12 +42,11 @@ MODE = 'elite'      # calculator: the single target is one elite of your level. 
 def set_level(level):
     """Level-dependent targets. Calculator: one elite of your level (single target) and four of them (AoE).
     MODE 'chart' keeps the DPS Charts' raid boss 3 levels above you for the single target."""
-    global LV, RAGE_C, INC1
+    global LV, INC1
     LV = level
-    RAGE_C = 0.0091107836 * LV * LV + 3.225598133 * LV + 4.2652911
     TGT.clear()
-    TGT['boss'] = dict(miss=9, dodge=6.5, parry=14, glance=0.40, gm=0.65, sup=1.8, smiss=17, armor=3731 * (LV + 3) / 63, n=1, skill_diff=15)
-    TGT['aoe'] = dict(miss=5, dodge=5, parry=5, glance=0.10, gm=0.95, sup=0, smiss=4, armor=3400 * LV / 60, n=4, skill_diff=0)
+    TGT['boss'] = dict(miss=9, dodge=6.5, parry=14, glance=0.40, gm=0.65, sup=1.8, smiss=17, armor=3731 * (LV + 3) / 63, n=1, skill_diff=15, level=LV + 3)
+    TGT['aoe'] = dict(miss=5, dodge=5, parry=5, glance=0.10, gm=0.95, sup=0, smiss=4, armor=3400 * LV / 60, n=4, skill_diff=0, level=LV)
     TGT['elite1'] = dict(TGT['aoe'], n=1)      # one of the four elites: the single-target rotation in the AoE pull
     if MODE != 'chart': TGT['boss'] = dict(TGT['elite1'])
     INC1 = 2500 if MODE == 'chart' else 1000      # damage a single target deals to a tank per second (before level scaling)
@@ -101,6 +100,7 @@ BASE = TABLES['BASE']                       # class -> (strength, agility, stami
 AGI_CRIT = TABLES['AGI_CRIT']
 MELEE_BASE_CRIT = TABLES['MELEE_BASE_CRIT']
 BASE_DODGE = TABLES['BASE_DODGE']         # class -> base dodge %, flat at every level
+RAGE_TAKEN_ARMOR = TABLES['RAGE_TAKEN_ARMOR']   # [attacker level, assumed armor reduction] for rage from hits taken
 SPELL_CRIT = TABLES['SPELL_CRIT']           # class -> (base %, intellect per 1%)
 AMMO_DPS = TABLES['AMMO_DPS']               # Thorium-grade ammunition (Classic)
 
@@ -129,6 +129,54 @@ def up(dur, cd):
     return min(1.0, dur * math.ceil(FIGHT / cd) / FIGHT)
 
 
+def rage_conversion(level):
+    """The rage conversion value c at a level (Classic formula; Forever keeps it)."""
+    return 0.0091107836 * level * level + 3.225598133 * level + 4.2652911
+
+
+def rage_taken_armor(level):
+    """The armor reduction A the game assumes, in place of the tank's own, for rage from a melee hit taken from an attacker
+    of this level: tables.json RAGE_TAKEN_ARMOR, [level, A] rows, linear between them and flat past both ends."""
+    rows = RAGE_TAKEN_ARMOR
+    if level <= rows[0][0]: return rows[0][1]
+    for i in range(1, len(rows)):
+        if level <= rows[i][0]:
+            lo, hi = rows[i - 1], rows[i]
+            return lo[1] + (hi[1] - lo[1]) * (level - lo[0]) / (hi[0] - lo[0])
+    return rows[-1][1]
+
+
+def tank_hits(t, defense, dodge, parry, block):
+    """Attack table of the mob t hitting a Warrior or Bear tank (one roll), as fractions: miss, dodge, parry, block, crit,
+    crush, hit. defense: the tank's defense skill; dodge, parry, block: percent against a mob of your level, defense skill
+    already in. The attacker's weapon skill above 5 x level (t['skill_diff'], the chart boss: 15) takes 0.04% per point off
+    miss, dodge, parry and block and adds it to its crit; a mob 3 or more levels above crushes 15% (Classic table, as
+    tank60.defense_table)."""
+    sd = t['skill_diff'] * 0.04
+    d = (defense - 5 * LV) * 0.04
+    order = [('miss', 5 + d - sd), ('dodge', dodge - sd), ('parry', parry - sd), ('block', block - sd),
+             ('crit', max(0.0, 5 - d + sd)), ('crush', 15.0 if t['level'] - LV >= 3 else 0.0)]
+    left, tb = 100.0, {}
+    for k, x in order:
+        x = max(0.0, min(x, left)); tb[k] = x / 100; left -= x
+    tb['hit'] = left / 100
+    return tb
+
+
+def rage_taken(t, tname, tb, dmg_taken=1.0):
+    """Rage per second a tank gains from the melee hits it takes (Forever, Oct 8 2026 beta build note; wowsims Forever
+    sim/core/rage.go, commit 81cd490; checked in game, a level-16 Bear: 18 rage, 17.97 predicted). Each landed hit gives
+    2.5 x (1 - A) x its damage / c, the damage after damage taken multipliers (dmg_taken: Defensive Stance 0.9) and before
+    armor, block and absorbs; A and c at the attacker's level; the tank's own armor, health and level play no part. Misses,
+    dodges and parries give none (dodges and misses checked in game); a crit counts double, a crushing blow 1.5 x. A
+    partly blocked hit gives its full rage (wowsims, not checked in game); a fully blocked one would give none, but no
+    hit of the model's mobs is that small. Incoming damage: INC1 per second from the single target, 1,000 from each of
+    the four elites, before armor, scaled with the level."""
+    inc = (INC1 if tname == 'boss' else 4 * 1000) * lin(1.5) * dmg_taken
+    out = tb['hit'] + tb['block'] + 2 * tb['crit'] + 1.5 * tb['crush']
+    return 2.5 * (1 - rage_taken_armor(t['level'])) * inc * out / rage_conversion(t['level'])
+
+
 def armor_mult(t, ignore=0.0):
     a = t['armor'] * (1 - ignore)
     return 1 - a / (a + 400 + 85 * LV)
@@ -142,7 +190,7 @@ def char(key, extra=None):
     s = {k: 0.0 for k in ('strength', 'agility', 'stamina', 'intellect', 'spirit', 'attack_power', 'ranged_attack_power',
                           'feral_attack_power', 'crit', 'hit', 'haste', 'expertise', 'spell_power', 'spell_damage',
                           'spell_healing', 'fire_damage', 'frost_damage', 'shadow_damage', 'nature_damage', 'arcane_damage',
-                          'holy_damage', 'mp5', 'block', 'weapon_dps', 'ranged_dps', 'dodge', 'defense')}
+                          'holy_damage', 'mp5', 'block', 'weapon_dps', 'ranged_dps', 'dodge', 'defense', 'parry', 'block_rating')}
     for k, v in zip(('strength', 'agility', 'stamina', 'intellect', 'spirit'), BASE[cls]):
         s[k] += 20 + (v - 20) * (LV - 1) / 59                 # base stats grow from about 20 at level 1
     for k, v in g['stats'].items():
@@ -318,8 +366,28 @@ def warrior_stats(key, buffs=True):
     s = char(key)
     if buffs: s['attack_power'] += 241 * R('Battle Shout', cls='warrior')          # Battle Shout (self)
     T = s['tal'].get; w = s['g']['mh']
-    return s, dict(ap=attack_power(s), mcrit=melee_crit(s, T('Cruelty', 0) + (5 if T('Weaponmaster') and w['type'] in ('Axe', 'Polearm') else 0)),
-                   hit=s['hit'], reads=MELEE_READS)
+    v = dict(ap=attack_power(s), mcrit=melee_crit(s, T('Cruelty', 0) + (5 if T('Weaponmaster') and w['type'] in ('Axe', 'Polearm') else 0)),
+             hit=s['hit'], reads=MELEE_READS)
+    if key == 'protection-warrior':
+        v.update(warrior_defense(s, T))
+        v['reads'] = MELEE_READS + ('defense', 'dodge', 'parry', 'block', 'block_value')
+    return s, v
+
+
+def warrior_defense(s, T):
+    """The Protection Warrior's defense skill (5 x level + gear defense + 4 per point of Anticipation) and its dodge, parry
+    and block in percent against a mob of your level, each with 0.04% per point of defense skill above 5 x level: dodge from
+    agility and gear (no base dodge: wowsims Forever's ClassBaseDodge has no Warrior), parry 5% + gear + Deflection 1% a
+    rank, block 5% + gear block rating + Shield Specialization 1% a rank, with a shield only. Block value: gear + strength / 20.
+    No racial dodge."""
+    defense = 5 * LV + s['defense'] + 4 * T('Anticipation', 0)
+    d = (defense - 5 * LV) * 0.04
+    shield = bool(s['g'].get('shield'))
+    return dict(defense=defense,
+                dodge=BASE_DODGE.get('Warrior', 0) + s['agility'] / agi_per_pct('Warrior') + s['dodge'] + d,
+                parry=5 + s['parry'] + T('Deflection', 0) + d,
+                block=(5 + s['block_rating'] + T('Shield Specialization', 0) + d) if shield else 0.0,
+                block_value=s['block'] + s['strength'] / 20)
 
 
 def warrior(key, tname, tps=False, sunder=False):
@@ -390,13 +458,29 @@ def warrior(key, tname, tps=False, sunder=False):
     rage += (1 / 3 if T('Anger Management') else 0) + 20 / 60 * R('Bloodrage', 'avail')   # Bloodrage
     if T('Reckless Swings'): rage += 20 / 15
     if T('Improved Berserker Rage'): rage += 10 / 30
-    if prot:   # damage taken: boss swings 5,000 every 2 s, roughly 55% mitigated / avoided for a geared tank
-        rage += 2.5 * (INC1 if tname == 'boss' else 4 * 1000) * lin(1.5) * 0.45 / RAGE_C
-        rage += 5 * 0.25 * (1 if tname == 'boss' else 4) * (T('Shield Specialization', 0) / 5) / 2.0
+    shield = bool(g.get('shield'))
+    rev_rate, sb_rate, unscaled_rage = 1 / 5, 0.0, 0.0
+    if prot:
+        # Rage from the hits taken (rage_taken: the attacker's swings every 2 s against the tank's own attack table;
+        # Defensive Stance's 10% less damage taken also lowers it, wowsims' reading, not checked in game). Shield
+        # Specialization: 5 Rage per block at 20% a rank; Master of Defense: 5 Rage per dodge or parry at 50% a rank, with a
+        # shield (wowsims). Neither is raised by the stance's threat.
+        in_sw = (1 if tname == 'boss' else 4) / 2.0
+        tb = tank_hits(t, v['defense'], v['dodge'], v['parry'], v['block'])
+        rage += rage_taken(t, tname, tb, 0.9 if defensive else 1.0)
+        unscaled_rage = in_sw * (tb['block'] * 5 * T('Shield Specialization', 0) / 5
+                                 + (tb['dodge'] + tb['parry']) * 5 * T('Master of Defense', 0) / 2 * shield)
+        rage += unscaled_rage
+        # Revenge needs a block, dodge or parry since its last use (Forever game data: 5 s cooldown, 5 s window, 5 Rage):
+        # used on cooldown when one came in time, else at the next one: 1 / (5 + e^(-5 r) / r) a second, r the triggers a
+        # second. Shield Block (10 Rage, 5 s cooldown, off the GCD, 75% block for 2 blocks) buys the missing ones: the
+        # rotation may pay its Rage for each Revenge up to one per 5 s. It adds no threat of its own; Taunt adds none.
+        trig = in_sw * (tb['block'] + tb['dodge'] + tb['parry'])
+        rev_rate = 1 / (5 + math.exp(-5 * trig) / trig) if trig > 0 else 0.0
+        sb_rate = (1 / 5 - rev_rate) if shield and R('Shield Block', 'avail') else 0.0
     ym = M.yellow(cm_ab, M.crit + crit_reck)
     # ---- abilities: (name, dmg per use vs primary, extra targets dmg, rage, rate cap /s, gcd) ----
     abil = []
-    shield = bool(g.get('shield'))
     # abilities the character has (talents and level), in priority order; stance-only abilities by stance
     if T('Mortal Strike'): abil.append(('Mortal Strike', (wn + 160 * R('Mortal Strike', talent=True)) * arm * ym, 0, 30, 1 / 6))
     if T('Bloodthirst'): abil.append(('Bloodthirst', (0.45 * ap + 48 * R('Bloodthirst', talent=True)) * arm * ym, 0, 30, 1 / 6))
@@ -407,7 +491,9 @@ def warrior(key, tname, tps=False, sunder=False):
         op_rate = min(1 / 5, swings * M.land_w * 0.2 * T('Bloodthrill', 0) / 2 + swings * M.dodge)
         abil.append(('Overpower', (wn + 35 * R('Overpower')) * arm * M.yellow(cm_ab, M.crit + 0.25 * T('Improved Overpower', 0) + crit_reck, cant_dodge=True), 0, 5, op_rate))
     if stance == 'defensive' and R('Revenge', 'avail'):
-        abil.append(('Revenge', (153 * R('Revenge') + 0.25 * ap) * (1 + 0.20 * T('Improved Revenge', 0)) * arm * ym, 0, 5, 1 / 5))
+        rev = (153 * R('Revenge') + 0.25 * ap) * (1 + 0.20 * T('Improved Revenge', 0)) * arm * ym
+        abil.append(('Revenge', rev, 0, 5, rev_rate))
+        if sb_rate > 0: abil.append(('Revenge (after Shield Block)', rev, 0, 5 + 10, sb_rate))
     if stance == 'berserker' and R('Whirlwind', 'avail'):
         ww_cd = 10 - T('Improved Whirlwind', 0)
         both = wn + (own if oh else 0)                                         # Whirlwind: both weapons (Forever)
@@ -436,13 +522,13 @@ def warrior(key, tname, tps=False, sunder=False):
         # Threat (wowsims Forever data): Defensive Stance +80% and Defiance +20% with a shield, added together.
         # Shield Slam = damage + 255, Revenge = 2.25 x damage, Sunder Armor = 206 + 5% of attack power (no damage),
         # Heroic Strike = damage + 150, Cleave = damage + 96 split over its targets, Thunder Clap = damage,
-        # Demoralizing Shout = 43 per target hit. Rage from Bloodrage and Shield Specialization gives 5 threat each,
+        # Demoralizing Shout = 43 per target hit. Rage from Bloodrage, Shield Specialization and Master of Defense gives 5 threat each,
         # not raised by the stance. Abilities are chosen for the most threat per second the Rage and GCD allow.
         S = 1 + (0.80 + 0.2 * T('Defiance', 0) / 3 if defensive else 0)     # no stance bonus before Defensive Stance (level 10)
         land = M.land_y
         items = []
         for name, dmg, _, cost, rate in abil:
-            val = {'Revenge': 2.25 * dmg}.get(name, dmg) * dmg_mult
+            val = (2.25 * dmg if name.startswith('Revenge') else dmg) * dmg_mult
             if name == 'Shield Slam': val = dmg * dmg_mult + 255 * R('Shield Slam', talent=True) * land
             items.append(dict(name=name, val=val * S, dmg=dmg * dmg_mult, cost=max(0, cost - focused), cap=rate, gcd=1.5))
         sunder = (206 * R('Sunder Armor') + 0.05 * ap) * land
@@ -465,8 +551,8 @@ def warrior(key, tname, tps=False, sunder=False):
         th = {'Melee swings': white * dmg_mult * S}
         for it in items:
             if r[it['name']] > 1e-9: th[it['name']] = r[it['name']] * it['val']
-        unscaled = 5 * (20 / 60 * K('Bloodrage') + 5 * 0.25 * (1 if tname == 'boss' else 4) * (T('Shield Specialization', 0) / 5) / 2.0)
-        th['Rage gained (Bloodrage, Shield Specialization)'] = unscaled
+        unscaled = 5 * (20 / 60 * K('Bloodrage') + unscaled_rage)
+        th['Rage gained (Bloodrage, Shield Specialization, Master of Defense)'] = unscaled
         return sum(th.values()), th
     # Rage and global cooldowns go to the abilities that give the most damage (linear program); Heroic Strike /
     # Cleave replace a main-hand white swing, so each also costs that swing's Rage
@@ -1832,15 +1918,16 @@ def druid(key, tname, tps=False):
     cmult = 1 + c * (cm_ab - 1)
     att = lambda cost: cost * (land + 0.2 * (1 - land))  # 80% of the Rage back on a miss
     white_hit = nd * wm * arm * (1 + nat)
-    # ---- Rage (wowsims Forever): a landed bear swing gives 4.5 x 2.5 = 11.25, a crit twice that; damage taken
-    # as for a warrior tank (flat: its 0.45 already includes average avoidance, so dodged swings are not taken out);
-    # Natural Reaction 5 per dodge; Blood Frenzy 5 per crit; Enrage 20 a minute ----
+    # ---- Rage (wowsims Forever): a landed bear swing gives 4.5 x 2.5 = 11.25, a crit twice that; the hits taken
+    # (rage_taken, against the Bear's attack table: no parry or block; dodged hits give none); Natural Reaction 5 per
+    # dodge; Blood Frenzy 5 per crit; Enrage 20 a minute ----
     rage_sw = 4.5 * 2.5 * (M.land_w + csh)
-    rage = (2.5 * (INC1 if tname == 'boss' else 4 * 1000) * lin(1.5) * 0.45 / RAGE_C)
     in_swings = (1 if tname == 'boss' else 4) / 2.0
-    # Dodge (for Natural Reaction only): the sheet's (bear_defense: base, agility, gear dodge and defense, Feral
-    # Swiftness, Natural Reaction), 0.04% less per point of the attacker's weapon skill above 5 x level (the chart boss: 15)
-    dodge = (v['dodge'] - t['skill_diff'] * 0.04) / 100
+    # The attack table from the sheet's defense skill and dodge (bear_defense: base, agility, gear dodge and defense,
+    # Feral Swiftness, Natural Reaction), 0.04% less dodge per point of the attacker's weapon skill above 5 x level
+    tb = tank_hits(t, v['defense'], v['dodge'], 0.0, 0.0)
+    rage = rage_taken(t, tname, tb)
+    dodge = tb['dodge']
     rage += in_swings * dodge * 5 * T('Natural Reaction', 0) / 5
     rage += 20 / 60 * R('Enrage', 'avail')
     bf_rage = 5 * T('Blood Frenzy', 0) / 2               # per crit
