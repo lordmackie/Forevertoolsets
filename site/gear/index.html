@@ -24,6 +24,7 @@
   .lvl{display:flex;gap:10px;align-items:center}
   .lvl input[type=range]{flex:1;accent-color:var(--gold)}
   .lvl input[type=number]{width:72px;text-align:center}
+  .opt[hidden]{display:none}
   .opt{display:block;margin:0 0 10px;color:var(--muted);font-size:13px;cursor:pointer} .opt input{accent-color:var(--gold);margin-right:6px;vertical-align:-1px}
   .summary{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin:4px 0 14px;color:var(--muted);font-size:13px}
   .summary b{color:var(--text);font-weight:600}
@@ -89,6 +90,7 @@
   </div>
 
   <label class="opt"><input type="checkbox" id="nosrc"> Include items with no known source on Wowhead (some may not be obtainable)</label>
+  <label class="opt" id="keeparmorRow" hidden><input type="checkbox" id="keeparmor"> Healers: keep my best armor type (plate, mail…) even when lighter armor heals more</label>
   <div class="summary" id="summary"></div>
   <div id="out"><p class="empty">Loading item data…</p></div>
 
@@ -104,7 +106,7 @@
       <li>Where Wowhead has no required level (455 items, mostly raid and set gear), it's estimated as item level − 5, or 60 for raid gear, and marked "(est.)".</li>
     </ul>
     <p>Each remaining item gets a score: every stat on it times its weight for your spec, added up. The top 3 per slot are shown, and weights change with level. Hit and expertise have a cap: past a point, more of them does nothing against an elite of your level (5% hit for attacks, 3% for spells and 5% expertise, less what your talents already give). They have one weight below the cap and another above it. An item's hit counts at the full weight only as far as the finder's other picks for your level leave room under the cap; the rest counts at the weight above it.</p>
-    <p><b>Armor:</b> each class wears its best armor type: plate for Warriors and Paladins from 40 (mail before), mail for Hunters and Shamans from 40 (leather before), leather for Rogues and Druids, cloth for Mages, Priests and Warlocks. A slot drops to the next type only when nothing of the better type is usable yet. Backs, jewelry, trinkets and off-hands are open to everyone.</p>
+    <p><b>Armor:</b> each class wears its best armor type: plate for Warriors and Paladins from 40 (mail before), mail for Hunters and Shamans from 40 (leather before), leather for Rogues and Druids, cloth for Mages, Priests and Warlocks. A slot drops to the next type only when nothing of the better type is usable yet. Healers are the exception: they wear whatever heals best among the armor their class can use, even if that puts a Paladin in cloth. Tick "keep my best armor type" to hold them to their best type instead. Backs, jewelry, trinkets and off-hands are open to everyone.</p>
     <p><b>Weapons picked by simulation:</b> stat weights can't see a weapon's speed or type, which matter a lot for the specs that swing it (normalized instant attacks, Deep Wounds, Heroic Strike, Seal and Windfury procs, weapon talents such as Weaponmaster and Hack and Slash). So for Warriors, Rogues, Retribution and Protection Paladins, Enhancement Shamans, Feral Druids and Survival Hunters, the #1 weapon (both #1 and #2 when dual-wielding) is the combination that does the most damage in the Build Calculator's model at your level (the most threat for tanks), among the top-scoring weapons. The other picks are by score. If the simulated choice is filtered out (faction, items with no known source), the next best simulated choice is shown.</p>
     <p><b>Weapons:</b> Fury Warriors and Rogues dual-wield, so their Weapon row lists one-handers and you wear #1 and #2 together (the pair is checked so main-hand-only and off-hand-only items end up in the right hand); the Off Hand row isn't used. Arms Warriors, Retribution Paladins, Enhancement Shamans and Feral Druids use a two-hander and no off-hand. Hunters take whichever scores higher: a two-hander, or a pair of one-handers worn together. Every other spec compares its best two-hander against its best one-hander plus off-hand (shield, held item or second weapon). If the two-hander wins, the Weapon row lists two-handers and the Off Hand row is left empty; otherwise it lists one-handers and the Off Hand row shows what goes with them.</p>
     <p><b>Weights come from the Build Calculator's own model,</b> the same one the calculator and the DPS Charts use. At levels 10, 20, 30, 40, 50 and 60, each spec wears what this finder picks for it at that level, with its DPS Charts build cut to that level's talent points. Then a little of each stat is added and taken away, and the simulation measures how much better the spec does its job:</p>
@@ -185,10 +187,11 @@
   function render(){
     const key=$('spec').value, S=D.specs[key]; if(!S) return;
     const L=Math.max(10,Math.min(60,parseInt($('lvlNum').value)||30));
-    const fac=+$('fac').value, inclNoSrc=$('nosrc').checked;
+    const fac=+$('fac').value, inclNoSrc=$('nosrc').checked, keepArmor=$('keeparmor').checked;
+    $('keeparmorRow').hidden = S.role!=='heal';
     store.set('wf-cls',S.cls); store.set('wf-spec',key); store.set('wf-lvl',L); store.set('wf-fac',fac);
-    const R=GearRank.rankRows(D,key,L,fac,inclNoSrc);
-    const {W,cap,tiers,usedType,usable,ohMode}=R, weaponNote=R.weaponNotes.map(t=>`<div class="note">${t}</div>`).join('');
+    const R=GearRank.rankRows(D,key,L,fac,inclNoSrc,keepArmor);
+    const {W,cap,tiers,usedType,anyArmor,usable,ohMode}=R, weaponNote=R.weaponNotes.map(t=>`<div class="note">${t}</div>`).join('');
     let rows='';
     for(const r of ROWS){
       const top=R.rows[r].slice(0,3).map(x=>x[1]);
@@ -205,7 +208,7 @@
       rows+=`<tr><td class="slot">${esc(label)}${note}</td>${cell(1,top[0])}${cell(2,top[1])}${cell(3,top[2])}</tr>`;
     }
     $('out').innerHTML=`<table><thead><tr><th>Slot</th><th>#1 Pick</th><th>#2 Pick</th><th>#3 Pick</th></tr></thead><tbody>${rows}</tbody></table>`;
-    $('summary').innerHTML=`<span><b>${esc(S.spec)} ${esc(S.cls)}</b> · level <b>${L}</b></span><span class="pill">Role: ${ROLE_NAME[S.role]||S.role}</span><span class="pill">Armor: ${tiers[0]}</span><span class="pill">${usable.toLocaleString()} usable items ranked</span>${fac?`<span class="pill">${fac===1?'Alliance':'Horde'} items only</span>`:''}`;
+    $('summary').innerHTML=`<span><b>${esc(S.spec)} ${esc(S.cls)}</b> · level <b>${L}</b></span><span class="pill">Role: ${ROLE_NAME[S.role]||S.role}</span><span class="pill">Armor: ${anyArmor?'any you can wear':tiers[0]}</span><span class="pill">${usable.toLocaleString()} usable items ranked</span>${fac?`<span class="pill">${fac===1?'Alliance':'Horde'} items only</span>`:''}`;
     const PCT=new Set(['crit','spell_crit','hit','spell_hit','dodge','parry','block_rating','haste','expertise']);
     const NAMES={weapon_dps:'weapon DPS',ranged_dps:'ranged weapon DPS',block:'block value',block_rating:'block chance',crit:'crit (attacks and spells)',hit:'hit (attacks and spells)',spell_healing:'+healing',spell_damage:'spell damage',mp5:'MP5',hp5:'HP5',attack_power:'attack power',ranged_attack_power:'ranged attack power',feral_attack_power:'feral attack power'};
     $('weightsHead').textContent = `Weights for ${S.spec} ${S.cls} at level ${L}:`;
@@ -234,6 +237,7 @@
     $('spec').addEventListener('change',render);
     $('fac').addEventListener('change',render);
     $('nosrc').addEventListener('change',render);
+    $('keeparmor').addEventListener('change',render);
     $('lvlRange').addEventListener('input',e=>setLevel(e.target.value));
     $('lvlNum').addEventListener('change',e=>setLevel(e.target.value));
     render();

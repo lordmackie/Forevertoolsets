@@ -139,11 +139,17 @@ def _pick2(pool):
     return dict(order=o + [x for k, x in enumerate(cand) if k not in (best[1], best[2])], score=best[0])
 
 
-def rank_rows(D, key, L, fac=0, incl_no_src=False, use_wsim=True):
+def free_armor(S, keep_armor=False):
+    """True when the spec may mix armor types: healers, unless keep_armor (rank.js freeArmor; owner's decision, Dec 5, 2026)."""
+    return S['role'] == 'heal' and not keep_armor
+
+
+def rank_rows(D, key, L, fac=0, incl_no_src=False, use_wsim=True, keep_armor=False):
     """Rank every usable item for one spec at one level, exactly as rank.js's rankRows.
 
-    Returns dict(S, W, cap, room, tiers, usedType, usable, ohMode, weaponNotes, rows): rows maps each finder row to its ordered
-    [score, item] pairs. use_wsim=False skips the simulated weapon picks (the ranking by score alone)."""
+    Returns dict(S, W, cap, room, tiers, usedType, anyArmor, usable, ohMode, weaponNotes, rows): rows maps each finder row to its
+    ordered [score, item] pairs. use_wsim=False skips the simulated weapon picks (the ranking by score alone). Healers wear
+    any armor type their class can use unless keep_armor (the page's "keep my best armor type" box)."""
     S = D['specs'][key]
     W = weights_at(S, L); cap = cap_at(S, L); room = room_at(S, L); bit = CLASS_BIT[S['cls']]
     pools = {r: [] for r in ROWS}
@@ -157,9 +163,9 @@ def rank_rows(D, key, L, fac=0, incl_no_src=False, use_wsim=True):
         if not rs: continue
         usable += 1
         for r in rs: pools[r].append([score(it, W, room.get(r)), it])
-    tiers = armor_tiers(S['cls'], L); used_type = {}
+    tiers = armor_tiers(S['cls'], L); used_type = {}; any_armor = free_armor(S, keep_armor)
     for r in ROWS:
-        if r not in ARMOR_ROWS: continue
+        if any_armor or r not in ARMOR_ROWS: continue
         t = next((t for t in tiers if any(x[1][G.type] == t for x in pools[r])), None)
         if t: pools[r] = [x for x in pools[r] if x[1][G.type] == t]; used_type[r] = t
     # ---- weapons: two-hander alone, or a one-hander plus an off-hand, or two one-handers (dual-wield specs) ----
@@ -223,7 +229,7 @@ def rank_rows(D, key, L, fac=0, incl_no_src=False, use_wsim=True):
     for r in ROWS:
         keep = r == 'Weapon' and (oh_mode == 'dual' or bool(sims))
         ordered[r] = pools[r] if keep else _by_score(pools[r])
-    return dict(S=S, W=W, cap=cap, room=room, tiers=tiers, usedType=used_type, usable=usable, ohMode=oh_mode, weaponNotes=notes, rows=ordered)
+    return dict(S=S, W=W, cap=cap, room=room, tiers=tiers, usedType=used_type, anyArmor=any_armor, usable=usable, ohMode=oh_mode, weaponNotes=notes, rows=ordered)
 
 
 def bis(D, key, L, force=None, want_candidates=False):
