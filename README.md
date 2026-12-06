@@ -36,6 +36,7 @@ Shows the **top 3 items for every slot at your exact level**, and how to get eac
 3. Pick your **Faction** to hide the other faction's items, or leave it on *Both*.
 4. Read down the table. Each slot shows picks #1 to #3 with their stats and a source box: the quest, the dropping mob and dungeon, the vendor, the crafting profession and skill, or "World drop".
 5. Optionally, tick **Include items with no known source** to also see the roughly 1,400 items Wowhead has no source for. Some of these may never have been obtainable.
+6. Healers only: tick **Healers: keep my best armor type** if you want plate (or mail) even where lighter armor heals more.
 
 ### How it ranks items
 
@@ -46,6 +47,7 @@ Shows the **top 3 items for every slot at your exact level**, and how to get eac
   - Rogues and Druids wear leather.
   - Mages, Priests and Warlocks wear cloth.
   - A slot only drops to the next armor type when nothing better is usable yet.
+  - **Healers are the exception.** They wear whatever heals best among the armor their class can use, even if that puts a Paladin in cloth. Tick **Healers: keep my best armor type** to hold them to their best type instead.
 - **A score for each item.** Each stat on the item is multiplied by your spec's weight for that stat, and the results are added up.
   - The weights come from the Build Calculator's own model, on each spec wearing the finder's own picks at levels 10, 20, 30, 40, 50 and 60.
   - **Damage specs:** how much each stat raises damage per second against an elite of your level, with mana running out as it would. Enhancement Shamans count as if they never run out of mana, since they drink between pulls.

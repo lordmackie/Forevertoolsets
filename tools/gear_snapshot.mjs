@@ -1,4 +1,5 @@
-// Render the Gear Finder page script headlessly for every spec x level x faction x source-filter
+// Render the Gear Finder page script headlessly for every spec x level x faction x source-filter (healers also with
+// "keep my best armor type" ticked)
 // and hash each result table, so a refactor of site/gear/index.html can be checked to change nothing.
 //   node tools/gear_snapshot.mjs > /tmp/before.json     (then diff against a later run)
 import { readFileSync } from 'node:fs';
@@ -45,11 +46,15 @@ for (const key of specs) {
     el('fac').value = fac;
     for (const nosrc of [false, true]) {
       el('nosrc').checked = nosrc;
-      for (let L = 10; L <= 60; L++) {
-        el('lvlNum').value = String(L);
-        el('lvlNum').fire('change');
-        out[`${key}|${L}|${fac}|${nosrc ? 1 : 0}`] =
-          createHash('sha1').update(el('out').innerHTML + '\n' + el('summary').innerHTML + '\n' + el('weights').innerHTML).digest('hex').slice(0, 16);
+      // "keep my best armor type" only changes healers, so only they get the ticked render (key suffix |keep)
+      for (const keep of data.specs[key].role === 'heal' ? [false, true] : [false]) {
+        el('keeparmor').checked = keep;
+        for (let L = 10; L <= 60; L++) {
+          el('lvlNum').value = String(L);
+          el('lvlNum').fire('change');
+          out[`${key}|${L}|${fac}|${nosrc ? 1 : 0}${keep ? '|keep' : ''}`] =
+            createHash('sha1').update(el('out').innerHTML + '\n' + el('summary').innerHTML + '\n' + el('weights').innerHTML).digest('hex').slice(0, 16);
+        }
       }
     }
   }

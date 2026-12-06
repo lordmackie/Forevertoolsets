@@ -30,7 +30,9 @@
   const TWOHAND_SPECS=new Set(['arms-warrior','retribution-paladin','enhancement-shaman','feral-dps-druid','feral-tank-druid']);
   // Hunters: their melee weapon is mostly a stat stick, so compare a two-hander with a pair of one-handers
   const PAIR_OR_2H=new Set(['Hunter']);
-  // the armor types each class wears, best first; a slot falls back to the next type only if it has nothing of the better one
+  // the armor types each class wears, best first; a slot falls back to the next type only if it has nothing of the better one.
+  // Healers are the exception (owner's decision, Dec 5, 2026): they wear whatever scores best among these types,
+  // unless the page's "keep my best armor type" box is ticked (keepArmor).
   const ARMOR={
     Warrior:{below40:['Mail','Leather','Cloth'],from40:['Plate','Mail','Leather','Cloth']},
     Paladin:{below40:['Mail','Leather','Cloth'],from40:['Plate','Mail','Leather','Cloth']},
@@ -45,6 +47,8 @@
   function armorTiers(cls,L){ const a=ARMOR[cls]; return (L>=40?a.from40:a.below40).slice(); }
   // only Leather, Mail and Plate are limited; anything else (no type, Cloth, Miscellaneous) everyone can wear
   function armorOK(cls,type,L){ return !['Leather','Mail','Plate'].includes(type) || armorTiers(cls,L).includes(type); }
+  // true when the spec may mix armor types (healers, unless keepArmor)
+  function freeArmor(S,keepArmor){ return S.role==='heal' && !keepArmor; }
   const ARMOR_ROWS=new Set(['Head','Shoulder','Chest','Wrist','Hands','Waist','Legs','Feet']);
   // which finder row an item can fill
   function rowsFor(it,S,L){
@@ -122,7 +126,7 @@
 
   // Rank every usable item for one spec at one level. Returns the ordered pool for each row ([score, item] pairs),
   // plus what the page explains: weights, caps and rooms, armor tiers, weapon mode (normal/dual/twohand) and weapon notes.
-  function rankRows(D,key,L,fac,inclNoSrc){
+  function rankRows(D,key,L,fac,inclNoSrc,keepArmor){
     const S=D.specs[key];
     const W=weightsAt(S,L), cap=capAt(S,L), room=roomAt(S,L), bit=CLASS_BIT[S.cls];
     const pools={}; ROWS.forEach(r=>pools[r]=[]);
@@ -136,9 +140,9 @@
       usable++;
       for(const r of rs) pools[r].push([score(it,W,room[r]),it]);
     }
-    const tiers=armorTiers(S.cls,L), usedType={};
+    const tiers=armorTiers(S.cls,L), usedType={}, anyArmor=freeArmor(S,keepArmor);
     for(const r of ROWS){
-      if(!ARMOR_ROWS.has(r)) continue;
+      if(anyArmor || !ARMOR_ROWS.has(r)) continue;
       const t=tiers.find(t=>pools[r].some(x=>x[1][F.type]===t));
       if(t){ pools[r]=pools[r].filter(x=>x[1][F.type]===t); usedType[r]=t; }
     }
@@ -225,11 +229,11 @@
       const keepOrder = r==='Weapon' && (ohMode==='dual' || sims.length);
       ordered[r]=keepOrder ? pools[r] : pools[r].sort(byScore);
     }
-    return {S,W,cap,room,tiers,usedType,usable,ohMode,weaponNotes,rows:ordered};
+    return {S,W,cap,room,tiers,usedType,anyArmor,usable,ohMode,weaponNotes,rows:ordered};
   }
 
   const api={F,CLASS_BIT,MELEE,RANGED_OK,RELIC,SHIELD,DUAL,DUAL_SPECS,TWOHAND_SPECS,PAIR_OR_2H,ARMOR,ARMOR_ROWS,ROWS,
-    armorOK,armorTiers,rowsFor,weightsAt,capAt,roomAt,score,rankRows};
+    armorOK,armorTiers,freeArmor,rowsFor,weightsAt,capAt,roomAt,score,rankRows};
   root.GearRank=api;
   if(typeof module==='object'&&module.exports) module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);
