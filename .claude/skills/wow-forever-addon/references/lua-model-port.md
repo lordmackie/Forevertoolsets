@@ -32,8 +32,9 @@ Background review with call graph, hidden state, Python-feature counts and LP an
 | `x, _ = spell_mult(...)` / `spell_mult(...)[0]` | first return value; wrap in `( )` to truncate inside expressions | |
 Also: Python evaluates dict-literal dispatch (`{...}[mode]()` / `.get(cls)`) — turn into if/elseif; dead computations whose results are never used may be omitted with a comment (e.g. Fire Mage's 30-round fixed point).
 
-## Recipe: port one class (M6)
-1. **Baseline green:** `python3 tools/golden/golden.py check` (0 different) and `luajit tools/golden/run_golden.lua` (0 failures). If `tools/golden/ref/` is missing (it is git-ignored), recreate it with `golden.py write` from the unmodified Python first.
+## Recipe: add a class or role function
+Every class, tank and healer is ported, so this is for a new function or a rewrite of one.
+1. **Baseline green:** `python3 tools/golden/golden.py check` (0 different) and `luajit tools/golden/run_golden.lua` (0 failures). `check` unpacks the committed baseline into the git-ignored `tools/golden/ref/`, so nothing needs writing first (see `docs/regen.md`).
 2. **Read** the class function in `site/calc/py/model.py.txt` (`grep -n "^def <class>"`) and every helper it calls that is not yet in `Model/Core.lua` (e.g. `hcost`, `Melee` usage, `lp_alloc`, `mana_limit`, `TANK_DMG`, `tank60`/`ret60`/`heal` for Paladin/healers).
 3. **Write** `Model/<Class>.lua` line by line using the table above; end with `M.<cls> = M.with_fight(<cls>)` and `M.FN.<Class> = M.<cls>` (Paladin: `paladin_tps` is also wrapped, position 0 → wrap a `function(tname)`).
 4. **Register** the file: add it to `ForeverToolset.toc` (after `Model\Core.lua`, before `Model\Engine.lua`). That is the only list: `tools/golden/run_golden.lua` loads the model files in the order of the `.toc`'s `Data\ModelData.lua` and `Model\*.lua` lines.
@@ -44,7 +45,7 @@ Also: Python evaluates dict-literal dispatch (`{...}[mode]()` / `.get(cls)`) —
 
 ## Golden harness details
 - `tools/golden/payloads.py`: 27 class/role cases × 15 levels (9–60) × talent presets (fill, second tree first, 2 seeded random legal, illegal spreads at 20/40/60) × gear presets (archetype best, none, random subset, 2H/1H flip). Deterministic.
-- `golden.py write|check [--src DIR]`: copies `*.py.txt` to a temp dir, runs `engine.calculate(json, debug=True)` in `elite` mode for all payloads and `chart` mode for the level-60 `fill/best` ones, plus one `chart-row` case per DPS Charts spec through `engine.evaluate`; compares exact JSON strings (bit-identical).
+- `golden.py write|check|promote [--src DIR]` (what each does: `docs/regen.md`): copies `*.py.txt` to a temp dir, runs `engine.calculate(json, debug=True)` in `elite` mode for all payloads and `chart` mode for the level-60 `fill/best` ones, plus one `chart-row` case per DPS Charts spec through `engine.evaluate`; compares exact JSON strings (bit-identical).
 - `run_golden.lua [Class ...]`: same payloads through the Lua engine (`E.calculate(payload, mode)`; `chart-row` cases through `E.evaluate`). JSON is read with `tools/golden/json.lua` (test-only).
 - Timing: Python ~13 s for all 5,401 on Windows; Lua 5.1 ~21 s for all 5,401 (about 4 ms a calculation).
 - Expected non-zero results (all classes ported, 2026-11-24): worst relative difference ~2e-16 where the model calls `math.exp`

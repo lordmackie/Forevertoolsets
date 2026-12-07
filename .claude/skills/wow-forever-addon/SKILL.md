@@ -1,6 +1,6 @@
 ---
 name: wow-forever-addon
-description: How the ForeverToolset in-game WoW Forever addon (addon/ForeverToolset) is built, tested and extended — client/API facts for WoW Forever (Interface 16001, Midnight-engine APIs, C_Traits talents), the Gear Finder ranking pipeline from site data to generated Lua, the function-for-function Lua port of the Build Calculator's Python DPS model, golden tests, and how the port was done (M6 is complete: every class, tank and healer). Use this whenever working on the addon, porting another class/role (Warlock, Rogue, Hunter, Warrior, Druid, Shaman, Paladin, healers, tank threat) to Lua, changing site/calc/py or site/gear data that the addon mirrors, debugging the addon in game, reading the probe/SavedVariables, or anything about WoW Forever addon APIs, TOC files or in-game DPS — even if the user just says "continue M6", "port the next class", or "the addon shows wrong numbers".
+description: How the ForeverToolset in-game WoW Forever addon (addon/ForeverToolset) is built, tested and extended — the function-for-function Lua port of the Build Calculator's Python model, the Gear Finder ranking pipeline from site data to generated Lua, client and API facts for WoW Forever (Interface 16001, Midnight-engine APIs, C_Traits talents), and the in-game probe. Use this whenever working on the addon, mirroring a change in site/calc/py or site/gear data into Lua, debugging the addon in game, reading the probe or SavedVariables, or anything about WoW Forever addon APIs, TOC files or in-game DPS — even if the user just says "the addon shows wrong numbers".
 ---
 
 # WoW Forever addon (ForeverToolset)
@@ -8,9 +8,9 @@ description: How the ForeverToolset in-game WoW Forever addon (addon/ForeverTool
 The addon brings the website's tools into the game: Gear Finder ranks (character panel, item tooltips, `/fts` window), an `FTS1.` build-code export for the website's Build Calculator, and the calculator's own DPS math ported to Lua (DPS tab). It is personal-use (not published).
 
 Read the reference that matches the task — they hold the detail:
-- `references/plan.md` — the milestones, what is done, what is next (start here when resuming).
+- `references/plan.md` — what the addon does, what is still to check in game, and what is optional later.
 - `references/client-and-apis.md` — WoW Forever client facts, the APIs that work (verified in game) and the ones that don't, install/dev loop, probe.
-- `references/lua-model-port.md` — how the DPS model port works and the **step-by-step recipe for porting a class** (M6), with the Python→Lua pitfalls.
+- `references/lua-model-port.md` — how the model port works, the **Python→Lua rules for mirroring a change**, and the recipe for adding a class or role function.
 - `references/gear-ranking.md` — how rankings and the build code are produced and checked.
 
 ## Map of the code
@@ -35,7 +35,7 @@ addon/ForeverToolset/
 
 - **The site is the source of truth; the addon mirrors it.** Rankings come from the site's own `rank.js`, the DPS from a line-by-line port of `site/calc/py`. If you change the Python model or the site data, regenerate (`node tools/gen_addon_data.mjs`) and mirror the change in `Model/*.lua`, or the game and the website will disagree.
 - **Prove equality, don't eyeball it.** Every change has a test that compares against the site: `node tools/addon_test.mjs`, `python3 tools/golden/golden.py check`, `luajit tools/golden/run_golden.lua`. A port is done when the golden runner reports 0 failures for that class (it has been bit-identical so far — worst relative difference 0).
-- **Record the Python reference before touching the Python.** `golden.py write` captures today's outputs; after a Python refactor `golden.py check` must say 0 different. If a change is *meant* to alter numbers, regenerate the reference deliberately and note it (and the DPS Charts arrays in `site/charts/index.html` may need regenerating — see CLAUDE.md).
+- **The golden baseline is committed.** `golden.py check` works in a fresh clone and must say 0 different after a Python refactor. If a change is *meant* to alter numbers, run `golden.py promote` on purpose, in the same commit, and regenerate the outputs with `python tools/regen.py` (the DPS Charts arrays may move). See `docs/regen.md`.
 - **`site/` is the live website** (Vercel serves it as-is). Addon and tooling live outside it. Nothing is committed unless the user asks.
 - **Verify in game through the probe, not guesses.** Forever runs a modern engine with vanilla data; several "obvious" Classic APIs do not exist. `/fts probe` + `/reload` writes results to SavedVariables that you can read from disk (see client reference).
 
@@ -43,7 +43,7 @@ addon/ForeverToolset/
 
 | Task | Do |
 |---|---|
-| Resume work | Read `references/plan.md`; run the three test commands to confirm a green baseline. |
+| Start any addon work | Run the three test commands to confirm a green baseline. `references/plan.md` lists what is still open. |
 | Change the model (any class) | Mirror the Python change in `Model/*.lua` using the rules in `references/lua-model-port.md`; golden must stay at 0 real failures. |
 | Site data changed | `node tools/gen_addon_data.mjs`, then `node tools/addon_test.mjs` (set `LUA=luajit` if `lua` is missing). |
 | Touch the Gear Finder page | `node tools/gear_snapshot.mjs > before.json` first; after the change a second run must be identical. |
