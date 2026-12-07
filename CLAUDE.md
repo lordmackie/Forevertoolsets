@@ -76,6 +76,7 @@ Stages, in order: `model`, `weights`, `addon`, `charts`. The first failing gate 
 
 ## Tickets, labels and domain docs
 
+- The tickets in `.scratch/` are the owner's todo list. New work starts as a ticket there, then gets a grilling session with the owner (`mattpocock-skills:grilling`) before any work begins. The steps are in `docs/agents/issue-tracker.md`.
 - Tickets and specs are local markdown under `.scratch/<feature>/` (git-ignored). See `docs/agents/issue-tracker.md`.
 - Each ticket has a `Status:` line. See `docs/agents/triage-labels.md`.
 - Vocabulary comes from `GLOSSARY.md`; decisions are recorded in `docs/adr/`. See `docs/agents/domain.md`.
