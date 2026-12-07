@@ -5,14 +5,25 @@ description: The owner's design decisions for the DPS Charts (site/charts) — h
 
 # DPS Charts: standing design decisions
 
-Follow `forever-toolset-workflow` for review and publishing. The numbers are hard-coded arrays in `site/charts/index.html`, generated from the calculator model in chart mode (see CLAUDE.md).
+Follow `forever-toolset-workflow` for review and publishing. The numbers are hard-coded arrays (`D`, `HD`, `TD`) in `site/charts/index.html`, generated from the calculator model in chart mode.
 
-To regenerate them, run `python tools/regen.py charts` (or `python tools/run_charts.py --write`, which replaces the page's three array lines in place and reminds you to check the explanation when a number changed); without `--write` it prints `D`, `HD` and `TD` in the page's row order. It asks the model through `engine.evaluate` (each chart spec's own rotation, chart mode, `survival_ranged=True`); the golden tests' `chart-row` cases check exactly these calls, so `golden.py check` and `run_golden.lua` cover the published numbers. Everything it needs is in the repo: the 28 chart builds (`tools/chart_builds.py`, checked against `tools/data/talents9.json`) and the chart gear (`tools/data/chart_gear60.json`). The chart gear is the Gear Finder's level-60 best in slot with Combat Rogue's main hand changed to Grand Marshal's Right Hand Blade on Nov 23, 2026, after a chart-mode weapon search with the patch-notes model. To redo that search, run `python tools/gear_weapons.py <out.json> --chart` (level 60, chart mode; Paladin tanks use Seal of Fury in every mode); on Nov 25, 2026 its #1 weapon matched the chart gear for all 12 specs. The original exported files (`builds.py`, `bis60.json`, `bis60-nov23.json`, `talents9.json`) stay unedited in `E:\Claude\Forever Tool Set`; the repo copies reproduce the charts byte for byte. A run on the model as committed on Nov 23, 2026 reproduced the published charts (all rows but two 1-point roundings), so differences after a model change are the change itself.
+## Regenerating the numbers
+
+- Run `python tools/regen.py charts`, or `python tools/run_charts.py --write`. The second replaces the page's three array lines in place and reminds you to check the explanation when a number changed. Without `--write` it prints `D`, `HD` and `TD` in the page's row order.
+- It asks the model through `engine.evaluate`: each chart spec's own rotation, chart mode, `survival_ranged=True`.
+- The golden tests' `chart-row` cases check exactly these calls, so `golden.py check` and `run_golden.lua` cover the published numbers.
+- Everything it needs is in the repo:
+  - the 28 chart builds: `tools/chart_builds.py`, checked against `tools/data/talents9.json`;
+  - the chart gear: `tools/data/chart_gear60.json`.
+- The chart gear is the Gear Finder's level-60 best in slot, with one change: Combat Rogue's main hand is Grand Marshal's Right Hand Blade, chosen by a chart-mode weapon search with the patch-notes model.
+- To redo that search: `python tools/gear_weapons.py <out.json> --chart` (level 60, chart mode; Paladin tanks use Seal of Fury in every mode).
+- The original exported files (`builds.py`, `bis60.json`, `bis60-nov23.json`, `talents9.json`) stay unedited in `E:\Claude\Forever Tool Set`. The repo copies reproduce the charts byte for byte.
+- When this was checked, the committed model reproduced the published charts (all rows but two 1-point roundings), so differences after a model change are the change itself.
 
 ## What is ranked
 
 - Every spec's level-60 build, using our own builds and the Gear Finder's best-in-slot gear.
-- **Don't change the charts' spec builds for now** — the owner plans to review them later.
+- **Don't change the charts' spec builds for now.** The owner plans to review them later.
 - Ranking is on output only (no utility).
 
 ## Fight rules
@@ -27,7 +38,7 @@ To regenerate them, run `python tools/regen.py charts` (or `python tools/run_cha
 
 - Two charts: **Burst AoE** (one pull, starting at full mana) and **Sustained AoE** (pull after pull). Sustained may be deleted later, since drinking between pulls is standard. The calculator shows sustained too.
 - Each spec's AoE uses the same style of rotation as its single target, with exceptions:
-  - Survival Hunter is a melee spec (no melee weaving for any Hunter), but goes ranged, in single target too, when that is truly better. Owner's decision of Nov 23, 2026: after Serpent Sting gained 25% of ranged attack power, the level-60 Survival build did more at range.
+  - Survival Hunter is a melee spec (no melee weaving for any Hunter), but goes ranged, in single target too, when that is truly better (owner's decision: after Serpent Sting gained 25% of ranged attack power, the level-60 Survival build did more at range).
   - A Feral Druid leaving Cat Form to cast in AoE is acceptable, but re-entering Cat Form costs mana and must be counted.
 
 ## Threat and healing charts
@@ -37,5 +48,6 @@ To regenerate them, run `python tools/regen.py charts` (or `python tools/run_cha
 
 ## Outside sources
 
-- External tier lists and sims (Wowhead, MythicSim) are used only to find flaws in our model; ignore differences explained by their raid buffs or gear. Blizzard's official notes override everything; after them, Wowhead is the most credible WoW Forever source (see `forever-toolset-workflow`).
+- External tier lists and sims (Wowhead, MythicSim) are used only to find flaws in our model. Ignore differences explained by their raid buffs or gear.
+- Source priority is in `CLAUDE.md`: Blizzard's official notes override everything; after them, Wowhead is the most credible WoW Forever source.
 - Confirmed in game: Righteous Fury is Wowhead spell 25780 (+33% all threat, +90% Holy); spell 407627 (mana when healed) doesn't seem to be in the game.

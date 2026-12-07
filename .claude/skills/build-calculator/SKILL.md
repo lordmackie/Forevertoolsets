@@ -16,20 +16,22 @@ Formerly the "DPS Calculator"; renamed because it determines more than DPS. Foll
 
 ## Fight rules
 
-- Calculate against one (or several, for AoE) **elite of the build's own level**, not a higher-level boss. (The DPS Charts use a level-63 boss instead — that's `engine.evaluate(..., mode='chart')`.)
+- Calculate against one (or several, for AoE) **elite of the build's own level**, not a higher-level boss. (The DPS Charts use a level-63 boss instead: `engine.evaluate(..., mode='chart')`.)
 - Only use spells, abilities and ranks the build has at its level; talent-taught abilities only if that talent is taken.
 - Builds play their role first, even when calculating DPS: tanks play for threat and survivability. Paladin tanks use Seal of Fury (its Judgement taunts).
-- Single target, burst AoE and sustained AoE each pick the class's best rotation on their own. Switching forms is fine (a Feral Cat may shift out to Hurricane a pack), but re-entering Cat Form costs mana and is charged once per pull. A Survival Hunter may go ranged for AoE, and in single target when ranged does more (owner's decision, Nov 23, 2026).
+- Single target, burst AoE and sustained AoE each pick the class's best rotation on their own.
+  - Switching forms is fine (a Feral Cat may shift out to Hurricane a pack), but re-entering Cat Form costs mana and is charged once per pull.
+  - A Survival Hunter may go ranged for AoE, and in single target when ranged does more (owner's decision).
 
 ## Reviewing rotations against guides
 
 - Reference: Wowhead's WoW Forever **leveling guide**, one per spec. Ignore PvP builds.
 - Only rotation selection is being evaluated. Assume our math is correct unless there is clear evidence of a bug.
-- If our choices beat the guide's, that's fine — keep them.
-- Players' feedback is welcome, but check the claim against Blizzard's official notes first, then Wowhead's Forever data (talent/spell tooltips), before changing the model; outdated Wowhead spell pages exist (e.g. an Arcane Blast page with a 3-minute cooldown).
+- If our choices beat the guide's, that's fine: keep them.
+- Players' feedback is welcome, but check the claim against Blizzard's official notes first, then Wowhead's Forever data (talent and spell tooltips), before changing the model. Outdated Wowhead spell pages exist (for example an Arcane Blast page with a 3-minute cooldown).
 
 ## Model changes
 
-- After any change, check level-60 chart results (the DPS Charts' arrays may need regenerating) and keep the calculator page's "How it works" notes and the README in step.
-- If the in-game addon is present, mirror model changes in its Lua port (see the `wow-forever-addon` skill and CLAUDE.md).
-- The Gear Finder's stat weights and simulated weapon picks run on this model (since Nov 25, 2026). After a change that can move damage, threat or healing, rerun them as the `gear-finder` skill describes (`python tools/stat_weights.py`, then the weapon picks, repeated until the weapon picks settle) and publish the Gear Finder too.
+- Mirror every model change in the addon's Lua port (see the `wow-forever-addon` skill).
+- The Gear Finder's stat weights and weapon picks, the addon data and the DPS Charts all run on this model. After a change that can move damage, threat or healing, run `python tools/regen.py` (see `docs/regen.md`) and publish the Gear Finder and the charts too if their numbers moved.
+- Keep the calculator page's "How it works" notes and the README in step.
