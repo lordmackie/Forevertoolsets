@@ -14,7 +14,7 @@ Issues and specs for this repo live as markdown files in `.scratch/`, which is g
 
 The tickets in `.scratch/` are the owner's todo list. Every new thing to address in the project goes through these steps, in order:
 
-1. Write it as a ticket under the matching `.scratch/<feature-slug>/issues/`, or under a new feature folder, with `Status: needs-triage`.
+1. Write it as a ticket under the matching `.scratch/<feature-slug>/issues/`, or under a new feature folder, with `Status: needs-triage`. Slot it into `.scratch/PRIORITY.md` by that file's ordering rules, with its dependencies.
 2. Grill the ticket with the owner using the `mattpocock-skills:grilling` skill. The step is done when the owner agrees with the plan.
 3. Record the outcome in the ticket: a `Grilled: <date>` line under `Status:` and a `## Decisions (grilling, <date>)` section. Then set the `Status:` that the owner agreed (usually `ready-for-agent`).
 4. Start the work. Only `ready-for-agent` and `ready-for-human` tickets are ready to work on.
