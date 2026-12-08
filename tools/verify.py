@@ -8,30 +8,36 @@
 
 CI mode (ticket agent-review/04) reads the Expected changes block from the pull request body in $PR_BODY (one
 ```expected fence, the ticket's block copied as is) instead of the ticket, since .scratch/ is not on GitHub. It always
-runs full mode, never uses the cache, skips ticket_check.py, and writes the report, with the block it used at the top,
-to $VERIFY_REPORT_DIR (default: a verify-report folder in the temp folder). A body with no valid block fails.
+runs full mode, never uses the cache, skips ticket_check.py, always runs the page snapshots, and writes the report,
+with the block it used at the top, to $VERIFY_REPORT_DIR (default: a verify-report folder in the temp folder), with
+the page snapshots' contact sheet in its pages/ folder. A body with no valid block fails.
 
 The commit hook (.claude/settings.json, .claude/hooks/verify_gate.sh) runs `--hook` before every `git commit` (quick)
 and `gh pr create` (full), and blocks the command when verify fails. Agents never bypass it.
 
 Gates, in order (all run; any failure fails verify):
   py tools/ticket_check.py, regen.py --check (--deep in full mode), golden.py check, run_golden.lua (Lua port against
-  the golden baseline), node classes_check.mjs, item_fields_check.mjs and addon_test.mjs, and gear_rank_check.py
-  when rank.js, gear_rank.py or data.json changed.
+  the golden baseline), node classes_check.mjs, item_fields_check.mjs and addon_test.mjs, gear_rank_check.py
+  when rank.js, gear_rank.py or data.json changed, and node page_snapshot.mjs (ticket agent-review/05): always on
+  CI, locally only when site/ or the snapshot tool's inputs changed (PAGE_INPUTS). Its exit code is the integration
+  check of the combined site; it also reports what moved on the pages.
 
 What moved, against the merge-base with main (nothing is rerun for it):
   golden  cases of tools/golden/baseline/outputs.jsonl.gz that differ, by class, spec and level
   charts  rows of the DPS Charts arrays (D, HD, TD in site/charts/index.html), by spec key (level 60)
   gear    site/gear/data.json's stat weights ("specs") and weapon picks ("wsim"), by spec and level
   files   every file that differs from the merge-base: committed, staged, unstaged, or untracked and not ignored
+  pages   page views whose text changed (page_snapshot.mjs renders the merge-base's site/ and this tree's), and the
+          screenshots that differ pixel for pixel, shown on a contact sheet next to the report. Pixel changes are
+          listed, never failed.
 
-Scope: each move must be allowed by the ticket's `golden`, `charts` or `gear` line. Each changed file must match a
+Scope: each move must be allowed by the ticket's `golden`, `charts`, `gear` or `pages` line. Each changed file must match a
 `files` glob, or be a generated file carrying an allowed move: the golden baseline (golden), the charts page's arrays
 (charts), data.json's specs and wsim (gear), addon Data/*.lua (follows the addon stage's inputs), and
 tools/data/regen_stamp.json (follows any generated file). Anything else fails, and the report names it.
 
 The ticket comes from the local git setting branch.<name>.ticket (never committed). The report goes to
-.scratch/<folder>/reports/<NN>-verify.md, with a .json copy. A pass is cached in .git/ against the exact file contents
+.scratch/<folder>/reports/<NN>-verify.md, with a .json copy, and the page snapshots' contact sheet to <NN>-pages/. A pass is cached in .git/ against the exact file contents
 and mode, so the same tree is not checked twice; a full pass also covers quick.
 """
 import argparse
@@ -41,6 +47,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -61,6 +68,11 @@ GEAR_KEYS = ('specs', 'wsim')                     # the parts of data.json the w
 ADDON_DATA = 'addon/ForeverToolset/Data/*.lua'
 STAMP = 'tools/data/regen_stamp.json'
 RANK_INPUTS = ('site/gear/rank.js', 'tools/gear_rank.py', GEAR_DATA)
+# A local verify runs the page snapshots only when one of these changed (CI always runs them): the site, with the
+# model and the generated data it shows, and what decides the snapshot views.
+PAGE_INPUTS = ('site/**', 'tools/page_snapshot.mjs', 'tools/package.json', 'tools/package-lock.json',
+               'tools/golden/payloads.py', 'tools/items.py', 'tools/classes.py', 'tools/data/*.json')
+PAGE_INSTALL = 'cd tools && npm ci && npx playwright install chromium'
 
 # golden case ids are <Class>/<role>/<primary tree>/L<level>/...; chart-row ids are spec keys (level 60).
 # Shaman/tank is the Enhancement tree with a shield: it counts as enhancement-shaman.
@@ -271,6 +283,18 @@ def match(path, globs):
     return any(glob_re(g).match(path) for g in globs)
 
 
+def page_match(view, globs):
+    """A `pages:` glob against a view name: `*` may cross `/`, and a name without `*` also covers the views under it
+    (`charts/dps` covers `charts/dps/st`)."""
+    for g in globs:
+        if '*' in g:
+            if re.fullmatch('.*'.join(re.escape(p) for p in g.split('*')), view):
+                return True
+        elif view == g or view.startswith(g.rstrip('/') + '/'):
+            return True
+    return False
+
+
 def allowed(rule, spec, lvl):
     if rule == 'all':
         return True
@@ -282,8 +306,9 @@ def allowed(rule, spec, lvl):
     return False
 
 
-def scope_check(block, changed, moves, facts, addon_inputs=()):
-    """Errors for every move or changed file the Expected changes block does not allow."""
+def scope_check(block, changed, moves, facts, addon_inputs=(), pages=()):
+    """Errors for every move or changed file the Expected changes block does not allow. pages: the page views whose
+    text changed."""
     errors = []
     for key in ('golden', 'charts', 'gear'):
         bad = [(s, l, w) for s, l, w in moves.get(key, []) if not allowed(block[key], s, l)]
@@ -292,6 +317,11 @@ def scope_check(block, changed, moves, facts, addon_inputs=()):
                           f'not allowed by `{key}:`')
         if len(bad) > 20:
             errors.append(f'{key}: and {len(bad) - 20} more moves outside `{key}:`')
+    rule = block.get('pages') or []
+    bad = [v for v in pages if rule != 'all' and not page_match(v, rule)]
+    errors += [f'pages: {v} changed, not allowed by `pages:`' for v in bad[:20]]
+    if len(bad) > 20:
+        errors.append(f'pages: and {len(bad) - 20} more views outside `pages:`')
     files_ok = lambda p: match(p, block['files'])
     generated = []
     for p in changed:
@@ -360,7 +390,7 @@ def reviewers(changed):
 
 
 # ---------- gates ----------
-def gate_commands(full, changed, ci=False):
+def gate_commands(full, changed, ci=False, pages=None):
     import regen                                                # PATH for node; its node() and lua() finders
     py = sys.executable
     env = dict(os.environ)
@@ -382,12 +412,36 @@ def gate_commands(full, changed, ci=False):
         cmds.append((f'node tools/{name}', [node, f'tools/{name}'] if node else None, None if node else 'Node not found'))
     if any(p in RANK_INPUTS for p in changed):
         cmds.append(('python tools/gear_rank_check.py', [py, 'tools/gear_rank_check.py'], None))
+    if pages:
+        name = 'node tools/page_snapshot.mjs --base <merge-base>'
+        if not node:
+            cmds.append((name, None, f'Node not found (page snapshots need Node and Playwright: {PAGE_INSTALL})'))
+        else:
+            cmds.append((name, [node, 'tools/page_snapshot.mjs', '--base', pages['base'], '--out', pages['out'],
+                                '--json', pages['json'], '--python', py], None))
     return cmds, env
 
 
-def run_gates(full, changed, quiet, ci=False):
+def page_paths(ref, ci):
+    """Where the page snapshot puts its contact sheet (a folder) and its result (JSON), next to the report."""
+    if ci:
+        out = os.path.join(ci_report_dir(), 'pages')
+    else:
+        folder, nn = ticket_check.REF.match(ref).groups()
+        out = os.path.join(ROOT, '.scratch', folder, 'reports', f'{nn}-pages')
+    return out, out + '.json'
+
+
+def read_pages(path):
+    try:
+        return json.load(open(path, encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+
+
+def run_gates(full, changed, quiet, ci=False, pages=None):
     results = []
-    cmds, env = gate_commands(full, changed, ci)
+    cmds, env = gate_commands(full, changed, ci, pages)
     for name, argv, err in cmds:
         if not quiet:
             print(f'  $ {name}', flush=True)
@@ -482,6 +536,23 @@ def cache_save(keys):
     json.dump(c, open(cache_path(), 'w', encoding='utf-8'), indent=0)
 
 
+def page_report(pages, result):
+    """The page snapshot's part of the report: None when it did not run."""
+    if not pages:
+        return None
+    if not result:
+        return dict(ran=False)
+    pix = result.get('pixels') or {}
+    sheet = pix.get('sheet')
+    if sheet:   # from the report's own folder, so the report's link opens it (on CI: inside the verify-report artifact)
+        sheet = os.path.relpath(sheet, os.path.dirname(pages['out']))
+    return dict(ran=True, views=len(result.get('views') or {}), changed=result.get('changed') or [],
+                screenshots=pix.get('views', 0), pixels=pix.get('changed') or [],
+                sheet=sheet.replace(os.sep, '/') if sheet else None, integration=result.get('integration') or [],
+                base_notes=result.get('base_notes') or [],
+                seconds=result.get('seconds'))
+
+
 def ci_report_dir():
     return os.environ.get('VERIFY_REPORT_DIR') or os.path.join(tempfile.gettempdir(), 'verify-report')
 
@@ -508,7 +579,30 @@ def write_report(ref, rep):
         lines = rep['moved'][key]
         L.append(f'- {key}: ' + ('none' if not lines else ''))
         L += [f'  - {s}' for s in lines]
+    pg = rep.get('pages')
+    if not pg:
+        L.append('- pages: not run (nothing in site/ or the snapshot tool changed)')
+    elif not pg['ran']:
+        L.append('- pages: no result (the page snapshot failed; see Failed commands)')
+    else:
+        L.append(f'- pages: {len(pg["changed"]) or "none"} of {pg["views"]} views changed')
+        L += [f'  - {c["view"]}: line {c["line"]} `{c["before"]}` → `{c["after"]}`' for c in pg['changed'][:40]]
+        if len(pg['changed']) > 40:
+            L.append(f'  - and {len(pg["changed"]) - 40} more')
     L.append(f'- files ({len(rep["changed"])}): ' + (', '.join(f'`{p}`' for p in rep['changed']) or 'none'))
+    if pg and pg['ran']:
+        L += ['', '### Changed screenshots (listed, never failed)', '']
+        L += [f'- {c["view"]} at {c["width"]} wide: {c["diff"]}' for c in pg['pixels']] or [
+            f'- none of {pg["screenshots"]} screenshots differ']
+        if pg['pixels'] and pg['sheet']:
+            L.append(f'- Before and after, side by side: [{pg["sheet"]}]({pg["sheet"]}) (next to this report)')
+        L += ['', '### Combined site checks', '']
+        L += [f'- {e}' for e in pg['integration']] or [
+            '- pass: each tab loads its tool, no console errors, no failed requests, tabs keep their selections, '
+            'links to a tab open it']
+        if pg['base_notes']:
+            L += ['', 'Problems on the merge-base side (never failed; they may explain a change above):', '']
+            L += [f'- {e}' for e in pg['base_notes'][:20]]
     L += ['', '### Out of scope', '']
     L += [f'- {e}' for e in rep['scope_errors']] or ['- none']
     fails = [r for r in rep['commands'] if r['exit']]
@@ -563,15 +657,25 @@ def verify(full, quiet=False, use_cache=True, ci_body=None):
     moves, facts = what_moved(mb, label_specs(spec_table))
     import regen
     addon_inputs = regen.STAGES['addon'][0]
-    scope = (scope_check(block, changed, moves, facts, addon_inputs) if block
+    pages = None
+    out, pjson = page_paths(ref, ci)
+    if os.path.exists(pjson):
+        os.remove(pjson)                                        # never read or show an older run's result
+    if ci or any(match(p, PAGE_INPUTS) for p in changed):
+        pages = dict(base=mb, out=out, json=pjson, ci=ci)
+    elif os.path.isdir(out):
+        shutil.rmtree(out)
+    results = run_gates(full, changed, quiet, ci, pages)
+    page_result = read_pages(pages['json']) if pages else None
+    page_moves = [c['view'] for c in (page_result or {}).get('changed', [])]
+    scope = (scope_check(block, changed, moves, facts, addon_inputs, page_moves) if block
              else [block_err if ci else f'the ticket has no valid Expected changes block: {block_err}'])
-    results = run_gates(full, changed, quiet, ci)
     ok = not scope and not any(r['exit'] for r in results)
     rep = dict(ticket=ref, pass_=ok, mode=mode, when=time.strftime('%Y-%m-%d %H:%M'),
                commit=git('rev-parse', 'HEAD').strip(), tree=git('write-tree').strip(), branch=b, merge_base=mb,
                python=sys.version.split()[0], commands=results, moved=summary(moves),
                moves={k: [list(m) for m in v] for k, v in moves.items()}, changed=changed,
-               scope_errors=scope, reviewers=reviewers(changed))
+               scope_errors=scope, reviewers=reviewers(changed), pages=page_report(pages, page_result))
     rep['pass'] = rep.pop('pass_')
     if ci:
         rep.update(ci=True, expected=fence)
@@ -703,6 +807,36 @@ def self_test():
             failed += 1
             print(f'FAIL {name}: expected one error, got {errs}')
     checks = 0
+    # pages: views whose text changed, against the `pages:` line
+    def pblk(pages):
+        b, errs = ticket_check.parse_expected('## Expected changes\n\n' + tpl.format(
+            files='site/x.html', golden='none', charts='none', gear='none').replace('\n```', f'\npages: {pages}\n```') + '\n',
+            specs)
+        assert not errs, errs
+        return b
+    page_cases = [  # name, block, changed views, wanted error substring (None = passes)
+        ('pages none, nothing moved', blk(files='site/x.html'), [], None),
+        ('pages missing key fails a move', blk(files='site/x.html'), ['calc/import'], 'pages: calc/import changed'),
+        ('pages glob crosses folders', pblk('calc/*'), ['calc/arms-warrior/L20', 'calc/import'], None),
+        ('pages folder covers its views', pblk('charts/dps'), ['charts/dps/st', 'charts/dps/aoe'], None),
+        ('pages folder is not a prefix of a word', pblk('charts/dps'), ['charts/dpsx/st'], 'charts/dpsx/st'),
+        ('pages outside the list', pblk('charts/dps'), ['charts/tps/st'], 'not allowed by `pages:`'),
+        ('pages all', pblk('all'), ['calc/import', 'charts/hps/oom'], None),
+        ('pages level glob', pblk('calc/*/L60'), ['calc/holy-priest/L40'], 'calc/holy-priest/L40'),
+    ]
+    for name, b, views, want in page_cases:
+        checks += 1
+        errs = scope_check(b, ['site/x.html'], no_moves, F, addon_in, views)
+        if want is None and errs:
+            failed += 1
+            print(f'FAIL {name}: expected a pass, got {errs}')
+        elif want is not None and (len(errs) != 1 or want not in errs[0]):
+            failed += 1
+            print(f'FAIL {name}: expected one error containing "{want}"; got {errs}')
+    checks += 1
+    if hook_mode('x') is not None or not match('site/calc/py/engine.py', PAGE_INPUTS) or match('docs/regen.md', PAGE_INPUTS):
+        failed += 1
+        print('FAIL PAGE_INPUTS')
     hooks = [('git commit -m "x"', 'quick'), ('git -C ../repo commit --amend', 'quick'),
              ('git add a && git commit -F msg.txt', 'quick'), ('gh pr create --title t', 'full'),
              ('git -c user.name=x commit', 'quick'), ('git commit-tree abc', None),

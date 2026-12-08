@@ -1,0 +1,8 @@
+{
+  "name": "forevertoolsets-tools",
+  "private": true,
+  "description": "Offline checks only (tools/page_snapshot.mjs). Nothing here is part of the site.",
+  "dependencies": {
+    "playwright": "1.65.2"
+  }
+}

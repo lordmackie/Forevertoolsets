@@ -37,6 +37,7 @@ The WoW Forever Toolset: a static website with three tools, plus an in-game addo
 | `site/gear/data.json`, `rank.js`, `site/calc/talents.json` or the model's JSON | `node tools/gen_addon_data.mjs`, then `node tools/addon_test.mjs`. `addon/ForeverToolset/Data/*.lua` is generated: never edit it by hand. |
 | `site/gear/rank.js` or `tools/gear_rank.py` | They must agree: `python tools/gear_rank_check.py` reports 0 differ. `rank.js` is the source of truth. |
 | The Gear Finder page | `node tools/gear_snapshot.mjs > before.json` first. A second run after the change must be identical unless a ranking change is intended. |
+| A page view or control added to a tool | Add its snapshot view to `tools/page_snapshot.mjs` in the same ticket. A ticket that changes page text lists the views in its `pages:` line. |
 | Class or spec tables | Change `tools/data/classes.json` first, then the inline copies. `node tools/classes_check.mjs` must pass. |
 | Item row layouts | Change `tools/data/item_fields.json`, then the field maps. `node tools/item_fields_check.mjs` must pass. Read item fields by name, never by number. Item order in `data.json` matters. |
 | Item stats refreshed from Wowhead | `python tools/regen.py --from weights`. |
@@ -45,7 +46,7 @@ The WoW Forever Toolset: a static website with three tools, plus an in-game addo
 
 ## Commands
 
-Use Python 3.12 or newer (`python3` on the Mac, `py` on Windows); 3.11 gives different sums. The Lua checks need LuaJIT or Lua 5.1, and Node.
+Use Python 3.12 or newer (`python3` on the Mac, `py` on Windows); 3.11 gives different sums. The Lua checks need LuaJIT or Lua 5.1, and Node. The page snapshots need Playwright's Chromium, once: `cd tools && npm ci && npx playwright install chromium`.
 
 ```sh
 python3 -m http.server -d site 8000   # pages fetch their data, so serve over HTTP; open http://localhost:8000/#build-calculator

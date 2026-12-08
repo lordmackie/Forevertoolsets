@@ -174,8 +174,10 @@ site/
 
 The site is static, with no build step. Vercel serves the `site` folder as it is.
 
+The `tools` folder holds offline checks only. One of them, the page snapshot, opens the pages in a headless browser (Playwright, installed only for the checks with `cd tools && npm ci && npx playwright install chromium`). Nothing from `tools` is part of the site.
+
 ## How updates are made
 
-1. A change is made in the tool's own private copy first, then checked and fixed.
+1. A change is made in the tool's own private copy first, then checked and fixed. Scripted checks open every page before and after the change, compare each view's text and pixels, and list what changed.
 2. The change is merged into the private Toolset copy, which mirrors this website.
 3. When it's approved, the Toolset and this README are pushed here, and Vercel publishes the site.

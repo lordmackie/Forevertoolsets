@@ -44,12 +44,14 @@ files: site/calc/py/model.py.txt, addon/ForeverToolset/Model/Hunter.lua, README.
 golden: beast-mastery-hunter 40-60, marksmanship-hunter 40-60
 charts: beast-mastery-hunter, marksmanship-hunter
 gear: none
+pages: calc/beast-mastery-hunter/L40, calc/beast-mastery-hunter/L60, charts/dps
 ```
 ````
 
 - `files`: globs of the hand-edited files that may change, or `none`.
 - `golden` (the golden test cases), `charts` (the DPS Charts rows) and `gear` (the Gear Finder's results): `all`, `none`, or spec keys from `tools/data/classes.json`, each with an optional level (`60`) or level range (`40-60`).
-- A missing key means nothing in it may move. Unknown keys, unknown spec keys and levels outside 1-60 are errors.
+- `pages` (the page views whose text changes, from `tools/page_snapshot.mjs`): `all`, `none`, or view names. `*` matches any run of characters, `/` included (`calc/*`, `calc/*/L60`), and a name without `*` also covers the views under it (`charts/dps` covers `charts/dps/st`). The views: `calc/<spec key>/L20`, `L40` and `L60` (the Shaman tank is `enhancement-shaman-tank`), `calc/import`, and `charts/dps/st`, `aoe`, `saoe`, `charts/tps/st`, `aoe`, `charts/hps/hps`, `oom`. Screenshots that differ are listed in the report, never failed, so they need no key.
+- A missing key means nothing in it may move. Unknown keys, unknown spec keys and levels outside 1-60 are errors. Tickets from before `pages` existed have no `pages` line, so no page text may change on them.
 - Generated files that carry an allowed move (chart arrays, stat weights, addon `Data/*.lua`, the golden baseline) are allowed with it and are not listed.
 
 `tools/verify.py` compares what actually moved since `main` with this block before every commit, and blocks the commit on anything outside it (see `docs/regen.md`).
