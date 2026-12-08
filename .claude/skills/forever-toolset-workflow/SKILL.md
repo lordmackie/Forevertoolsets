@@ -15,6 +15,12 @@ The owner's rule, in their words: "We make a change → Push to the tools artifa
 2. Merge it into the **Toolset** artifact, which has one tab per tool and is the private version of the final website. Wait for the owner's review.
 3. Commit and push to GitHub. Wait for the go-ahead first, and say what will change on the live site.
 
+## Sync the clone at the start of a ticket and after a merge
+
+- Run `py tools/sync.py` before branching for a new ticket, and again once the owner says a pull request merged. It fetches with `--prune`, fast-forwards `main` without switching branches, and deletes local branches that are merged (or squash-merged, confirmed by `gh`). It prints what it removed, what it kept and why, and where `main` moved. `--dry-run` only prints.
+- It never deletes `main`, the current branch, a branch checked out in a worktree, a branch with an open pull request, or one with commits not in `main`. If it says `main` was not updated, read why before branching.
+- GitHub deletes the head branch when a pull request merges ("Automatically delete head branches" is on), so remote branches need no cleanup.
+
 ## Verify before every commit and pull request
 
 - A hook in `.claude/settings.json` runs `tools/verify.py` before any `git commit` (quick mode) and `gh pr create` (full mode), and blocks the command if it fails. Never try to get around it with another spelling of the command.

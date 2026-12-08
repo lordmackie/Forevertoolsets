@@ -17,7 +17,8 @@ and `gh pr create` (full), and blocks the command when verify fails. Agents neve
 also needs a tools/review.py report (ticket agent-review/06) for the current commit; it never reads the findings.
 
 Gates, in order (all run; any failure fails verify):
-  py tools/ticket_check.py, regen.py --check (--deep in full mode), golden.py check, run_golden.lua (Lua port against
+  py tools/ticket_check.py, regen.py --check (--deep in full mode), golden.py check, sync_check.py (tools/sync.py on
+  throwaway repositories, ticket agent-review/07), run_golden.lua (Lua port against
   the golden baseline), node classes_check.mjs, item_fields_check.mjs and addon_test.mjs, gear_rank_check.py
   when rank.js, gear_rank.py or data.json changed, and node page_snapshot.mjs (ticket agent-review/05): always on
   CI, locally only when site/ or the snapshot tool's inputs changed (PAGE_INPUTS). Its exit code is the integration
@@ -406,7 +407,8 @@ def gate_commands(full, changed, ci=False, pages=None):
     cmds = [] if ci else [('python tools/ticket_check.py', [py, 'tools/ticket_check.py'], None)]   # needs .scratch/
     cmds += [('python tools/regen.py --check' + (' --deep' if full else ''),
               [py, 'tools/regen.py', '--check'] + (['--deep'] if full else []), None),
-             ('python tools/golden/golden.py check', [py, 'tools/golden/golden.py', 'check'], None)]
+             ('python tools/golden/golden.py check', [py, 'tools/golden/golden.py', 'check'], None),
+             ('python tools/sync_check.py', [py, 'tools/sync_check.py'], None)]           # agent-review/07
     try:
         lua = regen.lua()
         env['LUA'] = lua

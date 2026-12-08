@@ -54,6 +54,7 @@ python tools/regen.py                 # every generated output, with its gates; 
 python tools/regen.py --check         # fails, naming the stage, if anything generated is out of date
 python tools/verify.py                # every gate plus the ticket's scope check; a hook runs it before each commit and PR
 python tools/review.py                # agent reviewers and a verifier on the committed branch (shadow mode), before the PR
+python tools/sync.py                  # fetch, fast-forward main, delete merged local branches; at the start of a ticket and after a merge
 ```
 
 On a new branch, set its ticket once: `python tools/verify.py --set-ticket <folder>/<NN>`. Commits and `gh pr create` are blocked until verify passes; see `docs/regen.md`.
