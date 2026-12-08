@@ -67,3 +67,9 @@ _Avoid_: base stats (they exclude gear), naked
 **Model stats**:
 Exactly the stats a class's formula reads for its **Rotation**: **Unbuffed** plus its own buffs, forms, target debuffs and fight averages. A stat the formula does not read has none (the sheet shows "—").
 _Avoid_: buffed stats, final stats (in prose; `final` is the code's layer name)
+
+### How work is checked
+
+**Expected changes**:
+The part of a ticket, agreed with the owner at the end of grilling, that says what the work may move: hand-edited files (as globs), and which **Specs** (with an optional level range) may change in the golden tests, the DPS Charts and the Gear Finder. Anything it does not name must stay as it was. Written as a fenced `expected` block under `## Expected changes` (`docs/agents/issue-tracker.md`); `tools/ticket_check.py` reads it.
+_Avoid_: scope, allowed diff
