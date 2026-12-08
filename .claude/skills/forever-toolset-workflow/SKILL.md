@@ -21,6 +21,7 @@ The owner's rule, in their words: "We make a change → Push to the tools artifa
 - Set the branch's ticket once: `py tools/verify.py --set-ticket <folder>/<NN>`. Stage everything before committing: the hook blocks a commit while tracked files have unstaged changes.
 - If verify reports something out of scope, fix it, or stop and ask the owner to widen the ticket's Expected changes. Never widen it yourself.
 - Paste the report (`.scratch/<folder>/reports/<NN>-verify.md`) into the pull request body, with its `Reviewers:` line.
+- When the page snapshots ran, the report lists the views whose text changed, the screenshots that differ, and the combined-site checks. Point the owner to the contact sheet (`.scratch/<folder>/reports/<NN>-pages/index.html`) at the steps 1 and 2 reviews. Steps 1 and 2 stay separate artifact reviews for now: after three tickets in a row where the owner's artifact review found nothing the report missed, a small follow-up ticket merges them into one look at changed views.
 - Also copy the ticket's ```` ```expected ```` fence into the pull request body, unchanged. GitHub has no `.scratch/`, so CI reads the block from there.
 
 ## CI and the rule on `main`

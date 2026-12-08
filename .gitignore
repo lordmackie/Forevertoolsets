@@ -3,3 +3,4 @@ __pycache__/
 .claude/settings.local.json
 tools/.cache/
 .scratch/
+tools/node_modules/

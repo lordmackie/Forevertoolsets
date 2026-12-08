@@ -32,7 +32,7 @@ CLASSES_JSON = os.path.join(ROOT, 'tools', 'data', 'classes.json')
 CLOSED = {'done', 'wontfix'}
 READY = {'ready-for-agent', 'ready-for-human'}
 SPEC_KEYS = ('golden', 'charts', 'gear')   # values: all, none, or spec keys with an optional level range
-KEYS = ('files',) + SPEC_KEYS              # files: globs of hand-edited files, or none
+KEYS = ('files',) + SPEC_KEYS + ('pages',)  # files: globs of hand-edited files; pages: page view globs (none, all)
 MAX_LEVEL = 60
 
 
@@ -126,11 +126,12 @@ def parse_expected(text, spec_keys):
 
     The block is the one fence tagged `expected` under `## Expected changes`: one `key: value` line per key, values
     separated by commas. Keys: files (globs, or none), golden, charts, gear (all, none, or spec keys from
-    tools/data/classes.json, each with an optional level or level range: `beast-mastery-hunter 40-60`).
+    tools/data/classes.json, each with an optional level or level range: `beast-mastery-hunter 40-60`), pages (all,
+    none, or page view names from tools/page_snapshot.mjs, `*` allowed: `calc/*`, `charts/dps`).
     A missing key means nothing in it may move.
 
-    block maps every key in KEYS to: 'all', or a list ([] for none or a missing key). files lists globs; the spec
-    keys list (spec, low, high) with 1-60 when no levels are given.
+    block maps every key in KEYS to: 'all', or a list ([] for none or a missing key). files and pages list globs;
+    the spec keys list (spec, low, high) with 1-60 when no levels are given.
     """
     lines = section(text, 'Expected changes')
     if lines is None:
@@ -184,6 +185,13 @@ def parse_expected(text, spec_keys):
             continue
         if items == ['all']:
             block[key] = 'all'
+            continue
+        if key == 'pages':
+            bad = [i for i in items if not re.fullmatch(r'[A-Za-z0-9*][A-Za-z0-9*/.@-]*', i)]
+            if bad:
+                errors.append(f'`pages`: `{bad[0]}` is not a page view name or glob (like `calc/*` or `charts/dps`)')
+            else:
+                block[key] = items
             continue
         out = []
         for item in items:
@@ -435,6 +443,8 @@ def self_test():
         ('two expected fences', _case(_swap('charts: all\n```', 'charts: all\n```\n```expected\ngear: none\n```')),
          'found 2'),
         ('files: all', _case(_swap('files: tools/x.py, docs/*.md', 'files: all')), '`files: all` is not allowed'),
+        ('pages with a bad name', _case(_swap('charts: all', 'charts: all\npages: calc view')), 'not a page view name'),
+        ('pages none mixed', _case(_swap('charts: all', 'charts: all\npages: none, calc/*')), 'stand alone'),
         ('level 0', _case(_swap('arms-warrior\n', 'arms-warrior 0\n')), 'outside levels 1-60'),
         ('Decisions heading with other words',
          _case(_swap('## Decisions (grilling, 2026-12-08)', '## Decisions still open')), 'has no `## Decisions` section'),
@@ -458,10 +468,14 @@ def self_test():
         print('FAIL good tickets gave errors:\n  ' + '\n  '.join(errs))
     block, errs = parse_expected(GOOD_READY, specs)
     want = {'files': ['tools/x.py', 'docs/*.md'], 'golden': [('beast-mastery-hunter', 40, 60), ('arms-warrior', 1, 60)],
-            'charts': 'all', 'gear': []}
+            'charts': 'all', 'gear': [], 'pages': []}
     if errs or block != want:
         failed += 1
         print(f'FAIL parse_expected gave {block} {errs}')
+    block, errs = parse_expected(GOOD_READY.replace('charts: all', 'charts: all\npages: calc/*, charts/dps'), specs)
+    if errs or block['pages'] != ['calc/*', 'charts/dps']:
+        failed += 1
+        print(f'FAIL parse_expected pages gave {block} {errs}')
     if parse_depends('b/02 (x; y, z), b/03; w') != ([('b', '02'), ('b', '03')], []):
         failed += 1
         print('FAIL parse_depends')
@@ -474,7 +488,7 @@ def self_test():
         elif len(errs) != 1:
             failed += 1
             print(f'FAIL {name}: expected one error, got {errs}')
-    total = len(cases) + 3
+    total = len(cases) + 4
     print(f'ticket_check self-test: {total - failed} of {total} passed')
     return 1 if failed else 0
 
