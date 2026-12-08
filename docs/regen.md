@@ -54,9 +54,9 @@ A run without `--refactor` rewrites `tools/golden/ref/` from the current Python 
 
 - **What moved** is worked out against the merge-base with `main`, without rerunning anything: golden cases that differ in `tools/golden/baseline/outputs.jsonl.gz` (by class, spec and level), DPS Charts rows (by spec key), and `data.json`'s stat weights and weapon picks (by spec and level). When the page snapshots run, also the page views whose text changed, with the first changed line, and the screenshots that differ.
 - **Scope check.** Every move must be allowed by the ticket's `golden`, `charts`, `gear` or `pages` line. Every changed file (committed, staged, unstaged or untracked) must match a `files` glob, or be a generated file carrying an allowed move: the golden baseline, the chart arrays, `data.json`'s weights and picks, addon `Data/*.lua` (when one of its inputs changed), and `regen_stamp.json` (when any generated file changed). In `files`, `*` stays inside one folder; `**` crosses folders.
-- **Report.** `.scratch/<folder>/reports/<NN>-verify.md` and a `.json` copy, rewritten each run: commit and tree, mode, each command with its exit code, what moved, anything out of scope, and a `Reviewers:` line picked from the changed paths. Paste the Markdown into the pull request body.
+- **Report.** `.scratch/<folder>/reports/<NN>-verify.md` and a `.json` copy, rewritten each run: commit and tree, mode, each command with its exit code, what moved, anything out of scope, and a `Reviewers:` line picked from the changed paths (the lenses `review.py` runs, below). Paste the Markdown into the pull request body.
 - **Cache.** A pass is remembered in `.git/verify-cache.json` against the exact file contents, the ticket and the mode, so the same tree is not checked twice. A full pass also covers quick. `--no-cache` reruns.
-- **The hook.** `.claude/settings.json` runs `.claude/hooks/verify_gate.sh` before every Bash and PowerShell command. It does nothing unless the command contains `git commit` (quick mode) or `gh pr create` (full mode). It blocks the command (exit 2) when verify fails, when tracked files have unstaged changes (stage or stash them first, in a separate command), or, for a pull request, when anything is uncommitted. `git merge` is not caught, and nor is an unusual spelling of the command: CI (below) covers what slips past.
+- **The hook.** `.claude/settings.json` runs `.claude/hooks/verify_gate.sh` before every Bash and PowerShell command. It does nothing unless the command contains `git commit` (quick mode) or `gh pr create` (full mode). It blocks the command (exit 2) when verify fails, when tracked files have unstaged changes (stage or stash them first, in a separate command), or, for a pull request, when anything is uncommitted or there is no `review.py` report for the current commit (below). `git merge` is not caught, and nor is an unusual spelling of the command: CI (below) covers what slips past.
 
 ### Page snapshots: `tools/page_snapshot.mjs`
 
@@ -90,6 +90,40 @@ A run without `--refactor` rewrites `tools/golden/ref/` from the current Python 
   ```
 
 - In an emergency the owner turns it off in GitHub (Settings, Rules, Rulesets, `main`, Enforcement: Disabled) and back on after.
+
+## `tools/review.py`: agent reviewers and a verification pass (shadow mode)
+
+For what code can't judge: does the change match the grilled ticket, is the Lua a faithful port beyond the golden cases, are the modeling rules followed. Agents come after the coded checks and never override them.
+
+| Command | What it does |
+|---|---|
+| `py tools/review.py` | Reviews the branch's current commit. Run it after `py tools/verify.py --full` passes and everything is committed, before `gh pr create`. A few minutes. |
+| `py tools/review.py --owner-asked` | A third or later review of the same ticket. Only when the owner asks. |
+| `py tools/review.py --self-test` | The script's own checks on made-up findings. Starts no reviewer and costs nothing. |
+
+- **When it runs.** Once before the pull request opens. If a confirmed finding leads to a fix, once more on the fixed commit. At most two per ticket unless the owner asks for more. The pull request hook needs a report for the exact commit, so after two reviews any new commit (a rebase, a small fix) needs the owner's go-ahead for `--owner-asked` before the pull request can open. Review last, once the branch is final.
+- **It will not start** unless the tree is committed and clean, and `verify.py --full` passed on this exact tree (its pass cache, and the report on disk). If only a cached pass exists, run `verify.py --full --no-cache` to rewrite the report.
+- **Lenses, picked by code from the changed paths** (`REVIEWERS` in `verify.py`; the highest tier wins):
+
+  | Changed paths | Lenses |
+  |---|---|
+  | The model: `site/calc/py/*` (with `tables.json`), `addon/ForeverToolset/Model/*.lua`, `tools/stat_weights.py`, `tools/chart_builds.py`, `tools/calc_model.py`, `tools/wsim_tools.py`, `tools/gear_weapons.py`, `site/gear/stat_weights_sim.txt` | Ticket and scope, Python and Lua port, Modeling rules and regressions |
+  | A page: `site/*/index.html`, `site/index.html`, `site/gear/rank.js`, `tools/gear_rank.py` | Ticket and scope, Modeling rules and regressions |
+  | Anything else | Ticket and scope |
+
+- **Each lens is its own headless `claude -p` run**, in parallel, read-only (Read, Grep, Glob), in a throwaway git worktree of the commit (`.review/`, git-ignored, deleted afterwards). Its brief is its agent file in `.claude/agents/` (`review-scope.md`, `review-port.md`, `review-modeling.md`), taken from the merge-base when it is there, so a branch can't soften its own reviewer. Its inputs are fixed: the ticket, the diff against the merge-base, the verify report, `CLAUDE.md` and the lens's rule files (Port: the addon skill's `references/lua-model-port.md`; Modeling: `.claude/rules/model.md` and the build-calculator skill). Nothing from the implementing thread.
+- **Models and cost caps** (`--max-budget-usd`): Scope Sonnet $2, Port Sonnet $2, Modeling Opus $2, verifier Opus $3. About $9 at most for a model ticket. A run that hits its cap is reported as "incomplete", never as "no findings".
+- **Findings** come back as JSON (`--json-schema`): claim, severity and evidence (a file and line with its text, or a command and its output), at most 10 per lens. The script drops a finding with no evidence, a file cited without a line, or a file or line that does not exist. It merges findings that make the same claim or cite the same line of code (not of a Markdown rule file); a merged finding keeps every claim and all the evidence. Nothing is counted or voted on.
+- **The verifier** (`review-verify.md`, Opus) checks each finding in the same worktree. Its shell allows only `py tools/*`, `node tools/*`, `lua`/`luajit` and `git diff/show/log`. It marks each finding confirmed, disproven (with its reason) or unsettled. A finding it gives no verdict for stays unsettled.
+- **Report.** `.scratch/<folder>/reports/<NN>-review.md` and `.json`, next to the verify report: unsettled first, then confirmed, then disproven with reasons, then what the script dropped, then each run's model, status and cost. Its last section is the "Agent review (shadow)" text for the pull request body.
+- **Sign-in.** The reviewers use the Claude CLI on the PC (`claude`, signed in once with `claude auth login`). They run locally only: CI stays `verify.py --ci`, with no agents.
+- **Failures never block.** No CLI, not signed in, or a cost cap: the report says "review failed: <reason>" or "incomplete" for that lens, and it still counts for the pull request hook.
+
+### Shadow mode
+
+- Findings never block a pull request. The `gh pr create` hook only checks that a `review.py` report exists for the current commit; it never reads the findings. Locally this is a nudge, not proof.
+- `review.py` adds or updates the ticket's row in `.scratch/agent-review/shadow-log.md` (git-ignored). After each reviewed ticket the owner fills in how many findings were real and anything missed within the lenses, and the ticket's Comments line points to its row.
+- Shadow mode ends after 3 reviewed tickets in a row with no false confirmed finding and nothing missed within the lenses. Then a small follow-up ticket makes confirmed findings block the pull request.
 
 ## Golden tests for the model
 

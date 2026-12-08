@@ -4,3 +4,4 @@ __pycache__/
 tools/.cache/
 .scratch/
 tools/node_modules/
+.review/

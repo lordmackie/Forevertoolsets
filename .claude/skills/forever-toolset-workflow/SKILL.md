@@ -24,6 +24,14 @@ The owner's rule, in their words: "We make a change → Push to the tools artifa
 - When the page snapshots ran, the report lists the views whose text changed, the screenshots that differ, and the combined-site checks. Point the owner to the contact sheet (`.scratch/<folder>/reports/<NN>-pages/index.html`) at the steps 1 and 2 reviews. Steps 1 and 2 stay separate artifact reviews for now: after three tickets in a row where the owner's artifact review found nothing the report missed, a small follow-up ticket merges them into one look at changed views.
 - Also copy the ticket's ```` ```expected ```` fence into the pull request body, unchanged. GitHub has no `.scratch/`, so CI reads the block from there.
 
+## Agent review, after verify and before the pull request (shadow mode)
+
+- Once `py tools/verify.py --full` passes and everything is committed, run `py tools/review.py`. It starts fresh-context reviewers (the lenses come from the changed paths, never your choice) and a verifier, and writes `.scratch/<folder>/reports/<NN>-review.md`. The `gh pr create` hook blocks until a report exists for the current commit. Never pass the reviewers your reasoning, and never edit their agent files to change a result.
+- Copy the report's "Agent review (shadow)" section into the pull request body. If the review failed (not signed in, a cost cap), say so there and in your message to the owner; it does not block.
+- Findings never block in shadow mode. If a confirmed finding is real and you fix it, run `review.py` once more on the fixed commit. At most two reviews per ticket; a third only when the owner asks (`--owner-asked`).
+- When you tell the owner the pull request's checks all passed, add one line: "Agent review (shadow): N unsettled, N confirmed", linking the review report, and list the unsettled findings.
+- After the owner says which findings were real and what was missed, fill in the ticket's row in `.scratch/agent-review/shadow-log.md` and point the ticket's Comments line to it.
+
 ## CI and the rule on `main`
 
 - `.github/workflows/verify.yml` runs `verify.py --ci` (full mode) on every pull request into `main`, on a Windows machine. It reruns when the body is edited. Its job summary shows the block it used, then the report; the report is also a run artifact. Trust that copy, not one pasted by the agent.
