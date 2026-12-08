@@ -13,7 +13,8 @@ with the block it used at the top, to $VERIFY_REPORT_DIR (default: a verify-repo
 the page snapshots' contact sheet in its pages/ folder. A body with no valid block fails.
 
 The commit hook (.claude/settings.json, .claude/hooks/verify_gate.sh) runs `--hook` before every `git commit` (quick)
-and `gh pr create` (full), and blocks the command when verify fails. Agents never bypass it.
+and `gh pr create` (full), and blocks the command when verify fails. Agents never bypass it. Before `gh pr create` it
+also needs a tools/review.py report (ticket agent-review/06) for the current commit; it never reads the findings.
 
 Gates, in order (all run; any failure fails verify):
   py tools/ticket_check.py, regen.py --check (--deep in full mode), golden.py check, run_golden.lua (Lua port against
@@ -91,13 +92,16 @@ GOLDEN_SPEC = {
 }
 CHART_LABELS = {'Enhancement Shaman (Rockbiter)': 'enhancement-shaman'}   # tank chart rows not named by their label
 
-# Reviewers (A6 will run them), picked by the changed paths; the highest tier wins.
+# Reviewer lenses (tools/review.py runs them, ticket agent-review/06), picked by the changed paths; the highest tier
+# wins. The implementing agent cannot pick a lighter set.
+LENS_NAMES = {'scope': 'Ticket and scope', 'port': 'Python and Lua port', 'modeling': 'Modeling rules and regressions'}
 REVIEWERS = [
-    (('site/calc/py/*', 'addon/ForeverToolset/Model/*.lua'),
-     'Ticket and scope, Python and Lua port, Modeling rules and regressions'),
-    (('site/*/index.html', 'site/index.html', 'site/gear/rank.js'), 'Ticket and scope, Modeling rules and regressions'),
+    (('site/calc/py/*', 'addon/ForeverToolset/Model/*.lua', 'tools/stat_weights.py', 'tools/chart_builds.py',
+      'tools/calc_model.py', 'tools/wsim_tools.py', 'tools/gear_weapons.py', 'site/gear/stat_weights_sim.txt'),
+     ('scope', 'port', 'modeling')),
+    (('site/*/index.html', 'site/index.html', 'site/gear/rank.js', 'tools/gear_rank.py'), ('scope', 'modeling')),
 ]
-REVIEWERS_DEFAULT = 'Ticket and scope'
+REVIEWERS_DEFAULT = ('scope',)
 
 
 # ---------- git ----------
@@ -382,11 +386,16 @@ def summary(moves):
     return out
 
 
-def reviewers(changed):
-    for globs, who in REVIEWERS:
+def lenses(changed):
+    """The reviewer lens ids for these changed paths."""
+    for globs, ids in REVIEWERS:
         if any(match(p, globs) for p in changed):
-            return who
-    return REVIEWERS_DEFAULT
+            return list(ids)
+    return list(REVIEWERS_DEFAULT)
+
+
+def reviewers(changed):
+    return ', '.join(LENS_NAMES[i] for i in lenses(changed))
 
 
 # ---------- gates ----------
@@ -738,11 +747,38 @@ def hook():
         return 2
     print(f'verify hook: running verify ({mode} mode) before `{command.strip()[:60]}`', file=sys.stderr)
     ok, msg = verify(mode == 'full', quiet=True)
-    if ok:
-        print(msg)
-        return 0
-    print(msg, file=sys.stderr)
-    return 2
+    if not ok:
+        print(msg, file=sys.stderr)
+        return 2
+    if mode == 'full':
+        missing = review_missing()
+        if missing:
+            print(msg, file=sys.stderr)
+            print(missing, file=sys.stderr)
+            return 2
+    print(msg)
+    return 0
+
+
+def review_path(ref):
+    folder, nn = ticket_check.REF.match(ref).groups()
+    return os.path.join(ROOT, '.scratch', folder, 'reports', f'{nn}-review.json')
+
+
+def review_missing():
+    """Shadow mode (ticket agent-review/06): a pull request needs a tools/review.py report for the current commit.
+    Only that the report exists is checked, never its findings; a report saying the review failed counts."""
+    ref = ticket_ref(branch())
+    head = git('rev-parse', 'HEAD').strip()
+    try:
+        rep = json.load(open(review_path(ref), encoding='utf-8'))
+    except (OSError, ValueError, AttributeError):
+        rep = None
+    if rep and rep.get('commit') == head:
+        return None
+    why = 'there is no agent review report' if not rep else f'the agent review report is for commit {str(rep.get("commit"))[:12]}'
+    return (f'verify hook: {why}, and a pull request needs one for this commit ({head[:12]}). Run `py tools/review.py`, '
+            f'then open the pull request again. Its findings never block (shadow mode); a failed review still counts.')
 
 
 # ---------- self-test ----------
