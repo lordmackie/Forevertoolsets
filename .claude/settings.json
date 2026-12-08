@@ -15,5 +15,20 @@
       "Edit(/tools/golden/baseline/**)",
       "Edit(/.claude/settings.json)"
     ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/verify_gate.sh\"",
+            "timeout": 1800
+          }
+        ]
+      }
+    ]
   }
 }

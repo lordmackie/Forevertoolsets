@@ -50,7 +50,10 @@ Use Python 3.12 or newer (`python3` on the Mac, `py` on Windows); 3.11 gives dif
 python3 -m http.server -d site 8000   # pages fetch their data, so serve over HTTP; open http://localhost:8000/#build-calculator
 python tools/regen.py                 # every generated output, with its gates; `regen.py STAGE` or `--from STAGE` for part
 python tools/regen.py --check         # fails, naming the stage, if anything generated is out of date
+python tools/verify.py                # every gate plus the ticket's scope check; a hook runs it before each commit and PR
 ```
+
+On a new branch, set its ticket once: `python tools/verify.py --set-ticket <folder>/<NN>`. Commits and `gh pr create` are blocked until verify passes; see `docs/regen.md`.
 
 Stages, in order: `model`, `weights`, `addon`, `charts`. The first failing gate stops the run. Read `docs/regen.md` before running a stage on its own, when a gate fails, or for the golden tests.
 

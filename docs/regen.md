@@ -43,6 +43,21 @@ Read this before running `tools/regen.py` or `tools/golden/`, or when one of the
 
 A run without `--refactor` rewrites `tools/golden/ref/` from the current Python (the Lua gate's input). The committed golden baseline changes only through `golden.py promote`.
 
+## `tools/verify.py`: every gate, and the ticket's scope
+
+| Command | What it does |
+|---|---|
+| `py tools/verify.py --set-ticket <folder>/<NN>` | Once per branch: the ticket the branch works on, stored in the local git setting `branch.<name>.ticket` (never committed). With none set, verify fails and says so. |
+| `py tools/verify.py` | Quick mode: `ticket_check.py`, `regen.py --check`, `golden.py check`, `run_golden.lua`, `classes_check`, `item_fields_check`, `addon_test`, and `gear_rank_check.py` when `rank.js`, `gear_rank.py` or `data.json` changed. Then the scope check. About a minute. |
+| `py tools/verify.py --full` | The same with `regen.py --check --deep`. |
+| `py tools/verify.py --self-test` | The scope check on made-up diffs and tickets. Never touches `.scratch/`. |
+
+- **What moved** is worked out against the merge-base with `main`, without rerunning anything: golden cases that differ in `tools/golden/baseline/outputs.jsonl.gz` (by class, spec and level), DPS Charts rows (by spec key), and `data.json`'s stat weights and weapon picks (by spec and level).
+- **Scope check.** Every move must be allowed by the ticket's `golden`, `charts` or `gear` line. Every changed file (committed, staged, unstaged or untracked) must match a `files` glob, or be a generated file carrying an allowed move: the golden baseline, the chart arrays, `data.json`'s weights and picks, addon `Data/*.lua` (when one of its inputs changed), and `regen_stamp.json` (when any generated file changed). In `files`, `*` stays inside one folder; `**` crosses folders.
+- **Report.** `.scratch/<folder>/reports/<NN>-verify.md` and a `.json` copy, rewritten each run: commit and tree, mode, each command with its exit code, what moved, anything out of scope, and a `Reviewers:` line picked from the changed paths. Paste the Markdown into the pull request body.
+- **Cache.** A pass is remembered in `.git/verify-cache.json` against the exact file contents, the ticket and the mode, so the same tree is not checked twice. A full pass also covers quick. `--no-cache` reruns.
+- **The hook.** `.claude/settings.json` runs `.claude/hooks/verify_gate.sh` before every Bash and PowerShell command. It does nothing unless the command contains `git commit` (quick mode) or `gh pr create` (full mode). It blocks the command (exit 2) when verify fails, when tracked files have unstaged changes (stage or stash them first, in a separate command), or, for a pull request, when anything is uncommitted. `git merge` is not caught. CI (ticket agent-review/04) covers what slips past.
+
 ## Golden tests for the model
 
 ### What is committed
