@@ -21,6 +21,14 @@ The owner's rule, in their words: "We make a change → Push to the tools artifa
 - Set the branch's ticket once: `py tools/verify.py --set-ticket <folder>/<NN>`. Stage everything before committing: the hook blocks a commit while tracked files have unstaged changes.
 - If verify reports something out of scope, fix it, or stop and ask the owner to widen the ticket's Expected changes. Never widen it yourself.
 - Paste the report (`.scratch/<folder>/reports/<NN>-verify.md`) into the pull request body, with its `Reviewers:` line.
+- Also copy the ticket's ```` ```expected ```` fence into the pull request body, unchanged. GitHub has no `.scratch/`, so CI reads the block from there.
+
+## CI and the rule on `main`
+
+- `.github/workflows/verify.yml` runs `verify.py --ci` (full mode) on every pull request into `main`, on a Windows machine. It reruns when the body is edited. Its job summary shows the block it used, then the report; the report is also a run artifact. Trust that copy, not one pasted by the agent.
+- A repository ruleset (`.github/rulesets/main.json`) requires a pull request and the green `verify` check, with the branch up to date with `main`, and blocks force pushes and deleting `main`. Nobody can bypass it, the owner included.
+- In an emergency the owner turns the ruleset off in GitHub's Settings page, then back on. Never do that for them, and never use `gh pr merge --admin`.
+- Every `gh api` call on rulesets or branch protection needs the owner's tap (the `ask` list in `.claude/settings.json`). Say what it will change before asking.
 
 Rules around the steps:
 
@@ -28,7 +36,7 @@ Rules around the steps:
 - Exception: a change to how the tools interact inside the Toolset may skip the tool artifact and go straight to the Toolset, but only after presenting it to the owner and getting approval for the exception.
 - New tools start as their own independent artifact, then get merged into the Toolset.
 - **Nothing goes to GitHub or Vercel until the owner says so.** Pushing to the deploy branch (`main`, Vercel project `wow-gear-finder`, domain `forevertoolsets.vercel.app`) deploys the public site immediately. Merging a pull request into that branch also deploys.
-- When step 3 goes through a branch and a pull request, merging it is the deploy and needs the same go-ahead.
+- When step 3 goes through a branch and a pull request, merging it is the deploy and needs the same go-ahead. GitHub only allows the merge once the `verify` check is green.
 - There is one public link only (forevertoolsets). The site's header and browser-tab title read "WoW Forever Toolset"; the private artifact names stay unchanged.
 
 ## Publishing with the claude-artifacts tools

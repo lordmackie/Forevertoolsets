@@ -20,6 +20,7 @@ The WoW Forever Toolset: a static website with three tools, plus an in-game addo
 
 - This repo is the published mirror: changes are made and checked in each tool's private copy first, then in the private Toolset copy, then pushed here.
 - Pushing to `main`, or merging a pull request into it, deploys the public site (forevertoolsets.vercel.app) immediately.
+- A ruleset on `main` blocks direct pushes: changes go in by pull request, and merging needs the green `verify` check (`.github/workflows/verify.yml`). Nobody bypasses it. Turning it off in an emergency is the owner's call, in GitHub's Settings page.
 - Never commit, push or merge until the owner gives the go-ahead in the conversation.
 - The order is: the tool's private artifact, owner's review, the Toolset artifact, owner's review, then GitHub. Wait for the go-ahead at every step. The steps are in the `forever-toolset-workflow` skill.
 - Before pushing, say what will change on the live site.

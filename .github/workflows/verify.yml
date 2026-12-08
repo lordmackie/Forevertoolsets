@@ -1,0 +1,74 @@
+# Runs tools/verify.py on every pull request into main, on a clean Windows machine (ticket agent-review/04).
+# The ruleset in .github/rulesets/main.json makes the `verify` check required before merging.
+# Read-only on purpose: no promote, stamp or push, the plain pull_request trigger, contents: read.
+name: verify
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]   # edited: the PR body carries the expected block
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: verify
+    # Windows, like the PC that promotes the golden baseline, so the numbers match bit for bit.
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0              # verify needs the merge-base with origin/main
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12.10'   # the PC's version; 3.11 gives different sums
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+
+      - name: Lua 5.1
+        shell: pwsh
+        run: |
+          choco install lua -y --no-progress
+          $lua = 'C:\Program Files (x86)\Lua\5.1\lua.exe'
+          if (-not (Test-Path $lua)) { throw "Lua 5.1 not found at $lua after choco install lua" }
+          & $lua -v
+          "LUA=$lua" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: verify.py self-test
+        run: python tools/verify.py --self-test
+
+      - name: ticket_check.py self-test
+        run: python tools/ticket_check.py --self-test
+
+      - name: verify.py --ci (full mode, expected block from the PR body)
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          VERIFY_REPORT_DIR: ${{ runner.temp }}/verify-report
+        run: python tools/verify.py --ci
+
+      - name: Report to the job summary
+        if: always()
+        shell: pwsh
+        run: |
+          $md = Join-Path $env:RUNNER_TEMP 'verify-report/verify.md'
+          if (Test-Path $md) { Get-Content -Raw $md | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 }
+          else { '## Verify report: none written (verify did not get that far; see the step log)' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 }
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: verify-report
+          path: ${{ runner.temp }}/verify-report/
+          if-no-files-found: ignore

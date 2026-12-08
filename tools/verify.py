@@ -4,6 +4,12 @@
     py tools/verify.py                                # quick mode: the checks a commit needs
     py tools/verify.py --full                         # full mode: the same with regen.py --check --deep (before a PR)
     py tools/verify.py --self-test                    # the scope check on made-up diffs and tickets; never reads .scratch/
+    python tools/verify.py --ci                       # CI (.github/workflows/verify.yml): full mode, block from the PR body
+
+CI mode (ticket agent-review/04) reads the Expected changes block from the pull request body in $PR_BODY (one
+```expected fence, the ticket's block copied as is) instead of the ticket, since .scratch/ is not on GitHub. It always
+runs full mode, never uses the cache, skips ticket_check.py, and writes the report, with the block it used at the top,
+to $VERIFY_REPORT_DIR (default: a verify-report folder in the temp folder). A body with no valid block fails.
 
 The commit hook (.claude/settings.json, .claude/hooks/verify_gate.sh) runs `--hook` before every `git commit` (quick)
 and `gh pr create` (full), and blocks the command when verify fails. Agents never bypass it.
@@ -37,6 +43,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -353,14 +360,14 @@ def reviewers(changed):
 
 
 # ---------- gates ----------
-def gate_commands(full, changed):
+def gate_commands(full, changed, ci=False):
     import regen                                                # PATH for node; its node() and lua() finders
     py = sys.executable
     env = dict(os.environ)
-    cmds = [('python tools/ticket_check.py', [py, 'tools/ticket_check.py'], None),
-            ('python tools/regen.py --check' + (' --deep' if full else ''),
-             [py, 'tools/regen.py', '--check'] + (['--deep'] if full else []), None),
-            ('python tools/golden/golden.py check', [py, 'tools/golden/golden.py', 'check'], None)]
+    cmds = [] if ci else [('python tools/ticket_check.py', [py, 'tools/ticket_check.py'], None)]   # needs .scratch/
+    cmds += [('python tools/regen.py --check' + (' --deep' if full else ''),
+              [py, 'tools/regen.py', '--check'] + (['--deep'] if full else []), None),
+             ('python tools/golden/golden.py check', [py, 'tools/golden/golden.py', 'check'], None)]
     try:
         lua = regen.lua()
         env['LUA'] = lua
@@ -378,9 +385,9 @@ def gate_commands(full, changed):
     return cmds, env
 
 
-def run_gates(full, changed, quiet):
+def run_gates(full, changed, quiet, ci=False):
     results = []
-    cmds, env = gate_commands(full, changed)
+    cmds, env = gate_commands(full, changed, ci)
     for name, argv, err in cmds:
         if not quiet:
             print(f'  $ {name}', flush=True)
@@ -395,6 +402,24 @@ def run_gates(full, changed, quiet):
         if not quiet:
             print(f'    exit {r.returncode} ({results[-1]["seconds"]} s)', flush=True)
     return results
+
+
+# ---------- CI: the Expected changes block from the pull request body ----------
+def expected_from_body(body, spec_keys):
+    """(block, fence text) from a PR body holding exactly one ```expected fence. Raises ValueError otherwise."""
+    lines = (body or '').replace('\r\n', '\n').replace('\r', '\n').split('\n')
+    starts = [i for i, l in enumerate(lines) if l.strip() == '```expected']
+    if len(starts) != 1:
+        raise ValueError(f'the pull request body needs one ```expected fence (the ticket\'s Expected changes block), '
+                         f'found {len(starts)}')
+    end = next((j for j in range(starts[0] + 1, len(lines)) if lines[j].strip().startswith('```')), None)
+    if end is None:
+        raise ValueError('the ```expected fence in the pull request body is not closed')
+    fence = '\n'.join(l.strip() for l in lines[starts[0]:end + 1])
+    block, errors = ticket_check.parse_expected('## Expected changes\n\n' + fence + '\n', spec_keys)
+    if errors:
+        raise ValueError('the pull request body\'s expected block: ' + '; '.join(errors))
+    return block, fence
 
 
 # ---------- ticket, cache, report ----------
@@ -457,13 +482,23 @@ def cache_save(keys):
     json.dump(c, open(cache_path(), 'w', encoding='utf-8'), indent=0)
 
 
+def ci_report_dir():
+    return os.environ.get('VERIFY_REPORT_DIR') or os.path.join(tempfile.gettempdir(), 'verify-report')
+
+
 def write_report(ref, rep):
-    folder, nn = ticket_check.REF.match(ref).groups()
-    out = os.path.join(ROOT, '.scratch', folder, 'reports')
+    if rep.get('ci'):
+        out, name = ci_report_dir(), 'verify'
+    else:
+        folder, nn = ticket_check.REF.match(ref).groups()
+        out, name = os.path.join(ROOT, '.scratch', folder, 'reports'), f'{nn}-verify'
     os.makedirs(out, exist_ok=True)
-    base = os.path.join(out, f'{nn}-verify')
+    base = os.path.join(out, name)
     json.dump(rep, open(base + '.json', 'w', encoding='utf-8', newline='\n'), indent=1)
-    L = [f'## Verify report: {ref}', '',
+    L = [f'## Verify report: {ref}', '']
+    if rep.get('ci'):
+        L += ['Expected changes, from the pull request body:', '', '~~~', rep['expected'] or '(no valid block)', '~~~', '']
+    L += [
          f'- Result: **{"PASS" if rep["pass"] else "FAIL"}** ({rep["mode"]} mode, {rep["when"]})',
          f'- Commit: `{rep["commit"]}`, tree `{rep["tree"]}`, branch `{rep["branch"]}`, merge-base `{rep["merge_base"][:12]}`',
          f'- Python {rep["python"]}', '', '| Command | Exit | Seconds |', '|---|---|---|']
@@ -483,40 +518,54 @@ def write_report(ref, rep):
             L += [f'`{r["command"]}` (exit {r["exit"]}):', '', '```', r['tail'], '```', '']
     L += ['', f'Reviewers: {rep["reviewers"]}', '']
     open(base + '.md', 'w', encoding='utf-8', newline='\n').write('\n'.join(L))
+    if rep.get('ci'):
+        return base.replace(os.sep, '/') + '.md'
     return os.path.relpath(base + '.md', ROOT).replace(os.sep, '/')
 
 
-def verify(full, quiet=False, use_cache=True):
-    """(ok, message). Runs the gates and the scope check, writes the report."""
+def verify(full, quiet=False, use_cache=True, ci_body=None):
+    """(ok, message). Runs the gates and the scope check, writes the report. ci_body (CI mode): the PR body."""
     if sys.version_info[:2] < (3, 12):
         return False, f'verify needs Python 3.12 or newer (this is {sys.version.split()[0]}); use `py` or `python3`'
-    b = branch()
-    ref = ticket_ref(b)
-    if not ref:
-        return False, (f'no ticket set for branch {b or "(detached HEAD)"}. Set it once with: '
-                       f'py tools/verify.py --set-ticket <folder>/<NN>  (for example agent-review/03)')
-    tpath = ticket_path(ref)
-    if not tpath:
-        return False, f'ticket `{ref}` (git config branch.{b}.ticket) is not one file .scratch/<folder>/issues/<NN>-*.md'
-    mb = merge_base()
-    mode = 'full' if full else 'quick'
-    key = {m: tree_key(m, mb, ref, tpath) for m in ('quick', 'full')}
-    cache = cache_load() if use_cache else {}
-    if key[mode] in cache or (mode == 'quick' and key['full'] in cache):
-        return True, f'verify: this exact tree already passed ({mode} mode); not rerun'
-
+    ci = ci_body is not None
     spec_table = json.load(open(os.path.join(ROOT, 'tools', 'data', 'classes.json'), encoding='utf-8'))['specs']
-    try:
-        block = ticket_check.read_expected(tpath, set(spec_table))
-    except ValueError as e:
-        block, block_err = None, str(e)
+    block, block_err, fence = None, None, None
+    if ci:
+        full, key = True, None                                  # CI: always full, never cached
+        b = os.environ.get('GITHUB_HEAD_REF') or branch() or '(detached HEAD)'
+        ref = f'pull request #{os.environ.get("PR_NUMBER") or "?"} (CI)'
+        mb = merge_base()
+        try:
+            block, fence = expected_from_body(ci_body, set(spec_table))
+        except ValueError as e:
+            block_err = str(e)
+    else:
+        b = branch()
+        ref = ticket_ref(b)
+        if not ref:
+            return False, (f'no ticket set for branch {b or "(detached HEAD)"}. Set it once with: '
+                           f'py tools/verify.py --set-ticket <folder>/<NN>  (for example agent-review/03)')
+        tpath = ticket_path(ref)
+        if not tpath:
+            return False, f'ticket `{ref}` (git config branch.{b}.ticket) is not one file .scratch/<folder>/issues/<NN>-*.md'
+        mb = merge_base()
+        key = {m: tree_key(m, mb, ref, tpath) for m in ('quick', 'full')}
+        cache = cache_load() if use_cache else {}
+        mode = 'full' if full else 'quick'
+        if key[mode] in cache or (mode == 'quick' and key['full'] in cache):
+            return True, f'verify: this exact tree already passed ({mode} mode); not rerun'
+        try:
+            block = ticket_check.read_expected(tpath, set(spec_table))
+        except ValueError as e:
+            block_err = str(e)
+    mode = 'full' if full else 'quick'
     changed = changed_files(mb)
     moves, facts = what_moved(mb, label_specs(spec_table))
     import regen
     addon_inputs = regen.STAGES['addon'][0]
     scope = (scope_check(block, changed, moves, facts, addon_inputs) if block
-             else [f'the ticket has no valid Expected changes block: {block_err}'])
-    results = run_gates(full, changed, quiet)
+             else [block_err if ci else f'the ticket has no valid Expected changes block: {block_err}'])
+    results = run_gates(full, changed, quiet, ci)
     ok = not scope and not any(r['exit'] for r in results)
     rep = dict(ticket=ref, pass_=ok, mode=mode, when=time.strftime('%Y-%m-%d %H:%M'),
                commit=git('rev-parse', 'HEAD').strip(), tree=git('write-tree').strip(), branch=b, merge_base=mb,
@@ -524,14 +573,17 @@ def verify(full, quiet=False, use_cache=True):
                moves={k: [list(m) for m in v] for k, v in moves.items()}, changed=changed,
                scope_errors=scope, reviewers=reviewers(changed))
     rep['pass'] = rep.pop('pass_')
+    if ci:
+        rep.update(ci=True, expected=fence)
     path = write_report(ref, rep)
     if ok:
-        cache_save([key[mode]])
+        if not ci:
+            cache_save([key[mode]])
         return True, f'verify: PASS ({mode}). Report: {path}\nReviewers: {rep["reviewers"]}'
     lines = [f'verify: FAIL ({mode}). Report: {path}']
     lines += [f'  failed: {r["command"]} (exit {r["exit"]})' for r in results if r['exit']]
     lines += [f'  {e}' for e in scope]
-    if scope:
+    if scope and not ci:
         lines.append('  If more must move than the ticket allows, stop and ask the owner (docs/agents/issue-tracker.md).')
     return False, '\n'.join(lines)
 
@@ -688,6 +740,30 @@ def self_test():
     if got != [('a', 20, 'wl'), ('a', 10, 'weapon picks')]:
         failed += 1
         print(f'FAIL gear_moves gave {got}')
+    # CI: the expected block from a pull request body
+    fence = tpl.format(files='tools/x.py', golden='beast-mastery-hunter 40-60', charts='none', gear='none')
+    bodies = [  # name, body, wanted error substring (None = parses)
+        ('body with one block', f'## Summary\r\n\r\nText.\r\n\r\n## Expected changes\r\n\r\n{fence}\r\n\r\n## Tests\r\n', None),
+        ('body block without its heading', f'Some text\n\n{fence}\n', None),
+        ('body with no block', '## Summary\n\nNo block here.\n', 'found 0'),
+        ('empty body', '', 'found 0'),
+        ('body with two blocks', f'{fence}\n\n{fence}\n', 'found 2'),
+        ('body block not closed', '```expected\nfiles: tools/x.py\n', 'not closed'),
+        ('body block with a bad spec', fence.replace('beast-mastery-hunter', 'no-such-spec'), 'unknown spec key'),
+    ]
+    for name, body, want in bodies:
+        checks += 1
+        try:
+            b, _ = expected_from_body(body, specs)
+            err = None
+        except ValueError as e:
+            b, err = None, str(e)
+        if want is None and (err or b['files'] != ['tools/x.py'] or b['golden'] != [('beast-mastery-hunter', 40, 60)]):
+            failed += 1
+            print(f'FAIL {name}: expected the block, got {err or b}')
+        elif want is not None and (err is None or want not in err):
+            failed += 1
+            print(f'FAIL {name}: no error containing "{want}"; got {err or b}')
     checks += 1
     if ranges([9, 10, 11, 15, 60, 58, 59]) != '9-11, 15, 58-60':
         failed += 1
@@ -704,6 +780,8 @@ def main():
     ap.add_argument('--self-test', action='store_true', help='run the scope check on made-up diffs and tickets')
     ap.add_argument('--hook', action='store_true', help='PreToolUse hook mode (reads the tool call on stdin)')
     ap.add_argument('--no-cache', action='store_true', help='rerun even if this exact tree already passed')
+    ap.add_argument('--ci', action='store_true',
+                    help='CI mode: full, uncached, the expected block from the pull request body in $PR_BODY')
     args = ap.parse_args()
     for s in (sys.stdout, sys.stderr):
         if hasattr(s, 'reconfigure'):
@@ -714,7 +792,10 @@ def main():
         return set_ticket(args.set_ticket)
     if args.hook:
         return hook()
-    ok, msg = verify(args.full, use_cache=not args.no_cache)
+    if args.ci:
+        ok, msg = verify(True, ci_body=os.environ.get('PR_BODY') or '')
+    else:
+        ok, msg = verify(args.full, use_cache=not args.no_cache)
     print(msg)
     return 0 if ok else 1
 

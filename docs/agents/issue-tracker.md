@@ -54,6 +54,8 @@ gear: none
 
 `tools/verify.py` compares what actually moved since `main` with this block before every commit, and blocks the commit on anything outside it (see `docs/regen.md`).
 
+`.scratch/` is not on GitHub, so the pull request body carries the block too: copy the ticket's ```` ```expected ```` fence into it unchanged, once. The CI check (`.github/workflows/verify.yml`) reads it from there, and fails a pull request with no valid block. Never write a wider block in the body than the ticket has; the owner sees the block CI used at the top of its job summary before merging.
+
 If the work needs more to move than the block allows, stop and ask the owner. Only with the owner's yes, widen the block and add a dated line under `## Comments` saying what was widened and why. Never widen it on your own.
 
 ## Checking the tickets

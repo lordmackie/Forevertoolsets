@@ -56,7 +56,28 @@ A run without `--refactor` rewrites `tools/golden/ref/` from the current Python 
 - **Scope check.** Every move must be allowed by the ticket's `golden`, `charts` or `gear` line. Every changed file (committed, staged, unstaged or untracked) must match a `files` glob, or be a generated file carrying an allowed move: the golden baseline, the chart arrays, `data.json`'s weights and picks, addon `Data/*.lua` (when one of its inputs changed), and `regen_stamp.json` (when any generated file changed). In `files`, `*` stays inside one folder; `**` crosses folders.
 - **Report.** `.scratch/<folder>/reports/<NN>-verify.md` and a `.json` copy, rewritten each run: commit and tree, mode, each command with its exit code, what moved, anything out of scope, and a `Reviewers:` line picked from the changed paths. Paste the Markdown into the pull request body.
 - **Cache.** A pass is remembered in `.git/verify-cache.json` against the exact file contents, the ticket and the mode, so the same tree is not checked twice. A full pass also covers quick. `--no-cache` reruns.
-- **The hook.** `.claude/settings.json` runs `.claude/hooks/verify_gate.sh` before every Bash and PowerShell command. It does nothing unless the command contains `git commit` (quick mode) or `gh pr create` (full mode). It blocks the command (exit 2) when verify fails, when tracked files have unstaged changes (stage or stash them first, in a separate command), or, for a pull request, when anything is uncommitted. `git merge` is not caught. CI (ticket agent-review/04) covers what slips past.
+- **The hook.** `.claude/settings.json` runs `.claude/hooks/verify_gate.sh` before every Bash and PowerShell command. It does nothing unless the command contains `git commit` (quick mode) or `gh pr create` (full mode). It blocks the command (exit 2) when verify fails, when tracked files have unstaged changes (stage or stash them first, in a separate command), or, for a pull request, when anything is uncommitted. `git merge` is not caught, and nor is an unusual spelling of the command: CI (below) covers what slips past.
+
+### CI on GitHub
+
+- `.github/workflows/verify.yml` runs on every pull request into `main` (opened, new commits, reopened, or body edited), on `windows-latest`, like the PC that promotes the golden baseline. Python 3.12.10, Node LTS, Lua 5.1 from `choco install lua`. Full git history, so the merge-base with `origin/main` works.
+- Steps: `verify.py --self-test`, `ticket_check.py --self-test`, then `verify.py --ci`.
+- `--ci` is full mode with no cache. It reads the Expected changes block from the pull request body (`$PR_BODY`), since `.scratch/` is not on GitHub, and skips `ticket_check.py`. The body must hold exactly one ```` ```expected ```` fence: the ticket's block, copied as is. No valid block fails the check.
+- The report goes to the job summary, with the block CI used at the top, and is uploaded as the `verify-report` run artifact (`.md` and `.json`). That copy is the one to trust.
+- The job is read-only: `contents: read`, the plain `pull_request` trigger, and no promote, stamp or push.
+- Known limit: the agent writes the pull request body, so it could widen the block there. The commit hook still checks the real ticket, and the owner sees the block CI used before merging.
+
+### The ruleset on `main`
+
+- `.github/rulesets/main.json`: a pull request is required, the `verify` check must pass with the branch up to date with `main`, and force pushes and deleting `main` are blocked. No approvals are required (pull requests are opened under the owner's login, and GitHub won't let the author approve). The bypass list is empty, the owner included.
+- It is a GitHub setting, applied from the file with `gh api` after the owner's tap (`gh api` calls on rulesets and branch protection are on the `ask` list):
+
+  ```sh
+  gh api -X POST repos/lordmackie/Forevertoolsets/rulesets --input .github/rulesets/main.json          # first time
+  gh api -X PUT repos/lordmackie/Forevertoolsets/rulesets/<id> --input .github/rulesets/main.json      # after editing the file
+  ```
+
+- In an emergency the owner turns it off in GitHub (Settings, Rules, Rulesets, `main`, Enforcement: Disabled) and back on after.
 
 ## Golden tests for the model
 
