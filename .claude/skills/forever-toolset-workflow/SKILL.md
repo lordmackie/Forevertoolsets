@@ -15,6 +15,13 @@ The owner's rule, in their words: "We make a change → Push to the tools artifa
 2. Merge it into the **Toolset** artifact, which has one tab per tool and is the private version of the final website. Wait for the owner's review.
 3. Commit and push to GitHub. Wait for the go-ahead first, and say what will change on the live site.
 
+## Verify before every commit and pull request
+
+- A hook in `.claude/settings.json` runs `tools/verify.py` before any `git commit` (quick mode) and `gh pr create` (full mode), and blocks the command if it fails. Never try to get around it with another spelling of the command.
+- Set the branch's ticket once: `py tools/verify.py --set-ticket <folder>/<NN>`. Stage everything before committing: the hook blocks a commit while tracked files have unstaged changes.
+- If verify reports something out of scope, fix it, or stop and ask the owner to widen the ticket's Expected changes. Never widen it yourself.
+- Paste the report (`.scratch/<folder>/reports/<NN>-verify.md`) into the pull request body, with its `Reviewers:` line.
+
 Rules around the steps:
 
 - Never update a tool artifact and the Toolset in the same step.

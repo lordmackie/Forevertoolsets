@@ -1,0 +1,723 @@
+"""Run every gate, work out what moved since main, check it against the ticket's Expected changes, and write a report.
+
+    py tools/verify.py --set-ticket agent-review/03   # once per branch: the ticket this branch works on (local git setting)
+    py tools/verify.py                                # quick mode: the checks a commit needs
+    py tools/verify.py --full                         # full mode: the same with regen.py --check --deep (before a PR)
+    py tools/verify.py --self-test                    # the scope check on made-up diffs and tickets; never reads .scratch/
+
+The commit hook (.claude/settings.json, .claude/hooks/verify_gate.sh) runs `--hook` before every `git commit` (quick)
+and `gh pr create` (full), and blocks the command when verify fails. Agents never bypass it.
+
+Gates, in order (all run; any failure fails verify):
+  py tools/ticket_check.py, regen.py --check (--deep in full mode), golden.py check, run_golden.lua (Lua port against
+  the golden baseline), node classes_check.mjs, item_fields_check.mjs and addon_test.mjs, and gear_rank_check.py
+  when rank.js, gear_rank.py or data.json changed.
+
+What moved, against the merge-base with main (nothing is rerun for it):
+  golden  cases of tools/golden/baseline/outputs.jsonl.gz that differ, by class, spec and level
+  charts  rows of the DPS Charts arrays (D, HD, TD in site/charts/index.html), by spec key (level 60)
+  gear    site/gear/data.json's stat weights ("specs") and weapon picks ("wsim"), by spec and level
+  files   every file that differs from the merge-base: committed, staged, unstaged, or untracked and not ignored
+
+Scope: each move must be allowed by the ticket's `golden`, `charts` or `gear` line. Each changed file must match a
+`files` glob, or be a generated file carrying an allowed move: the golden baseline (golden), the charts page's arrays
+(charts), data.json's specs and wsim (gear), addon Data/*.lua (follows the addon stage's inputs), and
+tools/data/regen_stamp.json (follows any generated file). Anything else fails, and the report names it.
+
+The ticket comes from the local git setting branch.<name>.ticket (never committed). The report goes to
+.scratch/<folder>/reports/<NN>-verify.md, with a .json copy. A pass is cached in .git/ against the exact file contents
+and mode, so the same tree is not checked twice; a full pass also covers quick.
+"""
+import argparse
+import glob
+import gzip
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import ticket_check  # noqa: E402  (read_expected, load_spec_keys, MAX_LEVEL)
+
+MAX_LEVEL = ticket_check.MAX_LEVEL
+GOLDEN_GZ = 'tools/golden/baseline/outputs.jsonl.gz'
+GOLDEN_FILES = {GOLDEN_GZ, 'tools/golden/baseline/meta.json'}
+CHART_PAGE = 'site/charts/index.html'
+CHART_ARRAYS = ('  const D=', '  const HD=', '  const TD=')
+GEAR_DATA = 'site/gear/data.json'
+GEAR_KEYS = ('specs', 'wsim')                     # the parts of data.json the weights stage writes
+ADDON_DATA = 'addon/ForeverToolset/Data/*.lua'
+STAMP = 'tools/data/regen_stamp.json'
+RANK_INPUTS = ('site/gear/rank.js', 'tools/gear_rank.py', GEAR_DATA)
+
+# golden case ids are <Class>/<role>/<primary tree>/L<level>/...; chart-row ids are spec keys (level 60).
+# Shaman/tank is the Enhancement tree with a shield: it counts as enhancement-shaman.
+GOLDEN_SPEC = {
+    ('Warrior', 'dps', 0): 'arms-warrior', ('Warrior', 'dps', 1): 'fury-warrior', ('Warrior', 'tank', 2): 'protection-warrior',
+    ('Paladin', 'heal', 0): 'holy-paladin', ('Paladin', 'tank', 1): 'protection-paladin', ('Paladin', 'dps', 2): 'retribution-paladin',
+    ('Hunter', 'dps', 0): 'beast-mastery-hunter', ('Hunter', 'dps', 1): 'marksmanship-hunter', ('Hunter', 'dps', 2): 'survival-hunter',
+    ('Rogue', 'dps', 0): 'assassination-rogue', ('Rogue', 'dps', 1): 'combat-rogue', ('Rogue', 'dps', 2): 'subtlety-rogue',
+    ('Priest', 'heal', 0): 'discipline-priest', ('Priest', 'heal', 1): 'holy-priest', ('Priest', 'dps', 2): 'shadow-priest',
+    ('Shaman', 'dps', 0): 'elemental-shaman', ('Shaman', 'dps', 1): 'enhancement-shaman', ('Shaman', 'tank', 1): 'enhancement-shaman',
+    ('Shaman', 'heal', 2): 'restoration-shaman',
+    ('Mage', 'dps', 0): 'arcane-mage', ('Mage', 'dps', 1): 'fire-mage', ('Mage', 'dps', 2): 'frost-mage',
+    ('Warlock', 'dps', 0): 'affliction-warlock', ('Warlock', 'dps', 1): 'demonology-warlock', ('Warlock', 'dps', 2): 'destruction-warlock',
+    ('Druid', 'dps', 0): 'balance-druid', ('Druid', 'dps', 1): 'feral-dps-druid', ('Druid', 'tank', 1): 'feral-tank-druid',
+    ('Druid', 'heal', 2): 'restoration-druid',
+}
+CHART_LABELS = {'Enhancement Shaman (Rockbiter)': 'enhancement-shaman'}   # tank chart rows not named by their label
+
+# Reviewers (A6 will run them), picked by the changed paths; the highest tier wins.
+REVIEWERS = [
+    (('site/calc/py/*', 'addon/ForeverToolset/Model/*.lua'),
+     'Ticket and scope, Python and Lua port, Modeling rules and regressions'),
+    (('site/*/index.html', 'site/index.html', 'site/gear/rank.js'), 'Ticket and scope, Modeling rules and regressions'),
+]
+REVIEWERS_DEFAULT = 'Ticket and scope'
+
+
+# ---------- git ----------
+def git(*args, binary=False, check=True, cwd=None):
+    r = subprocess.run(['git', *args], cwd=cwd or ROOT, capture_output=True)
+    if check and r.returncode:
+        raise SystemExit(f'verify: git {" ".join(args)} failed: {r.stderr.decode(errors="replace").strip()}')
+    return r.stdout if binary else r.stdout.decode('utf-8', errors='replace')
+
+
+def branch():
+    b = git('symbolic-ref', '--quiet', '--short', 'HEAD', check=False).strip()
+    return b or None
+
+
+def merge_base():
+    """The newest merge-base with origin/main or main (either can lag the other)."""
+    bases = [b for b in (git('merge-base', 'HEAD', ref, check=False).strip() for ref in ('origin/main', 'main')) if b]
+    if not bases:
+        raise SystemExit('verify: no merge-base with origin/main or main')
+    for a in bases:
+        if all(subprocess.run(['git', 'merge-base', '--is-ancestor', b, a], cwd=ROOT).returncode == 0 for b in bases):
+            return a
+    return bases[0]
+
+
+def show(rev, path):
+    """A file's bytes at rev, or None if it is not there."""
+    r = subprocess.run(['git', 'show', f'{rev}:{path}'], cwd=ROOT, capture_output=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+def read_now(path):
+    p = os.path.join(ROOT, path)
+    return open(p, 'rb').read() if os.path.isfile(p) else None
+
+
+def changed_files(mb):
+    """Every path that differs from the merge-base: committed, staged, unstaged, and untracked files not ignored."""
+    tracked = git('diff', '--name-only', '--no-renames', '-z', mb).split('\0')
+    untracked = git('ls-files', '--others', '--exclude-standard', '-z').split('\0')
+    return sorted({p for p in tracked + untracked if p})
+
+
+# ---------- what moved ----------
+def golden_cases(raw):
+    if raw is None:
+        return None
+    out = {}
+    for line in gzip.decompress(raw).decode('utf-8').splitlines():
+        if line.strip():
+            d = json.loads(line)
+            out[(d['id'], d['mode'])] = d['out']
+    return out
+
+
+def golden_spec(case_id, mode):
+    """(spec key or None, level) of a golden case."""
+    if mode == 'chart-row':
+        return case_id, MAX_LEVEL
+    parts = case_id.split('/')
+    try:
+        cls, role, tree, lvl = parts[0], parts[1], int(parts[2]), int(parts[3].lstrip('L'))
+    except (IndexError, ValueError):
+        return None, None
+    return GOLDEN_SPEC.get((cls, role, tree)), lvl
+
+
+def golden_moves(old_raw, new_raw):
+    """[(spec, level, case label)] for every golden case added, removed or changed."""
+    old, new = golden_cases(old_raw), golden_cases(new_raw)
+    if old == new:
+        return []
+    old, new = old or {}, new or {}
+    out = []
+    for key in sorted(set(old) | set(new)):
+        if old.get(key) != new.get(key):
+            spec, lvl = golden_spec(*key)
+            out.append((spec, lvl, key[0] if key[0] != spec else f'{spec} chart-row'))
+    return out
+
+
+def chart_rows(text):
+    """{(array, label): row} from the charts page's three array lines."""
+    out = {}
+    for line in (text or '').replace('\r\n', '\n').split('\n'):
+        for p in CHART_ARRAYS:
+            if line.startswith(p):
+                for row in json.loads(line[len(p):].rstrip().rstrip(';')):
+                    out[(p.strip()[6:-1], row[0])] = row
+    return out
+
+
+def chart_hand_text(text):
+    """The charts page without its generated array lines: a change here is a hand edit."""
+    return '\n'.join(l for l in (text or '').replace('\r\n', '\n').split('\n') if not l.startswith(CHART_ARRAYS))
+
+
+def label_specs(spec_table):
+    m = {v['label']: k for k, v in spec_table.items()}
+    m.update(CHART_LABELS)
+    return m
+
+
+def chart_moves(old_text, new_text, labels):
+    old, new = chart_rows(old_text), chart_rows(new_text)
+    out = []
+    for key in sorted(set(old) | set(new)):
+        if old.get(key) != new.get(key):
+            arr, label = key
+            out.append((labels.get(label) or labels.get(re.sub(r'\s*\(.*\)$', '', label)), MAX_LEVEL, f'{arr}: {label}'))
+    return out
+
+
+def _levels(d):
+    return isinstance(d, dict) and d and all(re.fullmatch(r'\d+', k) for k in d)
+
+
+def gear_moves(old, new):
+    """[(spec, level or None, what)] for data.json's stat weights and weapon picks; level None = every level."""
+    out = []
+    for part in GEAR_KEYS:
+        a, b = (old or {}).get(part) or {}, (new or {}).get(part) or {}
+        for spec in sorted(set(a) | set(b)):
+            sa, sb = a.get(spec), b.get(spec)
+            if sa == sb:
+                continue
+            if part == 'wsim':
+                fields = {'picks': (sa, sb)}
+            elif isinstance(sa, dict) and isinstance(sb, dict):
+                fields = {f: (sa.get(f), sb.get(f)) for f in sorted(set(sa) | set(sb)) if sa.get(f) != sb.get(f)}
+            else:
+                out.append((spec, None, f'{part}: whole spec'))
+                continue
+            for f, (fa, fb) in fields.items():
+                if (_levels(fa) or fa in (None, {})) and (_levels(fb) or fb in (None, {})) and (fa or fb):
+                    fa, fb = fa or {}, fb or {}
+                    for lvl in sorted({*fa, *fb}, key=int):
+                        if fa.get(lvl) != fb.get(lvl):
+                            out.append((spec, int(lvl), f'{"weapon picks" if part == "wsim" else f}'))
+                else:
+                    out.append((spec, None, f'{part}.{f}'))
+    return out
+
+
+def gear_hand_part(data):
+    return {k: v for k, v in (data or {}).items() if k not in GEAR_KEYS}
+
+
+def load_json(raw):
+    return json.loads(raw.decode('utf-8')) if raw is not None else None
+
+
+def what_moved(mb, labels):
+    """moves {golden, charts, gear: [(spec, level, what)]}, facts about hand edits inside generated files."""
+    old_chart, new_chart = show(mb, CHART_PAGE), read_now(CHART_PAGE)
+    old_chart = old_chart.decode('utf-8') if old_chart is not None else None
+    new_chart = new_chart.decode('utf-8') if new_chart is not None else None
+    old_gear, new_gear = load_json(show(mb, GEAR_DATA)), load_json(read_now(GEAR_DATA))
+    moves = dict(golden=golden_moves(show(mb, GOLDEN_GZ), read_now(GOLDEN_GZ)),
+                 charts=chart_moves(old_chart, new_chart, labels),
+                 gear=gear_moves(old_gear, new_gear))
+    facts = dict(chart_hand=chart_hand_text(old_chart) != chart_hand_text(new_chart),
+                 gear_hand=gear_hand_part(old_gear) != gear_hand_part(new_gear))
+    return moves, facts
+
+
+# ---------- the scope check (pure: --self-test drives it) ----------
+def glob_re(g):
+    """A path glob: `*` and `?` stay inside one folder, `**` crosses folders."""
+    out, i = '', 0
+    while i < len(g):
+        if g.startswith('**', i):
+            out, i = out + '.*', i + 2
+        elif g[i] in '*?':
+            out, i = out + ('[^/]*' if g[i] == '*' else '[^/]'), i + 1
+        else:
+            out, i = out + re.escape(g[i]), i + 1
+    return re.compile(out + r'\Z')
+
+
+def match(path, globs):
+    return any(glob_re(g).match(path) for g in globs)
+
+
+def allowed(rule, spec, lvl):
+    if rule == 'all':
+        return True
+    if spec is None:
+        return False
+    for s, lo, hi in rule:
+        if s == spec and (lo <= lvl <= hi if lvl is not None else (lo, hi) == (1, MAX_LEVEL)):
+            return True
+    return False
+
+
+def scope_check(block, changed, moves, facts, addon_inputs=()):
+    """Errors for every move or changed file the Expected changes block does not allow."""
+    errors = []
+    for key in ('golden', 'charts', 'gear'):
+        bad = [(s, l, w) for s, l, w in moves.get(key, []) if not allowed(block[key], s, l)]
+        for s, l, w in bad[:20]:
+            errors.append(f'{key}: {w} moved ({s or "unknown spec"}{"" if l is None else f" level {l}"}), '
+                          f'not allowed by `{key}:`')
+        if len(bad) > 20:
+            errors.append(f'{key}: and {len(bad) - 20} more moves outside `{key}:`')
+    files_ok = lambda p: match(p, block['files'])
+    generated = []
+    for p in changed:
+        if files_ok(p):
+            if p in GOLDEN_FILES or p in (CHART_PAGE, GEAR_DATA) or match(p, [ADDON_DATA]):
+                generated.append(p)                             # a listed generated file still implies the stamp
+            continue
+        why = None
+        if p in GOLDEN_FILES:
+            why = None if moves.get('golden') else 'changed, but no golden case moved'
+        elif p == CHART_PAGE:
+            why = ('hand edits outside the chart arrays' if facts.get('chart_hand')
+                   else None if moves.get('charts') else 'changed, but no chart row moved')
+        elif p == GEAR_DATA:
+            why = ('changes outside the stat weights and weapon picks' if facts.get('gear_hand')
+                   else None if moves.get('gear') else 'changed, but no weight or pick moved')
+        elif match(p, [ADDON_DATA]):
+            ins = [c for c in changed if match(c, addon_inputs)]
+            why = None if ins else 'generated addon data changed, but none of its inputs did'
+        elif p == STAMP:
+            continue                                            # judged below, once the generated files are known
+        else:
+            why = 'not in `files:`'
+        if why:
+            errors.append(f'out of scope: {p}: {why}')
+        else:
+            generated.append(p)
+    if STAMP in changed and not files_ok(STAMP) and not generated:
+        errors.append(f'out of scope: {STAMP}: changed, but no generated file moved')
+    return errors
+
+
+# ---------- summaries ----------
+def ranges(levels):
+    lv = sorted({l for l in levels if l is not None})
+    out, i = [], 0
+    while i < len(lv):
+        j = i
+        while j + 1 < len(lv) and lv[j + 1] == lv[j] + 1:
+            j += 1
+        out.append(str(lv[i]) if i == j else f'{lv[i]}-{lv[j]}')
+        i = j + 1
+    if None in levels:
+        out.insert(0, 'every level')
+    return ', '.join(out)
+
+
+def summary(moves):
+    """{key: [line]} grouped by spec."""
+    out = {}
+    for key, ms in moves.items():
+        by = {}
+        for s, l, _ in ms:
+            by.setdefault(s or 'unknown spec', []).append(l)
+        out[key] = [f'{s}: {len(ls)} {"case" if key == "golden" else "row" if key == "charts" else "change"}'
+                    f'{"s" if len(ls) != 1 else ""} (level{"s" if len(set(ls)) > 1 else ""} {ranges(ls)})'
+                    for s, ls in sorted(by.items())]
+    return out
+
+
+def reviewers(changed):
+    for globs, who in REVIEWERS:
+        if any(match(p, globs) for p in changed):
+            return who
+    return REVIEWERS_DEFAULT
+
+
+# ---------- gates ----------
+def gate_commands(full, changed):
+    import regen                                                # PATH for node; its node() and lua() finders
+    py = sys.executable
+    env = dict(os.environ)
+    cmds = [('python tools/ticket_check.py', [py, 'tools/ticket_check.py'], None),
+            ('python tools/regen.py --check' + (' --deep' if full else ''),
+             [py, 'tools/regen.py', '--check'] + (['--deep'] if full else []), None),
+            ('python tools/golden/golden.py check', [py, 'tools/golden/golden.py', 'check'], None)]
+    try:
+        lua = regen.lua()
+        env['LUA'] = lua
+        cmds.append(('lua tools/golden/run_golden.lua', [lua, 'tools/golden/run_golden.lua'], None))
+    except regen.GateFailed as e:
+        cmds.append(('lua tools/golden/run_golden.lua', None, str(e)))
+    try:
+        node = regen.node()
+    except regen.GateFailed:
+        node = None
+    for name in ('classes_check.mjs', 'item_fields_check.mjs', 'addon_test.mjs'):
+        cmds.append((f'node tools/{name}', [node, f'tools/{name}'] if node else None, None if node else 'Node not found'))
+    if any(p in RANK_INPUTS for p in changed):
+        cmds.append(('python tools/gear_rank_check.py', [py, 'tools/gear_rank_check.py'], None))
+    return cmds, env
+
+
+def run_gates(full, changed, quiet):
+    results = []
+    cmds, env = gate_commands(full, changed)
+    for name, argv, err in cmds:
+        if not quiet:
+            print(f'  $ {name}', flush=True)
+        t = time.time()
+        if argv is None:
+            results.append(dict(command=name, exit=127, seconds=0, tail=err))
+            continue
+        r = subprocess.run(argv, cwd=ROOT, env=env, capture_output=True, encoding='utf-8', errors='replace')
+        tail = '\n'.join(((r.stdout or '') + (r.stderr or '')).rstrip().splitlines()[-12:])
+        results.append(dict(command=name, exit=r.returncode, seconds=round(time.time() - t, 1),
+                            tail=tail if r.returncode else ''))
+        if not quiet:
+            print(f'    exit {r.returncode} ({results[-1]["seconds"]} s)', flush=True)
+    return results
+
+
+# ---------- ticket, cache, report ----------
+def ticket_ref(b):
+    return git('config', '--get', f'branch.{b}.ticket', check=False).strip() if b else ''
+
+
+def ticket_path(ref):
+    m = ticket_check.REF.match(ref or '')
+    if not m:
+        return None
+    hits = glob.glob(os.path.join(ROOT, '.scratch', m.group(1), 'issues', f'{m.group(2)}-*.md'))
+    return hits[0] if len(hits) == 1 else None
+
+
+def set_ticket(ref):
+    b = branch()
+    if not b:
+        raise SystemExit('verify: HEAD is detached; check out a branch first')
+    if not ticket_path(ref):
+        raise SystemExit(f'verify: no ticket `{ref}`: expected one file .scratch/<folder>/issues/<NN>-*.md')
+    git('config', f'branch.{b}.ticket', ref)
+    print(f'verify: branch {b} works on ticket {ref}')
+    return 0
+
+
+def tree_key(mode, mb, ref, tpath):
+    """Hash of everything verify looks at: HEAD's tree, every dirty or untracked file's contents, the ticket."""
+    h = hashlib.sha256()
+    for part in (mode, sys.version, mb, git('rev-parse', 'HEAD^{tree}').strip(), ref):
+        h.update(part.encode() + b'\0')
+    h.update(open(tpath, 'rb').read() if tpath else b'')
+    scratch = os.path.join(ROOT, '.scratch')                    # ticket_check reads every ticket (git-ignored)
+    for p in sorted(glob.glob(os.path.join(scratch, '*', 'issues', '*.md')) + [os.path.join(scratch, 'PRIORITY.md')]):
+        h.update(p.encode() + b'\0' + (open(p, 'rb').read() if os.path.isfile(p) else b'<gone>') + b'\0')
+    status = git('status', '--porcelain', '-z', '-uall', '--no-renames')
+    for entry in sorted(e for e in status.split('\0') if e):
+        p = entry[3:]
+        h.update(entry.encode() + b'\0' + (read_now(p) or b'<gone>') + b'\0')
+    return h.hexdigest()
+
+
+def cache_path():
+    p = git('rev-parse', '--git-path', 'verify-cache.json').strip()
+    return p if os.path.isabs(p) else os.path.join(ROOT, p)
+
+
+def cache_load():
+    try:
+        return json.load(open(cache_path(), encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+
+
+def cache_save(keys):
+    c = cache_load()
+    for k in keys:
+        c[k] = time.strftime('%Y-%m-%d %H:%M:%S')
+    c = dict(sorted(c.items(), key=lambda kv: kv[1])[-50:])
+    json.dump(c, open(cache_path(), 'w', encoding='utf-8'), indent=0)
+
+
+def write_report(ref, rep):
+    folder, nn = ticket_check.REF.match(ref).groups()
+    out = os.path.join(ROOT, '.scratch', folder, 'reports')
+    os.makedirs(out, exist_ok=True)
+    base = os.path.join(out, f'{nn}-verify')
+    json.dump(rep, open(base + '.json', 'w', encoding='utf-8', newline='\n'), indent=1)
+    L = [f'## Verify report: {ref}', '',
+         f'- Result: **{"PASS" if rep["pass"] else "FAIL"}** ({rep["mode"]} mode, {rep["when"]})',
+         f'- Commit: `{rep["commit"]}`, tree `{rep["tree"]}`, branch `{rep["branch"]}`, merge-base `{rep["merge_base"][:12]}`',
+         f'- Python {rep["python"]}', '', '| Command | Exit | Seconds |', '|---|---|---|']
+    L += [f'| `{r["command"]}` | {r["exit"]} | {r["seconds"]} |' for r in rep['commands']]
+    L += ['', '### What moved', '']
+    for key in ('golden', 'charts', 'gear'):
+        lines = rep['moved'][key]
+        L.append(f'- {key}: ' + ('none' if not lines else ''))
+        L += [f'  - {s}' for s in lines]
+    L.append(f'- files ({len(rep["changed"])}): ' + (', '.join(f'`{p}`' for p in rep['changed']) or 'none'))
+    L += ['', '### Out of scope', '']
+    L += [f'- {e}' for e in rep['scope_errors']] or ['- none']
+    fails = [r for r in rep['commands'] if r['exit']]
+    if fails:
+        L += ['', '### Failed commands', '']
+        for r in fails:
+            L += [f'`{r["command"]}` (exit {r["exit"]}):', '', '```', r['tail'], '```', '']
+    L += ['', f'Reviewers: {rep["reviewers"]}', '']
+    open(base + '.md', 'w', encoding='utf-8', newline='\n').write('\n'.join(L))
+    return os.path.relpath(base + '.md', ROOT).replace(os.sep, '/')
+
+
+def verify(full, quiet=False, use_cache=True):
+    """(ok, message). Runs the gates and the scope check, writes the report."""
+    if sys.version_info[:2] < (3, 12):
+        return False, f'verify needs Python 3.12 or newer (this is {sys.version.split()[0]}); use `py` or `python3`'
+    b = branch()
+    ref = ticket_ref(b)
+    if not ref:
+        return False, (f'no ticket set for branch {b or "(detached HEAD)"}. Set it once with: '
+                       f'py tools/verify.py --set-ticket <folder>/<NN>  (for example agent-review/03)')
+    tpath = ticket_path(ref)
+    if not tpath:
+        return False, f'ticket `{ref}` (git config branch.{b}.ticket) is not one file .scratch/<folder>/issues/<NN>-*.md'
+    mb = merge_base()
+    mode = 'full' if full else 'quick'
+    key = {m: tree_key(m, mb, ref, tpath) for m in ('quick', 'full')}
+    cache = cache_load() if use_cache else {}
+    if key[mode] in cache or (mode == 'quick' and key['full'] in cache):
+        return True, f'verify: this exact tree already passed ({mode} mode); not rerun'
+
+    spec_table = json.load(open(os.path.join(ROOT, 'tools', 'data', 'classes.json'), encoding='utf-8'))['specs']
+    try:
+        block = ticket_check.read_expected(tpath, set(spec_table))
+    except ValueError as e:
+        block, block_err = None, str(e)
+    changed = changed_files(mb)
+    moves, facts = what_moved(mb, label_specs(spec_table))
+    import regen
+    addon_inputs = regen.STAGES['addon'][0]
+    scope = (scope_check(block, changed, moves, facts, addon_inputs) if block
+             else [f'the ticket has no valid Expected changes block: {block_err}'])
+    results = run_gates(full, changed, quiet)
+    ok = not scope and not any(r['exit'] for r in results)
+    rep = dict(ticket=ref, pass_=ok, mode=mode, when=time.strftime('%Y-%m-%d %H:%M'),
+               commit=git('rev-parse', 'HEAD').strip(), tree=git('write-tree').strip(), branch=b, merge_base=mb,
+               python=sys.version.split()[0], commands=results, moved=summary(moves),
+               moves={k: [list(m) for m in v] for k, v in moves.items()}, changed=changed,
+               scope_errors=scope, reviewers=reviewers(changed))
+    rep['pass'] = rep.pop('pass_')
+    path = write_report(ref, rep)
+    if ok:
+        cache_save([key[mode]])
+        return True, f'verify: PASS ({mode}). Report: {path}\nReviewers: {rep["reviewers"]}'
+    lines = [f'verify: FAIL ({mode}). Report: {path}']
+    lines += [f'  failed: {r["command"]} (exit {r["exit"]})' for r in results if r['exit']]
+    lines += [f'  {e}' for e in scope]
+    if scope:
+        lines.append('  If more must move than the ticket allows, stop and ask the owner (docs/agents/issue-tracker.md).')
+    return False, '\n'.join(lines)
+
+
+# ---------- the hook ----------
+# Loose on purpose: any `git ... commit` or `gh ... pr create` on one line counts, whatever options or quoting sit
+# between. A false match only runs verify (cached when the tree already passed).
+COMMIT = re.compile(r'\bgit(?:\.exe)?\b.*?(?<![\w-])commit(?![\w-])', re.I)
+PR_CREATE = re.compile(r'\bgh(?:\.exe)?\b.*?\bpr\s+create\b', re.I)
+
+
+def hook_mode(command):
+    """'full' for gh pr create, 'quick' for git commit, None for anything else."""
+    if PR_CREATE.search(command or ''):
+        return 'full'
+    if COMMIT.search(command or ''):
+        return 'quick'
+    return None
+
+
+def hook():
+    """PreToolUse hook on Bash and PowerShell: exit 2 (block, reason on stderr) when verify fails."""
+    try:
+        data = json.load(sys.stdin)
+    except ValueError:
+        print('verify hook: could not read the tool call, so the command is blocked', file=sys.stderr)
+        return 2
+    command = (data.get('tool_input') or {}).get('command') or ''
+    mode = hook_mode(command)
+    if not mode:
+        return 0
+    cwd = data.get('cwd') or ROOT
+    top = subprocess.run(['git', 'rev-parse', '--show-toplevel'], cwd=cwd, capture_output=True, text=True).stdout.strip()
+    if top and not os.environ.get('VERIFY_HOOK_DELEGATED') and not os.path.samefile(top, ROOT):
+        other = os.path.join(top, 'tools', 'verify.py')       # another clone or worktree: its own verify decides
+        if not os.path.isfile(other):
+            return 0                                            # another repository: not gated
+        env = dict(os.environ, VERIFY_HOOK_DELEGATED='1')
+        rc = subprocess.run([sys.executable, other, '--hook'], input=json.dumps(data), text=True, env=env).returncode
+        return 0 if rc == 0 else 2
+    if subprocess.run(['git', 'diff', '--quiet'], cwd=ROOT).returncode:
+        print('verify hook: tracked files have unstaged changes. Stage them (git add) or stash them, then commit '
+              'again in a separate command: verify checks what is committed.', file=sys.stderr)
+        return 2
+    if mode == 'full' and subprocess.run(['git', 'diff', '--quiet', 'HEAD'], cwd=ROOT).returncode:
+        print('verify hook: there are uncommitted changes. Commit or stash them before opening a pull request.',
+              file=sys.stderr)
+        return 2
+    print(f'verify hook: running verify ({mode} mode) before `{command.strip()[:60]}`', file=sys.stderr)
+    ok, msg = verify(mode == 'full', quiet=True)
+    if ok:
+        print(msg)
+        return 0
+    print(msg, file=sys.stderr)
+    return 2
+
+
+# ---------- self-test ----------
+def self_test():
+    specs = ticket_check.load_spec_keys()
+    tpl = ('```expected\nfiles: {files}\ngolden: {golden}\ncharts: {charts}\ngear: {gear}\n```')
+
+    def blk(files='tools/x.py, docs/*.md', golden='none', charts='none', gear='none'):
+        b, errs = ticket_check.parse_expected('## Expected changes\n\n' + tpl.format(
+            files=files, golden=golden, charts=charts, gear=gear) + '\n', specs)
+        assert not errs, errs
+        return b
+
+    no_moves = dict(golden=[], charts=[], gear=[])
+    hunter = [('beast-mastery-hunter', 60, 'Hunter/dps/0/L60/fill/best')]
+    addon_in = ['site/gear/data.json', 'site/gear/rank.js', 'site/calc/talents.json', 'site/calc/py/*.json']
+    F = dict(chart_hand=False, gear_hand=False)
+    cases = [  # name, block, changed, moves, facts, wanted error substring (None = passes)
+        ('listed files pass', blk(), ['tools/x.py', 'docs/a.md'], no_moves, F, None),
+        ('unlisted file fails', blk(), ['tools/x.py', 'site/gear/rank.js'], no_moves, F, 'out of scope: site/gear/rank.js'),
+        ('glob is one folder deep', blk(), ['docs/agents/a.md'], no_moves, F, 'out of scope: docs/agents/a.md'),
+        ('golden move outside none', blk(), [GOLDEN_GZ], dict(no_moves, golden=hunter), F, 'golden: Hunter/dps/0/L60'),
+        ('golden move inside range', blk(golden='beast-mastery-hunter 40-60'), [GOLDEN_GZ, STAMP],
+         dict(no_moves, golden=hunter), F, None),
+        ('golden move below range', blk(golden='beast-mastery-hunter 40-60'), [GOLDEN_GZ],
+         dict(no_moves, golden=[('beast-mastery-hunter', 30, 'x')]), F, 'level 30'),
+        ('golden all', blk(golden='all'), [GOLDEN_GZ], dict(no_moves, golden=hunter + [(None, None, 'y')]), F, None),
+        ('unknown spec needs all', blk(golden='arms-warrior'), [GOLDEN_GZ], dict(no_moves, golden=[(None, 9, 'odd/id')]),
+         F, 'unknown spec'),
+        ('baseline changed, nothing moved', blk(), [GOLDEN_GZ], no_moves, F, 'no golden case moved'),
+        ('stamp alone', blk(), [STAMP], no_moves, F, f'out of scope: {STAMP}'),
+        ('stamp follows a listed generated file', blk(files='site/gear/rank.js, site/gear/data.json'),
+         ['site/gear/rank.js', GEAR_DATA, STAMP], no_moves, dict(F, gear_hand=True), None),
+        ('stamp listed in files',blk(files=STAMP), [STAMP], no_moves, F, None),
+        ('chart rows allowed', blk(charts='fury-warrior'), [CHART_PAGE, STAMP],
+         dict(no_moves, charts=[('fury-warrior', 60, 'D: Fury Warrior')]), F, None),
+        ('chart page hand edit', blk(charts='fury-warrior'), [CHART_PAGE],
+         dict(no_moves, charts=[('fury-warrior', 60, 'D: Fury Warrior')]), dict(F, chart_hand=True), 'hand edits'),
+        ('chart page hand edit listed', blk(files='site/charts/index.html'), [CHART_PAGE], no_moves,
+         dict(F, chart_hand=True), None),
+        ('gear spec-wide move needs full range', blk(gear='arms-warrior 10-60'), [GEAR_DATA],
+         dict(no_moves, gear=[('arms-warrior', None, 'specs.cls')]), F, 'gear: specs.cls'),
+        ('gear spec-wide move, whole spec', blk(gear='arms-warrior'), [GEAR_DATA],
+         dict(no_moves, gear=[('arms-warrior', None, 'specs.cls')]), F, None),
+        ('data.json item edit', blk(gear='all'), [GEAR_DATA], dict(no_moves, gear=[('arms-warrior', 20, 'wl')]),
+         dict(F, gear_hand=True), 'outside the stat weights'),
+        ('addon data follows rank.js', blk(files='site/gear/rank.js'),
+         ['site/gear/rank.js', 'addon/ForeverToolset/Data/Ranking.lua', STAMP], no_moves, F, None),
+        ('addon data with no input', blk(), ['addon/ForeverToolset/Data/Ranking.lua'], no_moves, F,
+         'none of its inputs'),
+    ]
+    failed = 0
+    for name, b, changed, moves, facts, want in cases:
+        errs = scope_check(b, changed, moves, facts, addon_in)
+        if want is None and errs:
+            failed += 1
+            print(f'FAIL {name}: expected a pass, got {errs}')
+        elif want is not None and not any(want in e for e in errs):
+            failed += 1
+            print(f'FAIL {name}: no error containing "{want}"; got {errs}')
+        elif want is not None and len(errs) != 1:
+            failed += 1
+            print(f'FAIL {name}: expected one error, got {errs}')
+    checks = 0
+    hooks = [('git commit -m "x"', 'quick'), ('git -C ../repo commit --amend', 'quick'),
+             ('git add a && git commit -F msg.txt', 'quick'), ('gh pr create --title t', 'full'),
+             ('git -c user.name=x commit', 'quick'), ('git commit-tree abc', None),
+             ('git -c user.name="A B" commit', 'quick'), ('git -C "path with space" commit -m x', 'quick'),
+             ('git --git-dir .git commit', 'quick'), ('git.exe commit -m x', 'quick'),
+             ('& "C:\\Program Files\\Git\\cmd\\git.exe" commit -m x', 'quick'), ('gh -R owner/repo pr create', 'full'),
+             ('gh.exe pr create --fill', 'full'), ('git log -5', None), ('gh pr view 3', None),
+             ('git status', None), ('git commit && gh pr create', 'full')]
+    for cmd, want in hooks:
+        checks += 1
+        if hook_mode(cmd) != want:
+            failed += 1
+            print(f'FAIL hook_mode({cmd!r}) = {hook_mode(cmd)!r}, expected {want!r}')
+    # every golden case id in the committed baseline maps to a known spec
+    checks += 1
+    raw = read_now(GOLDEN_GZ)
+    bad = sorted({cid for cid, mode in (golden_cases(raw) or {}) if golden_spec(cid, mode)[0] not in specs})
+    if bad:
+        failed += 1
+        print(f'FAIL golden ids without a spec key: {bad[:5]}')
+    # every chart row label maps to a spec key
+    checks += 1
+    labels = label_specs(json.load(open(os.path.join(ROOT, 'tools', 'data', 'classes.json'), encoding='utf-8'))['specs'])
+    rows = chart_moves('', (read_now(CHART_PAGE) or b'').decode('utf-8'), labels)
+    if not rows or any(s is None for s, _, _ in rows):
+        failed += 1
+        print(f'FAIL chart rows without a spec key: {[w for s, _, w in rows if s is None][:5] or "no rows"}')
+    # gear moves by level
+    checks += 1
+    old = {'specs': {'a': {'cls': 'X', 'wl': {'10': {'s': 1}, '20': {'s': 1}}}}, 'wsim': {'a': {'10': [[1, None]]}}}
+    new = json.loads(json.dumps(old))
+    new['specs']['a']['wl']['20'] = {'s': 2}
+    new['wsim']['a']['10'] = [[2, None]]
+    got = gear_moves(old, new)
+    if got != [('a', 20, 'wl'), ('a', 10, 'weapon picks')]:
+        failed += 1
+        print(f'FAIL gear_moves gave {got}')
+    checks += 1
+    if ranges([9, 10, 11, 15, 60, 58, 59]) != '9-11, 15, 58-60':
+        failed += 1
+        print(f'FAIL ranges gave {ranges([9, 10, 11, 15, 60, 58, 59])}')
+    total = len(cases) + checks
+    print(f'verify self-test: {total - failed} of {total} passed')
+    return 1 if failed else 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    ap.add_argument('--full', action='store_true', help='full mode: regen.py --check --deep (before a pull request)')
+    ap.add_argument('--set-ticket', metavar='FOLDER/NN', help='store the ticket for the current branch')
+    ap.add_argument('--self-test', action='store_true', help='run the scope check on made-up diffs and tickets')
+    ap.add_argument('--hook', action='store_true', help='PreToolUse hook mode (reads the tool call on stdin)')
+    ap.add_argument('--no-cache', action='store_true', help='rerun even if this exact tree already passed')
+    args = ap.parse_args()
+    for s in (sys.stdout, sys.stderr):
+        if hasattr(s, 'reconfigure'):
+            s.reconfigure(encoding='utf-8', errors='replace')
+    if args.self_test:
+        return self_test()
+    if args.set_ticket:
+        return set_ticket(args.set_ticket)
+    if args.hook:
+        return hook()
+    ok, msg = verify(args.full, use_cache=not args.no_cache)
+    print(msg)
+    return 0 if ok else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

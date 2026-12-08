@@ -17,7 +17,7 @@ The tickets in `.scratch/` are the owner's todo list. Every new thing to address
 1. Write it as a ticket under the matching `.scratch/<feature-slug>/issues/`, or under a new feature folder, with `Status: needs-triage` and a `Depends on:` line (below). Slot it into `.scratch/PRIORITY.md` by that file's ordering rules, with its dependencies.
 2. Grill the ticket with the owner using the `mattpocock-skills:grilling` skill. The step is done when the owner agrees with the plan.
 3. Record the outcome in the ticket: a `Grilled: <date>` line under `Status:`, a `## Decisions (grilling, <date>)` section and an `## Expected changes` block (below), drafted by the agent and agreed by the owner with the rest of the plan. Then set the `Status:` that the owner agreed (usually `ready-for-agent`).
-4. Start the work. Only `ready-for-agent` and `ready-for-human` tickets are ready to work on.
+4. Start the work. Only `ready-for-agent` and `ready-for-human` tickets are ready to work on. On the work's branch, tell verify which ticket it is, once: `py tools/verify.py --set-ticket <folder>/<NN>` (stored in the local git setting `branch.<name>.ticket`, never committed). Without it every commit is blocked.
 
 Anything found while grilling or working that falls outside the ticket becomes a new ticket and goes through the same steps.
 
@@ -51,6 +51,8 @@ gear: none
 - `golden` (the golden test cases), `charts` (the DPS Charts rows) and `gear` (the Gear Finder's results): `all`, `none`, or spec keys from `tools/data/classes.json`, each with an optional level (`60`) or level range (`40-60`).
 - A missing key means nothing in it may move. Unknown keys, unknown spec keys and levels outside 1-60 are errors.
 - Generated files that carry an allowed move (chart arrays, stat weights, addon `Data/*.lua`, the golden baseline) are allowed with it and are not listed.
+
+`tools/verify.py` compares what actually moved since `main` with this block before every commit, and blocks the commit on anything outside it (see `docs/regen.md`).
 
 If the work needs more to move than the block allows, stop and ask the owner. Only with the owner's yes, widen the block and add a dated line under `## Comments` saying what was widened and why. Never widen it on your own.
 
