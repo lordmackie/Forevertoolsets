@@ -14,12 +14,56 @@ Issues and specs for this repo live as markdown files in `.scratch/`, which is g
 
 The tickets in `.scratch/` are the owner's todo list. Every new thing to address in the project goes through these steps, in order:
 
-1. Write it as a ticket under the matching `.scratch/<feature-slug>/issues/`, or under a new feature folder, with `Status: needs-triage`. Slot it into `.scratch/PRIORITY.md` by that file's ordering rules, with its dependencies.
+1. Write it as a ticket under the matching `.scratch/<feature-slug>/issues/`, or under a new feature folder, with `Status: needs-triage` and a `Depends on:` line (below). Slot it into `.scratch/PRIORITY.md` by that file's ordering rules, with its dependencies.
 2. Grill the ticket with the owner using the `mattpocock-skills:grilling` skill. The step is done when the owner agrees with the plan.
-3. Record the outcome in the ticket: a `Grilled: <date>` line under `Status:` and a `## Decisions (grilling, <date>)` section. Then set the `Status:` that the owner agreed (usually `ready-for-agent`).
+3. Record the outcome in the ticket: a `Grilled: <date>` line under `Status:`, a `## Decisions (grilling, <date>)` section and an `## Expected changes` block (below), drafted by the agent and agreed by the owner with the rest of the plan. Then set the `Status:` that the owner agreed (usually `ready-for-agent`).
 4. Start the work. Only `ready-for-agent` and `ready-for-human` tickets are ready to work on.
 
 Anything found while grilling or working that falls outside the ticket becomes a new ticket and goes through the same steps.
+
+## Dependencies
+
+Each open ticket has a `Depends on:` line near the top. It starts with `none`, or with a comma list of the tickets it needs, written `<folder>/<NN>` (for example `model-fixes/13`), never by their PRIORITY.md number, which shifts. Text after a `;` or inside parentheses is free:
+
+```
+Depends on: none; confirm it is live first
+Depends on: model-fixes/13 (both edit tank60), class-tuning-dec-2026/02 (tooltips); confirm it is live first
+```
+
+## Expected changes
+
+Says what the work may move, so anything else that moves is a mistake. Write a few plain bullets for people, then one fenced block tagged `expected` that the tools read: one `key: value` line per key, values separated by commas.
+
+````
+## Expected changes
+
+- Hunter numbers from level 40 up change; nothing else.
+
+```expected
+files: site/calc/py/model.py.txt, addon/ForeverToolset/Model/Hunter.lua, README.md
+golden: beast-mastery-hunter 40-60, marksmanship-hunter 40-60
+charts: beast-mastery-hunter, marksmanship-hunter
+gear: none
+```
+````
+
+- `files`: globs of the hand-edited files that may change, or `none`.
+- `golden` (the golden test cases), `charts` (the DPS Charts rows) and `gear` (the Gear Finder's results): `all`, `none`, or spec keys from `tools/data/classes.json`, each with an optional level (`60`) or level range (`40-60`).
+- A missing key means nothing in it may move. Unknown keys, unknown spec keys and levels outside 1-60 are errors.
+- Generated files that carry an allowed move (chart arrays, stat weights, addon `Data/*.lua`, the golden baseline) are allowed with it and are not listed.
+
+If the work needs more to move than the block allows, stop and ask the owner. Only with the owner's yes, widen the block and add a dated line under `## Comments` saying what was widened and why. Never widen it on your own.
+
+## Checking the tickets
+
+`py tools/ticket_check.py` checks every ticket and `.scratch/PRIORITY.md`, and fails on any problem:
+
+- every ticket has a `Status:` line with a value from `triage-labels.md`;
+- an open ticket has a row in PRIORITY.md with the same status, and a valid `Depends on:` line whose refs name real tickets;
+- a `done` or `wontfix` ticket has no row in PRIORITY.md, and every row names an existing ticket file, once;
+- a `ready-for-agent` or `ready-for-human` ticket has a `Grilled:` date, a `## Decisions` section and a valid Expected changes block.
+
+Run it after editing tickets. `--self-test` checks the script itself on made-up tickets. Without a `.scratch/` folder it does nothing.
 
 ## When a skill says "publish to the issue tracker"
 
