@@ -137,7 +137,8 @@ def show(rev, path):
 
 
 def read_now(path):
-    p = os.path.join(ROOT, path)
+    """A file's bytes on disk, or None. On Windows they carry CRLF, so never compare them raw with show()'s output."""
+    p =os.path.join(ROOT, path)
     return open(p, 'rb').read() if os.path.isfile(p) else None
 
 

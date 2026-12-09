@@ -117,6 +117,22 @@ def agent_file(name, mb):
     return (*split_frontmatter(raw.decode('utf-8')), source)
 
 
+def agent_notes(mb, head, show=None):
+    """Report notes for the reviewers' agent files this branch changes (agent-review/18): one per changed file, the
+    verifier's included. Compares the merge-base's copy with the reviewed commit's copy through git, never with the
+    disk, whose copy carries CRLF on Windows and would differ every time."""
+    show = show or verify.show
+    notes = []
+    for name in sorted({spec['agent'] for spec in LENSES.values()} | {VERIFIER['agent']}):
+        path = f'.claude/agents/{name}.md'
+        old, new = show(mb, path), show(head, path)
+        if old is None and new is not None:
+            notes.append(f'{name}.md is new on this branch, so a review that uses it takes its brief from the branch.')
+        elif old is not None and old != new:
+            notes.append(f'This branch changes {name}.md; the review used the merge-base\'s copy.')
+    return notes
+
+
 def split_frontmatter(text):
     text = text.replace('\r\n', '\n')
     m = re.match(r'---\n(.*?)\n---\n', text, re.S)
@@ -581,7 +597,7 @@ def review(owner_asked=False):
     lens_ids = verify.lenses(changed)
     rep = dict(ticket=ctx['ref'], commit=ctx['head'], branch=ctx['branch'], merge_base=ctx['mb'],
                when=time.strftime('%Y-%m-%d %H:%M'), run=ctx['run'], lenses=lens_ids, changed=changed,
-               findings=[], dropped=[], runs=[], notes=[], failed=None)
+               findings=[], dropped=[], runs=[], notes=agent_notes(ctx['mb'], ctx['head']), failed=None)
     exe = claude_exe()
     remove_work()
     tree, inp = os.path.join(WORK, 'tree'), os.path.join(WORK, 'input')
@@ -621,11 +637,6 @@ def review(owner_asked=False):
             rep['runs'].append(dict(lens=lens, model=spec['model'], status=r['status'], reason=r['reason'],
                                     findings=len(found) if found is not None else '', cost=r['cost'],
                                     seconds=r['seconds'], brief=source))
-            if source != 'merge-base':
-                rep['notes'].append(f'{spec["agent"]}.md is new on this branch, so its brief came from the branch.')
-            elif verify.show(ctx['mb'], f'.claude/agents/{spec["agent"]}.md') != verify.read_now(
-                    f'.claude/agents/{spec["agent"]}.md'):
-                rep['notes'].append(f'This branch changes {spec["agent"]}.md; the review used the merge-base\'s copy.')
         if all(r['status'] == 'failed' for _, _, _, r in results):
             reasons = sorted({r['reason'] for _, _, _, r in results})
             rep['failed'] = '; '.join(reasons)
@@ -783,8 +794,31 @@ def self_test():
         write_ticket(os.path.join(issues, '05-m.md'), os.path.join(tmp, 'one.md'))
         check('plain ticket copied as is', open(os.path.join(tmp, 'one.md'), encoding='utf-8').read()
               == '# 05: member\n\nStatus: x\n')
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        # agent-file notes (agent-review/18): git against git, so CRLF on disk gives no note
+        repo = os.path.join(tmp, 'repo')
+        os.makedirs(os.path.join(repo, '.claude', 'agents'))
+        g = lambda *a: subprocess.run(['git', '-c', 'core.autocrlf=true', '-c', 'user.name=t', '-c', 'user.email=t@t',
+                                       '-c', 'commit.gpgsign=false', *a], cwd=repo, capture_output=True, text=True)
+        rshow = lambda rev, path: (lambda r: r.stdout if r.returncode == 0 else None)(
+            subprocess.run(['git', 'show', f'{rev}:{path}'], cwd=repo, capture_output=True))
+        agent = os.path.join(repo, '.claude', 'agents', 'review-scope.md')
+
+        def commit(text):
+            open(agent, 'w', encoding='utf-8', newline='').write(text)
+            g('add', '-A')
+            g('commit', '--allow-empty', '-q', '-m', 'x')
+            return g('rev-parse', 'HEAD').stdout.strip()
+        g('init', '-q')
+        mb = commit('one\ntwo\n')
+        crlf = commit('one\r\ntwo\r\n')
+        edited = commit('one\r\nthree\r\n')
+        check('agent notes: a CRLF-only difference gives no note', agent_notes(mb, crlf, rshow) == [],
+              agent_notes(mb, crlf, rshow))
+        got = agent_notes(mb, edited, rshow)
+        check('agent notes: a real edit gives one note naming the file', len(got) == 1 and 'review-scope.md' in got[0],
+              got)
+    finally:                                    # git's object files are read-only on Windows
+        shutil.rmtree(tmp, onexc=lambda fn, p, e: (os.chmod(p, 0o700), fn(p)))
     a = dict(lens='port', claim='Swapped operands in X', severity='medium', evidence=[dict(file='m.lua', line=4)])
     b = dict(lens='modeling', claim='other words', severity='high', evidence=[dict(file='m.lua', line=4)])
     c = dict(lens='scope', claim='swapped operands in x!', severity='low', evidence=[dict(command='c', output='o')])
