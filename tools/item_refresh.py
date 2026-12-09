@@ -1,7 +1,7 @@
 """Refresh the Gear Finder's and the calculator's items from Wowhead's live WoW Forever tooltips.
 
     python tools/item_refresh.py fetch   [--ids 1,2,...] [--cache DIR]       download tooltips (cached; --force refetches)
-    python tools/item_refresh.py compare [--ids ...] [--cache DIR] [--out report.json]
+    python tools/item_refresh.py compare [--ids ...] [--cache DIR] [--out report.json] [--req-gone 1,2,...]
                                                      what Wowhead shows now that our data doesn't (no files change)
     python tools/item_refresh.py apply   --ids 1,2,... | --all [--cache DIR] [--req-gone 1,2,...]
                                                      write those items' new values into site/gear/data.json and
@@ -17,7 +17,8 @@ and the rest doesn't change with patches). New items aren't added; compare lists
 Required levels: about 2,000 quest rewards have a level from their quest that the tooltip never shows, so a tooltip
 without one doesn't mean it was removed, and such rows keep theirs. A level counts as removed (a hotfix took it away)
 when the tooltip shows none but the copy it replaced did: 'fetch --force' keeps the replaced tooltip as <id>.prev.json
-when Wowhead's changed. For a removal older than the cache, name the items with --req-gone (Blizzard's notes say so).
+when Wowhead's changed (a copy with a level isn't replaced by one without, so a later change doesn't lose it). For a
+removal older than the cache, name the items with --req-gone in compare and apply (Blizzard's notes say so).
 A removed level becomes item level - 5, at least 1 and at most 60, marked "(est.)" (flags bit 1), the Gear Finder's
 rule for items without one; a level already marked "(est.)" is kept.
 
@@ -55,7 +56,9 @@ def fetch_one(cache, iid, force=False):
             body = urllib.request.urlopen(req, timeout=30).read()
             json.loads(body)                                   # only keep valid JSON
             if os.path.exists(p) and open(p, 'rb').read() != body:
-                os.replace(p, cache_path(cache, iid, prev=True))  # keep the copy Wowhead replaced (removed levels)
+                keep = load_tooltip(cache, iid, prev=True)      # keep the copy Wowhead replaced (removed levels),
+                if not (keep and RLVL in keep['tooltip'] and RLVL not in open(p, encoding='utf-8').read()):
+                    os.replace(p, cache_path(cache, iid, prev=True))   # but not over one that still had a level
             open(p, 'wb').write(body)
             return 'fetched'
         except urllib.error.HTTPError as e:
@@ -77,6 +80,9 @@ def fetch(ids, cache, force=False, workers=6):
     print(f'{len(ids)} items: {counts}')
 
 
+RLVL = '<!--rlvl-->'                              # the tooltip's required level marker
+
+
 def load_tooltip(cache, iid, prev=False):
     p = cache_path(cache, iid, prev)
     if not os.path.exists(p): return None
@@ -91,7 +97,7 @@ def read(cache, iid, gone=()):
     if j is None: return None
     p = parse(j)
     old = load_tooltip(cache, iid, prev=True)
-    p['req_gone'] = p['req'] is None and (iid in gone or (old is not None and '<!--rlvl-->' in old['tooltip']))
+    p['req_gone'] = p['req'] is None and (iid in gone or (old is not None and RLVL in old['tooltip']))
     return p
 
 
@@ -405,8 +411,9 @@ def main(argv):
     ids = [int(x) for x in opt('--ids').split(',')] if opt('--ids') else all_ids
     if cmd == 'fetch':
         return fetch(ids, cache, force='--force' in args)
+    gone = {int(x) for x in opt('--req-gone').split(',')} if opt('--req-gone') else set()
     if cmd == 'compare':
-        res = compare(D, ids, cache)
+        res = compare(D, ids, cache, gone)
         print(f"{len(ids)} items: {len(res['exact'])} rows exact, {len(res['same'])} the same in another form, "
               f"{len(res['changed'])} changed on Wowhead, {len(res['review'])} to read by hand, "
               f"{len(res['missing'])} not in the cache")
@@ -418,7 +425,6 @@ def main(argv):
         if opt('--out'): json.dump(res, open(opt('--out'), 'w', encoding='utf-8'), indent=1)
         return
     if cmd == 'apply':
-        gone = {int(x) for x in opt('--req-gone').split(',')} if opt('--req-gone') else set()
         if '--all' in args: ids = [x['id'] for x in compare(D, all_ids, cache, gone)['changed']]
         elif not opt('--ids'): sys.exit('apply needs --ids or --all')
         return apply(D, ids, cache, force='--force' in args, gone=gone)
