@@ -329,7 +329,7 @@ def classify(r, p):
     if all(new[i] == cur[i] for i in new): return 'exact'
     others_same = all(new[i] == cur[i] for i in new if i not in (G.statsText, G.stats))
     if others_same and same_meaning(new[G.stats], r[G.stats]): return 'same'
-    if any(STATISH.search(u) for u in p['unknown']): return 'review'
+    if any(STATISH.search(u) or u.startswith('Classes: ') for u in p['unknown']): return 'review'   # a class we don't know
     return 'changed'
 
 
@@ -423,7 +423,8 @@ def main(argv):
             print(f'\n{k}:')
             for x in res[k]:
                 print(f"  {x['id']} {x['name']}: " + '; '.join(x['diff']))
-                if k == 'review': print('      not understood: ' + ' | '.join(u for u in x['unknown'] if STATISH.search(u)))
+                if k == 'review': print('      not understood: ' + ' | '.join(u for u in x['unknown']
+                                                                   if STATISH.search(u) or u.startswith('Classes: ')))
         if opt('--out'): json.dump(res, open(opt('--out'), 'w', encoding='utf-8'), indent=1)
         return
     if cmd == 'apply':
