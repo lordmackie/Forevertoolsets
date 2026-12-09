@@ -34,7 +34,11 @@ The tool and Toolset artifacts are an optional spot check, only when the owner a
 - If verify reports something out of scope, fix it, or stop and ask the owner to widen the ticket's Expected changes. Never widen it yourself, except `files:` on a fast-lane ticket, as above.
 - Paste the report (`.scratch/<folder>/reports/<NN>-verify.md`) into the pull request body, with its `Reviewers:` line.
 - When the page snapshots ran, the report lists the views whose text changed, the screenshots that differ, and the combined-site checks. When the pull request changes page text or pixels, link the contact sheet (`.scratch/<folder>/reports/<NN>-pages/index.html`) in the message that says the checks passed.
-- Also copy the ticket's ```` ```expected ```` fence into the pull request body, unchanged. GitHub has no `.scratch/`, so CI reads the block from there.
+- Also copy the ticket's ```` ```expected ```` fence into the pull request body, unchanged. GitHub has no `.scratch/`, so CI reads the block from there. For a batch, copy the combined fence the verify report prints.
+
+## Batches
+
+Ready tickets on different specs that rewrite the same generated files can share one branch, regen, promote and pull request, through a batch ticket with a `Batch:` line. Its block is the members' union, never written by hand. Commit each member's hand edits on its own, then the regen. The rules (who forms one, limits, a member that drops out, closing) are in `docs/agents/issue-tracker.md`.
 
 ## Agent review, after verify and before the pull request
 

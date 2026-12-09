@@ -2,6 +2,7 @@
 
     py tools/ticket_check.py              # check every .scratch/<feature>/issues/*.md and .scratch/PRIORITY.md
     py tools/ticket_check.py --self-test  # run the checks on small made-up tickets; never reads .scratch/
+    py tools/ticket_check.py --batch-block <folder>/<NN>   # print a batch ticket's combined ```expected fence
 
 Rules (docs/agents/issue-tracker.md). Every failure is an error; there are no warnings.
 - Every ticket: a `Status:` line whose first word is a value from docs/agents/triage-labels.md.
@@ -13,10 +14,16 @@ Rules (docs/agents/issue-tracker.md). Every failure is an error; there are no wa
   `## Expected changes` (a fence tagged `expected`, see parse_expected). A fast-lane ticket (`lane: fast` in the
   block) needs no `Grilled:` line; its block must pass the fast-lane test (lane_errors).
 - Every PRIORITY.md row names a ticket file that exists, once.
+- A batch ticket (agent-review/11): a `Batch:` line in the header listing 2 to MAX_BATCH member refs. An open batch
+  needs no `Grilled:`, `## Decisions` or Expected changes block of its own and may not write one: its block is the
+  union of its members' blocks (batch_block; `--batch-block <ref>` prints it for the pull request body). Members
+  exist, are `ready-for-agent` and are no batch themselves; no member sits in two open batches; no member depends on
+  another unless that one is done; and no two members share a spec key in `golden`, `charts` or `gear`, where none
+  may be `all`.
 
 With no .scratch/ folder (CI, a fresh clone) it says so and exits 0.
 tools/verify.py imports read_expected to read a ticket's Expected changes block, so a `lane: fast` block that breaks
-the fast-lane test fails there too, locally and in CI.
+the fast-lane test fails there too, locally and in CI. For a batch ticket read_expected returns the members' union.
 """
 import argparse
 import datetime
@@ -37,6 +44,7 @@ SPEC_KEYS = ('golden', 'charts', 'gear')   # values: all, none, or spec keys wit
 KEYS = ('files',) + SPEC_KEYS + ('pages', 'lane')  # files: globs of hand-edited files; pages: page view globs (none,
                                                    # all); lane: `fast` or missing
 MAX_LEVEL = 60
+MAX_BATCH = 4                                      # members per batch (agent-review/11, decision 4)
 
 # The fast lane (agent-review/10): a ticket whose block says `lane: fast` skips the grilling. Its `files:` globs may
 # reach none of these: the site and the addon, and the guard rails (how agents are checked). The one list: verify.py
@@ -129,6 +137,99 @@ def parse_depends(value):
         else:
             errors.append(f'`{item}` is not `none` or a ref like `model-fixes/13` (put other text after a `;`)')
     return refs, errors
+
+
+def parse_batch(value):
+    """`Batch:` -> (refs, errors): a comma list of member refs `<folder>/<NN>`; text in parentheses is free."""
+    refs, errors = [], []
+    items = [p.strip() for p in strip_parens(value).split(',')]
+    for item in items:
+        m = REF.match(item)
+        if m:
+            refs.append((m.group(1), m.group(2)))
+        else:
+            errors.append(f'`{item}` is not a ref like `class-tuning-dec-2026/04`')
+    return refs, errors
+
+
+def has_fence(text):
+    """Does the text hold an ```expected fence anywhere?"""
+    return any(l.strip() == '```expected' for l in text.splitlines())
+
+
+def union_blocks(blocks):
+    """The union of parsed Expected changes blocks: lists joined in order without repeats, `all` wins, and the
+    lane is fast only if every block is."""
+    out = {k: [] for k in KEYS}
+    out['lane'] = 'fast' if blocks and all(b.get('lane') == 'fast' for b in blocks) else None
+    for k in KEYS:
+        if k == 'lane':
+            continue
+        for b in blocks:
+            if out[k] == 'all' or b[k] == 'all':
+                out[k] = 'all'
+                continue
+            out[k] += [x for x in b[k] if x not in out[k]]
+    return out
+
+
+def render_block(block):
+    """A parsed block as the text of an ```expected fence (parse_expected reads it back to the same block)."""
+    def spec(t):
+        s, lo, hi = t
+        return s if (lo, hi) == (1, MAX_LEVEL) else (f'{s} {lo}' if lo == hi else f'{s} {lo}-{hi}')
+    lines = ['```expected']
+    for k in KEYS:
+        if k == 'lane':
+            if block['lane']:
+                lines.append('lane: fast')
+            continue
+        v = block[k]
+        v = 'all' if v == 'all' else (', '.join(spec(x) if k in SPEC_KEYS else x for x in v) or 'none')
+        lines.append(f'{k}: {v}')
+    return '\n'.join(lines + ['```'])
+
+
+def member_path(scratch, folder, nn):
+    hits = glob.glob(os.path.join(scratch, folder, 'issues', f'{nn}-*.md'))
+    return hits[0] if len(hits) == 1 else None
+
+
+def batch_block(path, spec_keys):
+    """A batch ticket's block: the union of its members' blocks. Raises ValueError on a bad member."""
+    scratch = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(path))))
+    text = open(path, encoding='utf-8').read()
+    refs, errors = parse_batch(field(text, 'Batch') or '')
+    if errors or not refs:
+        raise ValueError(f'{path}: Batch: ' + ('; '.join(errors) or 'no members'))
+    blocks = []
+    for folder, nn in refs:
+        mp = member_path(scratch, folder, nn)
+        if not mp:
+            raise ValueError(f'{path}: Batch: `{folder}/{nn}` names no ticket')
+        mt = open(mp, encoding='utf-8').read()
+        if field(mt, 'Batch') is not None:
+            raise ValueError(f'{path}: Batch: `{folder}/{nn}` is itself a batch')
+        b, errs = parse_expected(mt, spec_keys)
+        if errs:
+            raise ValueError(f'{mp}: ' + '; '.join(errs))
+        blocks.append(b)
+    block = union_blocks(blocks)
+    errs = lane_errors(block)
+    if errs:
+        raise ValueError(f'{path}: ' + '; '.join(errs))
+    return block
+
+
+def batch_member_paths(path):
+    """[(ref, path)] of a batch ticket's members; [] for a ticket that is no batch."""
+    text = open(path, encoding='utf-8').read()
+    value = field(text, 'Batch')
+    if value is None:
+        return []
+    scratch = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(path))))
+    refs, _ = parse_batch(value)
+    return [(f'{f}/{n}', member_path(scratch, f, n)) for f, n in refs]
 
 
 def parse_expected(text, spec_keys):
@@ -295,10 +396,14 @@ def lane_errors(block):
 
 
 def read_expected(path, spec_keys=None):
-    """A ticket file's Expected changes block (see parse_expected). Raises ValueError if it is missing or invalid."""
+    """A ticket file's Expected changes block (see parse_expected), or a batch ticket's union of its members' blocks
+    (batch_block). Raises ValueError if it is missing or invalid."""
     with open(path, encoding='utf-8') as f:
         text = f.read()
-    block, errors = parse_expected(text, load_spec_keys() if spec_keys is None else spec_keys)
+    spec_keys = load_spec_keys() if spec_keys is None else spec_keys
+    if field(text, 'Batch') is not None:
+        return batch_block(path, spec_keys)
+    block, errors = parse_expected(text, spec_keys)
     if errors:
         raise ValueError(f'{path}: ' + '; '.join(errors))
     return block
@@ -360,6 +465,12 @@ def check(tickets, priority, statuses, spec_keys):
     def exists(folder, nn):
         return any(p.startswith(f'{folder}/issues/{nn}-') for p in tickets)
 
+    def find(folder, nn):
+        hits = [p for p in tickets if p.startswith(f'{folder}/issues/{nn}-')]
+        return hits[0] if len(hits) == 1 else None
+
+    in_batch = {}                                               # member path -> the open batch it sits in
+
     for path in sorted(tickets):
         text = tickets[path]
 
@@ -396,6 +507,10 @@ def check(tickets, priority, statuses, spec_keys):
                 if not exists(folder, nn):
                     bad(f'Depends on: `{folder}/{nn}` names no ticket (no {folder}/issues/{nn}-*.md)')
 
+        batch = field(text, 'Batch')
+        if batch is not None:
+            errors.extend(f'{path}: {e}' for e in check_batch(path, batch, text, tickets, find, in_batch, spec_keys))
+            continue
         if label in READY:
             grilled = field(text, 'Grilled')
             block, xerr = parse_expected(text, spec_keys)
@@ -407,6 +522,67 @@ def check(tickets, priority, statuses, spec_keys):
                 bad(f'is {label} but has no `## Decisions` section')
             for e in xerr:
                 bad(f'Expected changes: {e}')
+    return errors
+
+
+def check_batch(path, value, text, tickets, find, in_batch, spec_keys):
+    """Errors for an open batch ticket (agent-review/11, decisions 1 to 4)."""
+    errors = []
+    refs, perr = parse_batch(value)
+    errors += [f'Batch: {e}' for e in perr]
+    if has_fence(text):
+        errors.append('a batch writes no ```expected fence; its block is its members\' union '
+                      '(py tools/ticket_check.py --batch-block <ref> prints it)')
+    if len(set(refs)) != len(refs):
+        errors.append('Batch: a member is listed twice')
+    if not perr and not 2 <= len(refs) <= MAX_BATCH:
+        errors.append(f'Batch: has {len(refs)} members; a batch has 2 to {MAX_BATCH}')
+    members = []
+    for folder, nn in refs:
+        ref = f'{folder}/{nn}'
+        mp = find(folder, nn)
+        if not mp:
+            errors.append(f'Batch: `{ref}` names no ticket')
+            continue
+        mt = tickets[mp]
+        if field(mt, 'Batch') is not None:
+            errors.append(f'Batch: `{ref}` is itself a batch')
+            continue
+        mlabel = ((field(mt, 'Status') or '').split() or [''])[0]
+        if mlabel != 'ready-for-agent':
+            errors.append(f'Batch: `{ref}` is `{mlabel}`, not ready-for-agent')
+        if mp in in_batch and in_batch[mp] != path:
+            errors.append(f'Batch: `{ref}` is already in the batch `{in_batch[mp]}`')
+        in_batch.setdefault(mp, path)
+        block, xerr = parse_expected(mt, spec_keys)
+        if xerr:
+            errors.append(f'Batch: `{ref}` has no valid Expected changes block')
+            continue
+        members.append((ref, mp, mt, block))
+    paths = {mp: ref for ref, mp, _, _ in members}
+    for ref, mp, mt, block in members:
+        drefs, _ = parse_depends(field(mt, 'Depends on') or 'none')
+        for f, n in drefs:
+            dp = find(f, n)
+            if dp in paths:
+                errors.append(f'Batch: `{ref}` depends on `{paths[dp]}`, another member; a batch member\'s '
+                              f'dependencies must be done first')
+        for k in SPEC_KEYS:
+            if block[k] == 'all':
+                errors.append(f'Batch: `{ref}` has `{k}: all`; such a ticket stays on its own')
+    for k in SPEC_KEYS:
+        seen = {}
+        for ref, _, _, block in members:
+            if block[k] == 'all':
+                continue
+            for spec in dict.fromkeys(s for s, _, _ in block[k]):
+                if spec in seen:
+                    errors.append(f'Batch: `{seen[spec]}` and `{ref}` both move `{k}` for `{spec}`; '
+                                  f'members must touch different specs')
+                else:
+                    seen[spec] = ref
+    if not errors:
+        errors += lane_errors(union_blocks([b for _, _, _, b in members]))
     return errors
 
 
@@ -489,6 +665,104 @@ def _fast(files='tools/x.py, docs/*.md', extra=''):
         assert old in text
         return text.replace('Grilled: 2026-12-08\n', '').replace(old, f'files: {files}\nlane: fast\n{extra}')
     return f
+
+
+GOOD_MEMBER = """# 05: Member
+
+Status: ready-for-agent
+Grilled: 2026-12-09
+Depends on: none
+
+## Decisions (grilling, 2026-12-09)
+
+1. Something.
+
+## Expected changes
+
+```expected
+files: {files}
+golden: {spec} 40-60
+charts: {spec}
+gear: none
+pages: calc/{spec}/L60
+```
+"""
+GOOD_BATCH = "# 07: Batch\n\nStatus: ready-for-agent\nBatch: b/05, b/06 (two specs)\nDepends on: none\n\n## Notes\n"
+
+
+def _batch(edit_batch=None, edit5=None, edit6=None, extra=None):
+    """The good tickets plus a batch b/07 of two members b/05 (hunter) and b/06 (arms), each edit applied."""
+    tickets, priority = _good()
+    m5 = GOOD_MEMBER.format(files='site/calc/py/model.py.txt, addon/x/Hunter.lua', spec='beast-mastery-hunter')
+    m6 = GOOD_MEMBER.replace('# 05', '# 06').format(files='site/calc/py/model.py.txt, addon/x/Warrior.lua',
+                                                     spec='arms-warrior')
+    tickets.update({'b/issues/05-m.md': edit5(m5) if edit5 else m5, 'b/issues/06-m.md': edit6(m6) if edit6 else m6,
+                    'b/issues/07-batch.md': edit_batch(GOOD_BATCH) if edit_batch else GOOD_BATCH})
+    for p, t in (extra or {}).items():
+        tickets[p] = t
+    for p in tickets:
+        if p.startswith('b/issues/0') and p[10] in '5678':
+            label = field(tickets[p], 'Status').split()[0]
+            if label not in CLOSED:
+                priority += f'| x | `{p}` | x | {label} | none |\n'
+    return tickets, priority
+
+
+def _batch_self_test(statuses, specs):
+    """Batch cases (agent-review/11): returns the number failed and the number run."""
+    failed, run = 0, 0
+    errs = check(*_batch(), statuses, specs)
+    run += 1
+    if errs:
+        failed += 1
+        print(f'FAIL good batch gave errors: {errs}')
+    cases = [
+        ('batch with one member', _batch(_swap('b/05, b/06', 'b/05')), 'has 1 members'),
+        ('batch with five members', _batch(_swap('b/05, b/06', 'b/05, b/06, b/02, b/03, a/01')), 'has 5 members'),
+        ('batch member twice', _batch(_swap('b/05, b/06', 'b/05, b/05')), 'listed twice'),
+        ('batch member missing', _batch(_swap('b/06', 'b/09')), '`b/09` names no ticket'),
+        ('batch member not ready', _batch(edit6=_swap('Status: ready-for-agent', 'Status: needs-triage')),
+         '`b/06` is `needs-triage`'),
+        ('batch with its own fence', _batch(lambda t: t + '\n## Expected changes\n\n```expected\ngolden: none\n```\n'),
+         'writes no ```expected fence'),
+        ('batch members share a spec', _batch(edit6=lambda t: t.replace('golden: arms-warrior 40-60',
+                                                                         'golden: beast-mastery-hunter 20')),
+         'both move `golden` for `beast-mastery-hunter`'),
+        ('batch member with charts: all', _batch(edit6=_swap('charts: arms-warrior', 'charts: all')),
+         'has `charts: all`'),
+        ('batch member depends on another', _batch(edit6=_swap('Depends on: none', 'Depends on: b/05 (tank60)')),
+         'depends on `b/05`'),
+        ('batch member a batch itself', _batch(edit6=lambda t: t.replace('Depends on: none',
+                                                                         'Batch: b/05, b/02\nDepends on: none')),
+         'is itself a batch'),
+        ('batch ref malformed', _batch(_swap('b/05, b/06', 'b/05, ticket six')), '`ticket six` is not a ref'),
+        ('member in two batches', _batch(extra={'b/issues/08-batch.md': GOOD_BATCH.replace('# 07', '# 08')}),
+         'already in the batch'),
+    ]
+    for name, (tickets, priority), want in cases:
+        run += 1
+        errs = check(tickets, priority, statuses, specs)
+        if not any(want in e for e in errs):
+            failed += 1
+            print(f'FAIL {name}: no error containing "{want}"; got {errs}')
+    # the union block, rendered and read back
+    run += 1
+    tickets, _ = _batch()
+    blocks = [parse_expected(tickets[p], specs)[0] for p in ('b/issues/05-m.md', 'b/issues/06-m.md')]
+    u = union_blocks(blocks)
+    want = {'files': ['site/calc/py/model.py.txt', 'addon/x/Hunter.lua', 'addon/x/Warrior.lua'],
+            'golden': [('beast-mastery-hunter', 40, 60), ('arms-warrior', 40, 60)],
+            'charts': [('beast-mastery-hunter', 1, 60), ('arms-warrior', 1, 60)], 'gear': [],
+            'pages': ['calc/beast-mastery-hunter/L60', 'calc/arms-warrior/L60'], 'lane': None}
+    back, errs = parse_expected('## Expected changes\n\n' + render_block(u) + '\n', specs)
+    if u != want or errs or back != u:
+        failed += 1
+        print(f'FAIL union block: {u} / read back {back} {errs}')
+    run += 1
+    if union_blocks([dict(want, pages='all'), want])['pages'] != 'all':
+        failed += 1
+        print('FAIL union: `all` should win')
+    return failed, run
 
 
 def self_test():
@@ -607,6 +881,8 @@ def self_test():
             failed += 1
             print(f'FAIL {name}: expected one error, got {errs}')
     total = len(cases) + 5 + len(fast_ok)
+    bf, bn = _batch_self_test(statuses, specs)
+    failed, total = failed + bf, total + bn
     print(f'ticket_check self-test: {total - failed} of {total} passed')
     return 1 if failed else 0
 
@@ -614,11 +890,24 @@ def self_test():
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('--self-test', action='store_true', help='check made-up tickets inside this script')
+    ap.add_argument('--batch-block', metavar='FOLDER/NN', help="print a batch ticket's combined ```expected fence")
     args = ap.parse_args()
     if hasattr(sys.stdout, 'reconfigure'):
         sys.stdout.reconfigure(encoding='utf-8', errors='replace')   # ticket text echoed to a cp1252 console
     if args.self_test:
         return self_test()
+    if args.batch_block:
+        m = REF.match(args.batch_block)
+        path = m and member_path(SCRATCH, *m.groups())
+        if not path or field(open(path, encoding='utf-8').read(), 'Batch') is None:
+            print(f'ticket_check: `{args.batch_block}` is not a batch ticket under .scratch/')
+            return 1
+        try:
+            print(render_block(batch_block(path, load_spec_keys())))
+        except ValueError as e:
+            print(f'ticket_check: {e}')
+            return 1
+        return 0
     if not os.path.isdir(SCRATCH):
         print('ticket_check: no .scratch/ folder here (CI or a fresh clone); nothing to check.')
         return 0
