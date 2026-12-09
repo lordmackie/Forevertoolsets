@@ -84,7 +84,7 @@ pages: calc/beast-mastery-hunter/L40, calc/beast-mastery-hunter/L60, charts/dps
 - A missing key means nothing in it may move. Unknown keys, unknown spec keys and levels outside 1-60 are errors. Tickets from before `pages` existed have no `pages` line, so no page text may change on them.
 - Generated files that carry an allowed move (chart arrays, stat weights, addon `Data/*.lua`, the golden baseline) are allowed with it and are not listed.
 
-`tools/verify.py` compares what actually moved since `main` with this block before every commit, and blocks the commit on anything outside it (see `docs/regen.md`).
+`tools/verify.py` compares what actually moved since `main` with this block before every pull request, and blocks the pull request on anything outside it (see `docs/regen.md`). Commits are not gated (ticket agent-review/12).
 
 `.scratch/` is not on GitHub, so the pull request body carries the block too: copy the ticket's ```` ```expected ```` fence into it unchanged, once. The CI check (`.github/workflows/verify.yml`) reads it from there, and fails a pull request with no valid block. Never write a wider block in the body than the ticket has; the owner sees the block CI used at the top of its job summary before merging.
 
