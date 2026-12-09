@@ -25,7 +25,7 @@ local function bear_defense(s, T, bear_form)
 end
 
 -- The Druid's stats step (see M.stats and Python's druid_stats): Mark of the Wild; Heart of the Wild. Caster rotations:
--- hit (Nature's Reach), spell power (sp: Arcane), spell crit (Nature's Majesty, Moonkin Form; its +10% damage is in druid()). Cat and Bear: their form's
+-- hit (Nature's Reach), spell power (sp: Arcane), spell crit (Nature's Majesty, Moonkin Form; its +10% damage is in druid(); neither for a Cat that shifts out, RESHIFT). Cat and Bear: their form's
 -- attack power (Predatory Strikes), melee crit (Sharpened Claws, Leader of the Pack, Nature's Majesty).
 -- buffs false: no Mark of the Wild and no form, and Living Spirit. Bear tank: defense skill and dodge against a mob
 -- of your level (no boss term; druid takes it off), both columns; Natural Reaction in Bear Form only.
@@ -38,7 +38,7 @@ local function druid_stats(key, buffs)
   if not buffs then s.spirit = s.spirit * (1 + 0.05 * T("Living Spirit", 0)) end      -- the DPS models leave it out
   if M.druid_caster(key) then
     return s, { hit = s.hit + 2 * T("Nature's Reach", 0), sp_a = M.spell_power(s, "arcane"), sp_n = M.spell_power(s, "nature"),
-      sp = M.spell_power(s, "arcane"), scrit = M.spell_crit(s, 2 * T("Nature's Majesty", 0) + iff(buffs and truthy(T("Moonkin Form")), 3, 0)),
+      sp = M.spell_power(s, "arcane"), scrit = M.spell_crit(s, 2 * T("Nature's Majesty", 0) + iff(buffs and truthy(T("Moonkin Form")) and not M.RESHIFT[1], 3, 0)),
       reads = M.CASTER_READS }
   end
   if not buffs then
