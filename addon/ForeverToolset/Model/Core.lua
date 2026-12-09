@@ -385,7 +385,7 @@ function M.cost_mult(key, T, crit)
   end
   if cls == "Warlock" then return 1 - 0.025 * T("Cataclysm", 0) end
   if cls == "Shaman" then return (1 - 0.02 * T("Convection", 0)) * iff(truthy(T("Elemental Focus")), 0.9, 1.0) end
-  if cls == "Druid" then return (1 - 0.0833 * T("Moonglow", 0)) * (1 - 0.006 * T("Improved Wrath", 0)) * iff(M.LV >= 20, 0.95, 1.0) end
+  if cls == "Druid" then return (1 - 0.0833 * T("Moonglow", 0)) * (1 - 0.006 * T("Starlight Wrath", 0)) * iff(M.LV >= 20, 0.95, 1.0) end
   return 1.0
 end
 

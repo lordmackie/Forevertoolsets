@@ -953,7 +953,7 @@ def cost_mult(key, T, crit=0.0):
         return 1 - 0.033 * T('Mental Agility', 0)
     if cls == 'Warlock': return 1 - 0.025 * T('Cataclysm', 0)
     if cls == 'Shaman': return (1 - 0.02 * T('Convection', 0)) * (0.9 if T('Elemental Focus') else 1.0)
-    if cls == 'Druid': return (1 - 0.0833 * T('Moonglow', 0)) * (1 - 0.006 * T('Improved Wrath', 0)) * (0.95 if LV >= 20 else 1.0)   # Omen of Clarity
+    if cls == 'Druid': return (1 - 0.0833 * T('Moonglow', 0)) * (1 - 0.006 * T('Starlight Wrath', 0)) * (0.95 if LV >= 20 else 1.0)   # Omen of Clarity
     return 1.0
 
 
@@ -1754,7 +1754,7 @@ def druid_caster(key):
 
 def druid_stats(key, buffs=True):
     """The Druid's stats step (see stats()): Mark of the Wild; Heart of the Wild. Caster rotations: hit (Nature's Reach),
-    spell power (sp: Arcane), spell crit (Nature's Majesty, Moonkin Form). Cat and Bear: their form's attack power
+    spell power (sp: Arcane), spell crit (Nature's Majesty, Moonkin Form; its +10% damage is in druid(); neither for a Cat that shifts out, RESHIFT). Cat and Bear: their form's attack power
     (Predatory Strikes), melee crit (Sharpened Claws, Leader of the Pack, Nature's Majesty). buffs=False: no Mark of the
     Wild and no form (caster attack power, crit without the form's talents), and Living Spirit. Bear tank: defense skill and
     dodge against a mob of your level (no boss term; druid() takes it off), both columns; Natural Reaction in Bear Form only."""
@@ -1765,7 +1765,7 @@ def druid_stats(key, buffs=True):
     if not buffs: s['spirit'] *= 1 + 0.05 * T('Living Spirit', 0)              # the DPS models leave it out (heal.stats has it)
     if druid_caster(key):
         return s, dict(hit=s['hit'] + 2 * T("Nature's Reach", 0), sp_a=spell_power(s, 'arcane'), sp_n=spell_power(s, 'nature'),
-                       sp=spell_power(s, 'arcane'), scrit=spell_crit(s, 2 * T("Nature's Majesty", 0) + (3 if buffs and T('Moonkin Form') else 0)),
+                       sp=spell_power(s, 'arcane'), scrit=spell_crit(s, 2 * T("Nature's Majesty", 0) + (3 if buffs and T('Moonkin Form') and not RESHIFT[0] else 0)),
                        reads=CASTER_READS)
     if not buffs:
         v = dict(mcrit=melee_crit(s, 2 * T("Nature's Majesty", 0)), reads=None)
@@ -1803,19 +1803,23 @@ def druid(key, tname, tps=False):
         hit = v['hit']
         sp_a, sp_n = v['sp_a'], v['sp_n']
         c = v['scrit']
-        mf_ = 0.02 * T('Moonfury', 0)
+        # Moonkin Form: +10% Arcane and Nature damage (Nov 25 notes; replaces Moonfury). Not for a Cat that shifts out to
+        # cast (RESHIFT): it casts in caster form, and only the Cat Form shift back is charged.
+        mk_ = 0.10 if (T('Moonkin Form') and not RESHIFT[0]) else 0.0
         cm = 1.5 + 0.5 * 0.2 * T('Vengeance', 0)
-        mult = 1 + nat + mf_
-        ng = 1 + (0.1 * c if T("Nature's Grace") else 0)
-        sf_ct = 3.5 - 0.1 * T('Improved Starfire', 0)
+        mult = 1 + nat + mk_
+        ecl = T('Eclipse', 0)
+        c_w = c + (0.0, 0.07, 0.13, 0.20)[ecl]              # Eclipse: Wrath crit at all times (Nov 25 notes)
+        sf_ct = 3.5 - 0.1 * T('Starlight Wrath', 0)        # Starlight Wrath also cuts Starfire's cast (Nov 25 notes)
         sf = (553.5 * R('Starfire') + 1.0 * sp_a) * mult * spell_mult(t, hit, c, cm)[0]
         sf_dr = ('druid', 'Starfire', 553.5, 1.0 * sp_a, mult * spell_mult(t, hit, c, cm)[0], LV)
-        w_ct = 2.0 - 0.1 * T('Improved Wrath', 0)
-        wr = (97 * R('Wrath') + 0.571 * sp_n) * mult * spell_mult(t, hit, c, cm)[0]
-        wr_dr = ('druid', 'Wrath', 97, 0.571 * sp_n, mult * spell_mult(t, hit, c, cm)[0], LV)
+        w_ct = 2.0 - 0.1 * T('Starlight Wrath', 0)
+        wr = (97 * R('Wrath') + 0.571 * sp_n) * mult * spell_mult(t, hit, c_w, cm)[0]
+        wr_dr = ('druid', 'Wrath', 97, 0.571 * sp_n, mult * spell_mult(t, hit, c_w, cm)[0], LV)
         mf_dur = 12 + 3 * T("Nature's Splendor", 0)
-        moon = (146.5 * R('Moonfire') + 0.15 * sp_a) * (mult + 0.05 * T('Improved Moonfire', 0)) * spell_mult(t, hit, c + 0.05 * T('Improved Moonfire', 0), cm)[0] \
-            + (240 * R('Moonfire') * mf_dur / 12 + 0.13 * mf_dur / 12 * sp_a) * (mult + genesis + 0.05 * T('Improved Moonfire', 0)) * spell_mult(t, hit, c + 0.05 * T('Improved Moonfire', 0), cm)[0]
+        ms = 0.05 * T('Moon and Stars', 0)                  # Moon and Stars: +5/10% Moonfire damage and crit (Wowhead Forever trait values)
+        moon = (146.5 * R('Moonfire') + 0.15 * sp_a) * (mult + ms) * spell_mult(t, hit, c + ms, cm)[0] \
+            + (240 * R('Moonfire') * mf_dur / 12 + 0.13 * mf_dur / 12 * sp_a) * (mult + genesis + ms) * spell_mult(t, hit, c + ms, cm)[0]
         is_dur = 12 + 2 * T("Nature's Splendor", 0)
         ins = (186 * R('Insect Swarm', talent=True) * is_dur / 12 + 0.76 * sp_n) * (mult + genesis) * spell_mult(t, hit, c, cm)[0]
         cmul = cost_mult(key, T)
@@ -1826,15 +1830,22 @@ def druid(key, tname, tps=False):
         if n == 1:
             ent = shift + [mk('Moonfire', 'dot', moon, 1.5, dur=mf_dur)]
             if T('Insect Swarm'): ent.append(mk('Insect Swarm', 'dot', ins, 1.5, dur=is_dur))
-            if T('Eclipse') == 3 and R('Starfire', 'avail'):
-                cyc = (wr + 2 * sf, w_ct + 2 * (sf_ct - 0.5))
-                ent.append(mk('Wrath + 2 Starfire (Eclipse)', 'fill', cyc[0], cyc[1]))
-            else:
-                best = mk('Starfire', 'fill', sf, sf_ct, dr=sf_dr) if sf / sf_ct > wr / w_ct else mk('Wrath', 'fill', wr, w_ct, dr=wr_dr)
-                ent.append(best)
-            v, share = rot_mana(key, s, ent, haste * ng, cmul)
+            # Filler: Starfire, Wrath, or with Eclipse Wrath + 2 Starfire (each Starfire 0.17/0.33/0.50 s faster), whichever
+            # does the most damage per second. Nature's Grace: 10% cast speed times the chosen filler's crit chance.
+            ngt = 0.1 if T("Nature's Grace") else 0.0
+            opts = [(sf / sf_ct * (1 + ngt * c), mk('Starfire', 'fill', sf, sf_ct, dr=sf_dr), c),
+                    (wr / w_ct * (1 + ngt * c_w), mk('Wrath', 'fill', wr, w_ct, dr=wr_dr), c_w)]
+            if ecl and R('Starfire', 'avail'):
+                cyc = (wr + 2 * sf, w_ct + 2 * (sf_ct - (0.0, 0.17, 0.33, 0.50)[ecl]))
+                c_cyc = (c_w + 2 * c) / 3
+                opts.append((cyc[0] / cyc[1] * (1 + ngt * c_cyc), mk('Wrath + 2 Starfire (Eclipse)', 'fill', cyc[0], cyc[1]), c_cyc))
+            best = opts[0]
+            for o in opts[1:]:
+                if o[0] > best[0]: best = o
+            ent.append(best[1])
+            v, share = rot_mana(key, s, ent, haste * (1 + ngt * best[2]), cmul)
             return v, share
-        hur = (134 * R('Hurricane') * 10 + 0.0329 * 10 * sp_n) * 4 * mult * spell_mult(t, hit, c, cm)[0]
+        hur = (134 * R('Hurricane') * 10 + 0.0329 * 10 * sp_n) * 4 * (mult + genesis) * spell_mult(t, hit, c, cm)[0]   # Genesis: Nov 25 fix
         ent = shift + [mk('Moonfire x4', 'dot', 4 * moon, 6.0, dur=mf_dur), mk('Hurricane', 'fill', hur, 10.0), mk('Wrath', 'fill', wr, w_ct, dr=wr_dr)]
         if T('Insect Swarm'): ent.insert(len(shift) + 1, mk('Insect Swarm x4', 'dot', 4 * ins, 6.0, dur=is_dur))    # spread on all four
         v, share = rot_mana(key, s, ent, haste, cost_mult(key, T))

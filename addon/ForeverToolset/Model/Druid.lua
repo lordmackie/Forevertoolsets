@@ -25,7 +25,7 @@ local function bear_defense(s, T, bear_form)
 end
 
 -- The Druid's stats step (see M.stats and Python's druid_stats): Mark of the Wild; Heart of the Wild. Caster rotations:
--- hit (Nature's Reach), spell power (sp: Arcane), spell crit (Nature's Majesty, Moonkin Form). Cat and Bear: their form's
+-- hit (Nature's Reach), spell power (sp: Arcane), spell crit (Nature's Majesty, Moonkin Form; its +10% damage is in druid(); neither for a Cat that shifts out, RESHIFT). Cat and Bear: their form's
 -- attack power (Predatory Strikes), melee crit (Sharpened Claws, Leader of the Pack, Nature's Majesty).
 -- buffs false: no Mark of the Wild and no form, and Living Spirit. Bear tank: defense skill and dodge against a mob
 -- of your level (no boss term; druid takes it off), both columns; Natural Reaction in Bear Form only.
@@ -38,7 +38,7 @@ local function druid_stats(key, buffs)
   if not buffs then s.spirit = s.spirit * (1 + 0.05 * T("Living Spirit", 0)) end      -- the DPS models leave it out
   if M.druid_caster(key) then
     return s, { hit = s.hit + 2 * T("Nature's Reach", 0), sp_a = M.spell_power(s, "arcane"), sp_n = M.spell_power(s, "nature"),
-      sp = M.spell_power(s, "arcane"), scrit = M.spell_crit(s, 2 * T("Nature's Majesty", 0) + iff(buffs and truthy(T("Moonkin Form")), 3, 0)),
+      sp = M.spell_power(s, "arcane"), scrit = M.spell_crit(s, 2 * T("Nature's Majesty", 0) + iff(buffs and truthy(T("Moonkin Form")) and not M.RESHIFT[1], 3, 0)),
       reads = M.CASTER_READS }
   end
   if not buffs then
@@ -77,22 +77,26 @@ local function druid(key, tname, tps)
     local hit = v.hit
     local sp_a, sp_n = v.sp_a, v.sp_n
     local c = v.scrit
-    local mf_ = 0.02 * T("Moonfury", 0)
+    -- Moonkin Form: +10% Arcane and Nature damage (Nov 25 notes; replaces Moonfury). Not for a Cat that shifts out to
+    -- cast (RESHIFT): it casts in caster form, and only the Cat Form shift back is charged.
+    local mk_ = iff(truthy(T("Moonkin Form")) and not M.RESHIFT[1], 0.10, 0.0)
     local cm = 1.5 + 0.5 * 0.2 * T("Vengeance", 0)
-    local mult = 1 + nat + mf_
-    local ng = 1 + iff(truthy(T("Nature's Grace")), 0.1 * c, 0)
-    local sf_ct = 3.5 - 0.1 * T("Improved Starfire", 0)
+    local mult = 1 + nat + mk_
+    local ecl = T("Eclipse", 0)
+    local c_w = c + ({ 0.0, 0.07, 0.13, 0.20 })[ecl + 1]      -- Eclipse: Wrath crit at all times (Nov 25 notes)
+    local sf_ct = 3.5 - 0.1 * T("Starlight Wrath", 0)         -- Starlight Wrath also cuts Starfire's cast (Nov 25 notes)
     local sm = (M.spell_mult(t, hit, c, cm))
     local sf = (553.5 * R("Starfire") + 1.0 * sp_a) * mult * sm
     local sf_dr = { "druid", "Starfire", 553.5, 1.0 * sp_a, mult * sm, M.LV }
-    local w_ct = 2.0 - 0.1 * T("Improved Wrath", 0)
-    local wr = (97 * R("Wrath") + 0.571 * sp_n) * mult * sm
-    local wr_dr = { "druid", "Wrath", 97, 0.571 * sp_n, mult * sm, M.LV }
+    local w_ct = 2.0 - 0.1 * T("Starlight Wrath", 0)
+    local sm_w = (M.spell_mult(t, hit, c_w, cm))
+    local wr = (97 * R("Wrath") + 0.571 * sp_n) * mult * sm_w
+    local wr_dr = { "druid", "Wrath", 97, 0.571 * sp_n, mult * sm_w, M.LV }
     local mf_dur = 12 + 3 * T("Nature's Splendor", 0)
-    local im = 0.05 * T("Improved Moonfire", 0)
-    local sm_im = (M.spell_mult(t, hit, c + im, cm))
-    local moon = (146.5 * R("Moonfire") + 0.15 * sp_a) * (mult + im) * sm_im
-      + (240 * R("Moonfire") * mf_dur / 12 + 0.13 * mf_dur / 12 * sp_a) * (mult + genesis + im) * sm_im
+    local ms = 0.05 * T("Moon and Stars", 0)                  -- Moon and Stars: +5/10% Moonfire damage and crit (Wowhead Forever trait values)
+    local sm_ms = (M.spell_mult(t, hit, c + ms, cm))
+    local moon = (146.5 * R("Moonfire") + 0.15 * sp_a) * (mult + ms) * sm_ms
+      + (240 * R("Moonfire") * mf_dur / 12 + 0.13 * mf_dur / 12 * sp_a) * (mult + genesis + ms) * sm_ms
     local is_dur = 12 + 2 * T("Nature's Splendor", 0)
     local ins = (186 * R("Insect Swarm", nil, nil, true) * is_dur / 12 + 0.76 * sp_n) * (mult + genesis) * sm
     local cmul = M.cost_mult(key, T)
@@ -104,16 +108,24 @@ local function druid(key, tname, tps)
     if n == 1 then
       local ent = Py.concat(shift, { mk("Moonfire", "dot", moon, 1.5, { dur = mf_dur }) })
       if truthy(T("Insect Swarm")) then ent[#ent + 1] = mk("Insect Swarm", "dot", ins, 1.5, { dur = is_dur }) end
-      if T("Eclipse") == 3 and truthy(R("Starfire", "avail")) then
-        local cyc = { wr + 2 * sf, w_ct + 2 * (sf_ct - 0.5) }
-        ent[#ent + 1] = mk("Wrath + 2 Starfire (Eclipse)", "fill", cyc[1], cyc[2])
-      else
-        if sf / sf_ct > wr / w_ct then ent[#ent + 1] = mk("Starfire", "fill", sf, sf_ct, { dr = sf_dr })
-        else ent[#ent + 1] = mk("Wrath", "fill", wr, w_ct, { dr = wr_dr }) end
+      -- Filler: Starfire, Wrath, or with Eclipse Wrath + 2 Starfire (each Starfire 0.17/0.33/0.50 s faster), whichever
+      -- does the most damage per second. Nature's Grace: 10% cast speed times the chosen filler's crit chance.
+      local ngt = iff(truthy(T("Nature's Grace")), 0.1, 0.0)
+      local opts = { { sf / sf_ct * (1 + ngt * c), mk("Starfire", "fill", sf, sf_ct, { dr = sf_dr }), c },
+                     { wr / w_ct * (1 + ngt * c_w), mk("Wrath", "fill", wr, w_ct, { dr = wr_dr }), c_w } }
+      if ecl ~= 0 and truthy(R("Starfire", "avail")) then
+        local cyc = { wr + 2 * sf, w_ct + 2 * (sf_ct - ({ 0.0, 0.17, 0.33, 0.50 })[ecl + 1]) }
+        local c_cyc = (c_w + 2 * c) / 3
+        opts[#opts + 1] = { cyc[1] / cyc[2] * (1 + ngt * c_cyc), mk("Wrath + 2 Starfire (Eclipse)", "fill", cyc[1], cyc[2]), c_cyc }
       end
-      return M.rot_mana(key, s, ent, haste * ng, cmul)
+      local best = opts[1]
+      for i = 2, #opts do
+        if opts[i][1] > best[1] then best = opts[i] end
+      end
+      ent[#ent + 1] = best[2]
+      return M.rot_mana(key, s, ent, haste * (1 + ngt * best[3]), cmul)
     end
-    local hur = (134 * R("Hurricane") * 10 + 0.0329 * 10 * sp_n) * 4 * mult * sm
+    local hur = (134 * R("Hurricane") * 10 + 0.0329 * 10 * sp_n) * 4 * (mult + genesis) * sm   -- Genesis: Nov 25 fix
     local ent = Py.concat(shift, { mk("Moonfire x4", "dot", 4 * moon, 6.0, { dur = mf_dur }), mk("Hurricane", "fill", hur, 10.0),
       mk("Wrath", "fill", wr, w_ct, { dr = wr_dr }) })
     if truthy(T("Insect Swarm")) then table.insert(ent, #shift + 2, mk("Insect Swarm x4", "dot", 4 * ins, 6.0, { dur = is_dur })) end
