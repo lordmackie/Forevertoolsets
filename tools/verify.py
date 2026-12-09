@@ -4,7 +4,6 @@
     py tools/verify.py                                # quick mode: a fast check while working
     py tools/verify.py --full                         # full mode: the same with regen.py --check --deep (before a PR)
     py tools/verify.py --self-test                    # the scope check on made-up diffs and tickets; never reads .scratch/
-    py tools/pr_body.py                               # the pull request body, to a file, for gh's --body-file (agent-review/14)
     python tools/verify.py --ci                       # CI (.github/workflows/verify.yml): full mode, block from the PR body
 
 CI mode (ticket agent-review/04) reads the Expected changes block from the pull request body in $PR_BODY (one
