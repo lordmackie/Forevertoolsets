@@ -73,3 +73,7 @@ _Avoid_: buffed stats, final stats (in prose; `final` is the code's layer name)
 **Expected changes**:
 The part of a ticket, agreed with the owner at the end of grilling, that says what the work may move: hand-edited files (as globs), and which **Specs** (with an optional level range) may change in the golden tests, the DPS Charts and the Gear Finder. Anything it does not name must stay as it was. Written as a fenced `expected` block under `## Expected changes` (`docs/agents/issue-tracker.md`); `tools/ticket_check.py` reads it.
 _Avoid_: scope, allowed diff
+
+**Fast lane**:
+A ticket that cannot change the site and skips the grilling: its **Expected changes** say `lane: fast`, leave golden, charts, gear and pages at `none`, and list only files outside `site/`, `addon/` and the guard rails (the files that decide how agents are checked). The agent writes its Decisions and may add such files to it later; the owner's check is the pull request. Rules in `docs/agents/issue-tracker.md`.
+_Avoid_: quick ticket, small ticket

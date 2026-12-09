@@ -10,11 +10,13 @@ Rules (docs/agents/issue-tracker.md). Every failure is an error; there are no wa
   a `;` or inside parentheses is free.
 - done and wontfix tickets: no row in PRIORITY.md.
 - ready-for-agent and ready-for-human tickets: a `Grilled:` date, a `## Decisions` section and a valid block under
-  `## Expected changes` (a fence tagged `expected`, see parse_expected).
+  `## Expected changes` (a fence tagged `expected`, see parse_expected). A fast-lane ticket (`lane: fast` in the
+  block) needs no `Grilled:` line; its block must pass the fast-lane test (lane_errors).
 - Every PRIORITY.md row names a ticket file that exists, once.
 
 With no .scratch/ folder (CI, a fresh clone) it says so and exits 0.
-tools/verify.py imports read_expected to read a ticket's Expected changes block.
+tools/verify.py imports read_expected to read a ticket's Expected changes block, so a `lane: fast` block that breaks
+the fast-lane test fails there too, locally and in CI.
 """
 import argparse
 import datetime
@@ -32,8 +34,16 @@ CLASSES_JSON = os.path.join(ROOT, 'tools', 'data', 'classes.json')
 CLOSED = {'done', 'wontfix'}
 READY = {'ready-for-agent', 'ready-for-human'}
 SPEC_KEYS = ('golden', 'charts', 'gear')   # values: all, none, or spec keys with an optional level range
-KEYS = ('files',) + SPEC_KEYS + ('pages',)  # files: globs of hand-edited files; pages: page view globs (none, all)
+KEYS = ('files',) + SPEC_KEYS + ('pages', 'lane')  # files: globs of hand-edited files; pages: page view globs (none,
+                                                   # all); lane: `fast` or missing
 MAX_LEVEL = 60
+
+# The fast lane (agent-review/10): a ticket whose block says `lane: fast` skips the grilling. Its `files:` globs may
+# reach none of these: the site and the addon, and the guard rails (how agents are checked). The one list: verify.py
+# reads it from here.
+FAST_LANE_SITE = ('site/**', 'addon/**')
+GUARD_RAILS = ('.claude/**', '.github/**', 'CLAUDE.md', 'tools/verify.py', 'tools/review.py', 'tools/ticket_check.py',
+               'tools/regen.py', 'tools/golden/**', 'tools/data/regen_stamp.json')
 
 
 def load_statuses(path=LABELS_DOC):
@@ -130,8 +140,9 @@ def parse_expected(text, spec_keys):
     none, or page view names from tools/page_snapshot.mjs, `*` allowed: `calc/*`, `charts/dps`).
     A missing key means nothing in it may move.
 
-    block maps every key in KEYS to: 'all', or a list ([] for none or a missing key). files and pages list globs;
-    the spec keys list (spec, low, high) with 1-60 when no levels are given.
+    block maps every key in KEYS but lane to: 'all', or a list ([] for none or a missing key). files and pages list
+    globs; the spec keys list (spec, low, high) with 1-60 when no levels are given. lane is 'fast' or None; a fast
+    block that breaks the fast-lane test is an error (lane_errors).
     """
     lines = section(text, 'Expected changes')
     if lines is None:
@@ -153,6 +164,7 @@ def parse_expected(text, spec_keys):
         return None, [f'needs one ```expected fence under `## Expected changes`, found {len(fences)}']
 
     block, errors, seen = {k: [] for k in KEYS}, [], set()
+    block['lane'] = None
     for s in fences[0]:
         if not s:
             continue
@@ -174,6 +186,12 @@ def parse_expected(text, spec_keys):
             continue
         if len(items) > 1 and ({'none', 'all'} & set(items)):
             errors.append(f'`{key}`: `none` and `all` stand alone')
+            continue
+        if key == 'lane':
+            if items == ['fast']:
+                block[key] = 'fast'
+            else:
+                errors.append(f'`lane`: `{value}` is not `fast` (leave the line out for a grilled ticket)')
             continue
         if items == ['none']:
             continue
@@ -210,7 +228,70 @@ def parse_expected(text, spec_keys):
                 continue
             out.append((spec, lo, hi))
         block[key] = out
+    if not errors:
+        errors += lane_errors(block)
     return block, errors
+
+
+def _glob_tokens(g):
+    """A path glob as tokens, read as verify.py's glob_re does: `*` and `?` stay inside one folder, `**` crosses."""
+    out, i = [], 0
+    while i < len(g):
+        if g.startswith('**', i):
+            out.append('**')
+            i += 2
+        else:
+            out.append(g[i])
+            i += 1
+    return out
+
+
+def _glob_walk(tokens, text):
+    """The token positions a glob can be at after reading text (a set; empty once it cannot match)."""
+    def close(states):
+        todo, seen = list(states), set(states)
+        while todo:
+            i = todo.pop()
+            if i < len(tokens) and tokens[i] in ('*', '**') and i + 1 not in seen:
+                seen.add(i + 1)
+                todo.append(i + 1)
+        return seen
+    states = close({0})
+    for c in text:
+        nxt = set()
+        for i in states:
+            if i >= len(tokens):
+                continue
+            t = tokens[i]
+            if t == '**' or (t == '*' and c != '/'):
+                nxt.add(i)
+            elif (t == '?' and c != '/') or t == c:
+                nxt.add(i + 1)
+        states = close(nxt)
+        if not states:
+            break
+    return states
+
+
+def glob_reaches(glob, rail):
+    """Can a `files:` glob match a path the rail covers? A rail is a file path or a folder ending in `/**`."""
+    tokens = _glob_tokens(glob)
+    if rail.endswith('/**'):
+        return bool(_glob_walk(tokens, rail[:-2]))       # still matching after `folder/`: some path under it fits
+    return len(tokens) in _glob_walk(tokens, rail)
+
+
+def lane_errors(block):
+    """Errors for a `lane: fast` block that breaks the fast-lane test (agent-review/10, decision 1); [] otherwise."""
+    if block.get('lane') != 'fast':
+        return []
+    errors = [f'`lane: fast` needs `{k}: none`' for k in SPEC_KEYS + ('pages',) if block[k]]
+    for g in block['files']:
+        hit = next((r for r in FAST_LANE_SITE + GUARD_RAILS if glob_reaches(g, r)), None)
+        if hit:
+            what = 'the site or the addon' if hit in FAST_LANE_SITE else 'a guard rail'
+            errors.append(f'`lane: fast`: `files:` entry `{g}` reaches {what} (`{hit}`); that ticket must be grilled')
+    return errors
 
 
 def read_expected(path, spec_keys=None):
@@ -317,13 +398,13 @@ def check(tickets, priority, statuses, spec_keys):
 
         if label in READY:
             grilled = field(text, 'Grilled')
-            if grilled is None:
+            block, xerr = parse_expected(text, spec_keys)
+            if grilled is None and (block or {}).get('lane') != 'fast':   # a broken fast block fails on its own
                 bad(f'is {label} but has no `Grilled:` line')
-            elif not _is_date(grilled):
+            elif grilled is not None and not _is_date(grilled):
                 bad(f'Grilled: `{grilled}` does not start with a date (YYYY-MM-DD)')
             if section(text, 'Decisions') is None:
                 bad(f'is {label} but has no `## Decisions` section')
-            _, xerr = parse_expected(text, spec_keys)
             for e in xerr:
                 bad(f'Expected changes: {e}')
     return errors
@@ -401,6 +482,15 @@ def _swap(old, new):
     return f
 
 
+def _fast(files='tools/x.py, docs/*.md', extra=''):
+    """GOOD_READY as a fast-lane ticket: no Grilled line, a `lane: fast` block."""
+    def f(text):
+        old = 'files: tools/x.py, docs/*.md\ngolden: beast-mastery-hunter 40-60, arms-warrior\ncharts: all\n'
+        assert old in text
+        return text.replace('Grilled: 2026-12-08\n', '').replace(old, f'files: {files}\nlane: fast\n{extra}')
+    return f
+
+
 def self_test():
     statuses = {'needs-triage', 'needs-info', 'ready-for-agent', 'ready-for-human', 'wontfix', 'done'}
     specs = {'beast-mastery-hunter', 'arms-warrior'}
@@ -457,6 +547,20 @@ def self_test():
         ('ready-for-human without Expected changes',
          _case(lambda t: t.replace('ready-for-agent', 'ready-for-human').replace('## Expected changes', '## Effect'),
                edit_priority=_swap('| ready-for-agent |', '| ready-for-human |')), 'no `## Expected changes` section'),
+        ('fast lane with golden', _case(_fast(extra='golden: arms-warrior\n')), 'needs `golden: none`'),
+        ('fast lane with pages', _case(_fast(extra='pages: calc/*\n')), 'needs `pages: none`'),
+        ('fast lane file on the site', _case(_fast('site/gear/rank.js')), 'reaches the site or the addon'),
+        ('fast lane file in the addon', _case(_fast('addon/**')), 'reaches the site or the addon'),
+        ('fast lane glob that crosses into site', _case(_fast('**/*.md')), '(`site/**`)'),
+        ('fast lane glob over a gate script', _case(_fast('tools/*.py')), 'reaches a guard rail (`tools/verify.py`)'),
+        ('fast lane workflow file', _case(_fast('.github/workflows/verify.yml')), '(`.github/**`)'),
+        ('fast lane top-level md reaches CLAUDE.md', _case(_fast('*.md')), '(`CLAUDE.md`)'),
+        ('fast lane golden folder', _case(_fast('tools/golden/notes.md')), '(`tools/golden/**`)'),
+        ('fast lane skill file', _case(_fast('.claude/skills/x/SKILL.md')), '(`.claude/**`)'),
+        ('lane not fast', _case(_swap('charts: all', 'charts: all\nlane: slow')), '`lane`: `slow` is not `fast`'),
+        ('fast lane still needs Decisions',
+         _case(lambda t: _fast()(t).replace('## Decisions (grilling, 2026-12-08)', '## Notes')),
+         'has no `## Decisions` section'),
         ('heading inside a fence does not count',
          _case(_swap('## Expected changes\n', '## Effect\n\n````\n## Expected changes\n````\n')),
          'no `## Expected changes` section'),
@@ -468,7 +572,7 @@ def self_test():
         print('FAIL good tickets gave errors:\n  ' + '\n  '.join(errs))
     block, errs = parse_expected(GOOD_READY, specs)
     want = {'files': ['tools/x.py', 'docs/*.md'], 'golden': [('beast-mastery-hunter', 40, 60), ('arms-warrior', 1, 60)],
-            'charts': 'all', 'gear': [], 'pages': []}
+            'charts': 'all', 'gear': [], 'pages': [], 'lane': None}
     if errs or block != want:
         failed += 1
         print(f'FAIL parse_expected gave {block} {errs}')
@@ -479,6 +583,20 @@ def self_test():
     if parse_depends('b/02 (x; y, z), b/03; w') != ([('b', '02'), ('b', '03')], []):
         failed += 1
         print('FAIL parse_depends')
+    # fast-lane tickets that pass: no Grilled line, files clear of the site, the addon and the guard rails
+    fast_ok = ['tools/x.py, docs/*.md', 'README.md, GLOSSARY.md, docs/**', 'tools/sync.py, tools/golden_notes.md',
+               'tools/data/items.json', 'docs/*.md, tools/*.mjs']
+    for files in fast_ok:
+        errs = check(*_case(_fast(files)), statuses, specs)
+        if errs:
+            failed += 1
+            print(f'FAIL fast lane with files: {files}: expected a pass, got {errs}')
+    errs = check(*_case(lambda t: _fast()(t).replace('Status: ready-for-agent\n',
+                                                     'Status: ready-for-agent\nGrilled: 2026-12-09\n')),
+                 statuses, specs)
+    if errs:
+        failed += 1
+        print(f'FAIL fast lane with a Grilled line: expected a pass, got {errs}')
     for name, (tickets, priority), want in cases:
         errs = check(tickets, priority, statuses, specs)
         hits = [e for e in errs if want in e]
@@ -488,7 +606,7 @@ def self_test():
         elif len(errs) != 1:
             failed += 1
             print(f'FAIL {name}: expected one error, got {errs}')
-    total = len(cases) + 4
+    total = len(cases) + 5 + len(fast_ok)
     print(f'ticket_check self-test: {total - failed} of {total} passed')
     return 1 if failed else 0
 
