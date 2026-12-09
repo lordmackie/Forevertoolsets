@@ -474,7 +474,7 @@ LOG_HEAD = ['# Agent review: review log', '',
             'agent-review/13), and updates them if the owner says more. Confirmed counts waived findings too. A lens that gives 2',
             'false confirmed findings goes back to shadow by a small ticket that adds it to SHADOW_LENSES in review.py.',
             'Rows from shadow mode (agent-review/06 to 08) have a tenth cell: the old Streak.', '',
-            '| Ticket | Date | Commit | Lenses | Confirmed | Disproven | Unsettled | Real (owner) | Missed (owner) |',
+            '| Ticket | Date | Commit | Lenses | Confirmed | Disproven | Unsettled | Real | Missed |',
             '|---|---|---|---|---|---|---|---|---|']
 
 
@@ -486,7 +486,7 @@ def log_row(rep):
 
 
 def update_log(text, rep):
-    """The review log with this ticket's row added, or replaced (a re-run keeps the owner's columns)."""
+    """The review log with this ticket's row added, or replaced (a re-run keeps the Real and Missed columns)."""
     lines = (text or '').replace('\r\n', '\n').rstrip('\n').split('\n') if text else list(LOG_HEAD)
     row = log_row(rep)
     for i, l in enumerate(lines):
@@ -893,7 +893,7 @@ def self_test():
     log = log.replace('| ? | ? |', '| 1 | none |')
     rep2 = dict(rep, findings=[], runs=rep['runs'][:1])
     log2 = update_log(log, rep2)
-    check('log re-run keeps the owner columns', log2.count('| x/01 |') == 1 and '| 0 | 0 | 0 | 1 | none |' in log2, log2)
+    check('log re-run keeps the Real and Missed columns', log2.count('| x/01 |') == 1 and '| 0 | 0 | 0 | 1 | none |' in log2, log2)
     old_row = '| x/03 | 2026-12-01 | abc1234 | scope | 0 | 0 | 0 | 0 | none | 3 |'
     check('log re-run of a shadow-mode row keeps its Streak cell',
           '| 0 | 0 | 0 | 0 | none | 3 |' in update_log(log2 + old_row + '\n', dict(rep2, ticket='x/03')))

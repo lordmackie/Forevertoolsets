@@ -36,7 +36,7 @@ addon/ForeverToolset/
 - **The site is the source of truth; the addon mirrors it.** Rankings come from the site's own `rank.js`, the DPS from a line-by-line port of `site/calc/py`. If you change the Python model or the site data, regenerate (`node tools/gen_addon_data.mjs`) and mirror the change in `Model/*.lua`, or the game and the website will disagree.
 - **Prove equality, don't eyeball it.** Every change has a test that compares against the site: `node tools/addon_test.mjs`, `python3 tools/golden/golden.py check`, `luajit tools/golden/run_golden.lua`. A port is done when the golden runner reports 0 failures for that class (it has been bit-identical so far — worst relative difference 0).
 - **The golden baseline is committed.** `golden.py check` works in a fresh clone and must say 0 different after a Python refactor. If a change is *meant* to alter numbers, run `golden.py promote` on purpose, in the same commit, and regenerate the outputs with `python tools/regen.py` (the DPS Charts arrays may move). See `docs/regen.md`.
-- **`site/` is the live website** (Vercel serves it as-is). Addon and tooling live outside it. Nothing is committed unless the user asks.
+- **`site/` is the live website** (Vercel serves it as-is). Addon and tooling live outside it. Commits, pushes and pull requests follow the `forever-toolset-workflow` skill.
 - **Verify in game through the probe, not guesses.** Forever runs a modern engine with vanilla data; several "obvious" Classic APIs do not exist. `/fts probe` + `/reload` writes results to SavedVariables that you can read from disk (see client reference).
 
 ## Common tasks

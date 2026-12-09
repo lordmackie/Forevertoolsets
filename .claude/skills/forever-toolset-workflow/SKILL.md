@@ -77,14 +77,12 @@ Ready tickets on different specs that rewrite the same generated files can share
 ## README
 
 - `README.md` explains the Toolset and how to use it, in plain short sentences for players.
-- Keep it updated whenever the Toolset changes, and upload the current README to GitHub with each publish.
+- Keep it updated whenever the Toolset changes; a README change goes in with the ticket's pull request.
 - It lives at the repo root only and must **never** appear on the site (never inside `site/`).
-- The owner also keeps a local copy on their computer (see below).
 
 ## Files on the owner's computer
 
-- Everything for the Toolset lives in `E:\Claude\Forever Tool Set` (including the README copy). Any new file created on their computer goes there.
-- That folder (and the claude.ai Project "Forever Tool Set") also holds spell and talent reference lists for every class, kept for building class builds.
+- Pre-repo files, including the class spell and talent lists, are kept for reference in `E:\Claude\FTS Old`. Most are out of date.
 
 ## About the owner
 
