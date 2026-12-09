@@ -49,7 +49,7 @@ Ready tickets on different specs that rewrite the same generated files can share
 - Still confirmed after the third review: stop and ask the owner to waive it or to ask for a fourth review (`--owner-asked`). At most three reviews per ticket without the owner (agent-review/21).
 - Only the owner waives: `py tools/review.py --waive F1 --reason "..."` or `--waive-failed --reason "..."`, which need the owner's tap. Never waive, and never edit a review report by hand. A waiver holds for that commit's report only.
 - When you tell the owner the pull request's checks all passed, add one line: "Agent review: N unsettled, N confirmed, N waived", linking the review report, and list the unsettled findings.
-- After the merge, fill in the ticket's row in `.scratch/agent-review/review-log.md` and point the ticket's Comments line to it. Missed findings: "none named" unless the owner says otherwise. If the owner later says which findings were real or what was missed, update the row.
+- After the merge, `tools/close_ticket.py` fills the ticket's row in `.scratch/agent-review/review-log.md` and points the ticket's Comments line to it (below, "Closing the ticket"). Missed findings: "none named" unless the owner says otherwise. If the owner later says which findings were real or what was missed, update the row by hand.
 
 ## The pull request body
 
@@ -63,7 +63,7 @@ Ready tickets on different specs that rewrite the same generated files can share
 - **Checks watch.** Right after `gh pr create`, start one background `gh pr checks <n> --watch`, so the thread wakes when the checks end. Report a failed check right away.
 - **Ready message.** Once every check is green, send one message: the pull request link, what changes on the live site (or "no site change"), and the review line (number of review rounds, any waivers, and the "Agent review:" line above). No ready message goes out until the checks are green.
 - **Merge watch.** Then keep a background watch on the pull request until it is merged or closed: `gh pr view <n> --json state` about once a minute. The owner saying "merged" in the chat also works. If it is closed without being merged, tell the owner and leave the ticket open.
-- **Closing the ticket.** Once it shows merged, without being asked: run `py tools/sync.py`; set the ticket's `Status:` to `done (PR #N, merged <date>)` and take its row out of `.scratch/PRIORITY.md` (a done ticket has no row there); add its review-log row (above); then send the owner a one-line note that it is done.
+- **Closing the ticket.** Once it shows merged, without being asked: run `py tools/close_ticket.py <folder>/<NN> --pr <N>` (add `--real "..."` when the review had findings or more than one round, `--missed "..."` when the owner named something; `docs/regen.md`). It syncs, sets the status, takes the PRIORITY.md row out, fills the review-log row and the Comments line, and puts everything back if `ticket_check.py` then fails. Then send the owner a one-line note that it is done.
 
 ## CI and the rule on `main`
 

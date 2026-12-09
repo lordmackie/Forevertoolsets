@@ -22,7 +22,8 @@ sets the body gets that fence check only, not a full verify: CI reruns on the pu
 
 Gates, in order (all run; any failure fails verify):
   py tools/ticket_check.py, regen.py --check (--deep in full mode), golden.py check, sync_check.py (tools/sync.py on
-  throwaway repositories, ticket agent-review/07), pr_body.py --self-test (agent-review/14), talents_check.py (every talent
+  throwaway repositories, ticket agent-review/07), pr_body.py --self-test (agent-review/14), close_ticket.py --self-test
+  (the after-merge close-out on a made-up .scratch/, agent-review/23), talents_check.py (every talent
   the models and chart builds name is in site/calc/talents.json, class-tuning-dec-2026/02), run_golden.lua (Lua port against
   the golden baseline), node classes_check.mjs, item_fields_check.mjs and addon_test.mjs, gear_rank_check.py
   when rank.js, gear_rank.py or data.json changed, and node page_snapshot.mjs (ticket agent-review/05): always on
@@ -633,6 +634,7 @@ def gate_commands(full, changed, ci=False, pages=None):
              ('python tools/golden/golden.py check', [py, 'tools/golden/golden.py', 'check'], None),
              ('python tools/sync_check.py', [py, 'tools/sync_check.py'], None),           # agent-review/07
              ('python tools/pr_body.py --self-test', [py, 'tools/pr_body.py', '--self-test'], None),   # agent-review/14
+             ('python tools/close_ticket.py --self-test', [py, 'tools/close_ticket.py', '--self-test'], None),  # A23
              ('python tools/talents_check.py', [py, 'tools/talents_check.py'], None)]   # class-tuning-dec-2026/02
     try:
         lua = regen.lua()
