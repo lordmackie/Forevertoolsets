@@ -21,6 +21,7 @@ BASE_MANA = None
 BASE_MELEE_CRIT = AGI_PER_CRIT = None
 BASE_SPELL_CRIT = INT_PER_SCRIT = None
 BASE_DODGE = None
+STAMINA_HEALTH = None   # model.stamina_health (health from Stamina), set by apply_level from the same table
 KINGS = 1.10
 DEVOTION = 735                     # Devotion Aura rank 7
 
@@ -74,7 +75,7 @@ def char_stats(gear, tal, buffs=True):
     if buffs:
         for k in ('strength', 'agility', 'stamina', 'intellect', 'spirit'): s[k] *= KINGS
     s['strength'] *= 1 + tal['str_mult']; s['intellect'] *= 1 + tal['int_mult']
-    s['hp'] = BASE_HP + 20 + (s['stamina'] - 20) * 10
+    s['hp'] = BASE_HP + STAMINA_HEALTH(s['stamina'])
     s['mana'] = BASE_MANA + 15 * s['intellect']
     s['armor_total'] = s['armor'] * (1 + tal['toughness']) + 2 * s['agility'] + (DEVOTION if buffs else 0)
     s['defense_skill'] = 5 * LEVEL + s['defense'] + tal['defense']
@@ -337,7 +338,7 @@ MODE = 'elite'     # set by model.py: 'elite' makes the single target an elite o
 def apply_level(level, R, lin, pal):
     """Rescale the level-60 constants to `level` (pal: the Paladin's level-60 BASE_MANA, BASE_MELEE_CRIT, AGI_PER_CRIT,
     BASE_SPELL_CRIT and INT_PER_SCRIT, and its flat BASE_DODGE, from model.py's tables)."""
-    global _ORIG, LEVEL, BASE_HP, BASE_MANA, BASE_MELEE_CRIT, AGI_PER_CRIT, BASE_SPELL_CRIT, INT_PER_SCRIT, BASE_DODGE, DEVOTION, JUDGE_MANA, JOTC_MANA, JOTC, KINGS, HS_ON, J_ON, RF_ON
+    global _ORIG, LEVEL, BASE_HP, BASE_MANA, STAMINA_HEALTH, BASE_MELEE_CRIT, AGI_PER_CRIT, BASE_SPELL_CRIT, INT_PER_SCRIT, BASE_DODGE, DEVOTION, JUDGE_MANA, JOTC_MANA, JOTC, KINGS, HS_ON, J_ON, RF_ON
     if _ORIG is None:
         _ORIG = copy.deepcopy(dict(BASE=BASE, HOLY_STRIKE=HOLY_STRIKE, HOLY_SHIELD=HOLY_SHIELD, CONSEC=CONSEC, SEALS=SEALS,
                                    BASE_HP=BASE_HP, BASE_MANA=pal['BASE_MANA'], DEVOTION=DEVOTION, TARGETS=TARGETS,
@@ -347,6 +348,7 @@ def apply_level(level, R, lin, pal):
     BASE_MELEE_CRIT, AGI_PER_CRIT = pal['BASE_MELEE_CRIT'], pal['AGI_PER_CRIT']
     BASE_SPELL_CRIT, INT_PER_SCRIT = pal['BASE_SPELL_CRIT'], pal['INT_PER_SCRIT']
     BASE_DODGE = pal['BASE_DODGE']
+    STAMINA_HEALTH = pal['stamina_health']
     for k_ in TARGETS: TARGETS[k_].clear(); TARGETS[k_].update(O['TARGETS'][k_])
     p = lambda n, m='amt', talent=False: R(n, m, 'paladin', talent)
     HS_ON, J_ON, RF_ON = p('Holy Strike', 'avail') > 0, p('Judgement', 'avail') > 0, p('Righteous Fury', 'avail') > 0

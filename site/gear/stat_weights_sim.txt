@@ -113,7 +113,7 @@ def interp(t, L):
 
 def survival(cls, L, s, mob_lvl, shield=False, parry=True, armor_mult=1.0):
     """Seconds an elite of mob_lvl needs to kill you (relative: only its changes matter)."""
-    hp = interp(BASE_HP, L) + 10 * s['stamina']
+    hp = interp(BASE_HP, L) + M.stamina_health(s['stamina'])
     d = (5 * L + s['defense']) - 5 * mob_lvl
     miss = 5 + 0.04 * d
     dodge = 0.7 + s['agility'] / (AGI_DODGE[cls] * max(L, 10) / 60) + s['dodge'] + 0.04 * d
@@ -133,7 +133,7 @@ def survival(cls, L, s, mob_lvl, shield=False, parry=True, armor_mult=1.0):
 
 def burst(L, s, mob_lvl, armor_mult=1.0):
     """Hits of an elite of mob_lvl you can take in a row: health over the damage of one hit after armor."""
-    hp = interp(BASE_HP, L) + 10 * s['stamina']
+    hp = interp(BASE_HP, L) + M.stamina_health(s['stamina'])
     armor = s['armor'] * armor_mult + 2 * s['agility']
     dr = min(0.75, armor / (armor + 400 + 85 * mob_lvl))
     return hp / ((0.33 * mob_lvl ** 2 + 30) * (1 - dr))
