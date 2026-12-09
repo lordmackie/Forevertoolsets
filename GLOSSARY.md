@@ -77,3 +77,7 @@ _Avoid_: scope, allowed diff
 **Fast lane**:
 A ticket that cannot change the site and skips the grilling: its **Expected changes** say `lane: fast`, leave golden, charts, gear and pages at `none`, and list only files outside `site/`, `addon/` and the guard rails (the files that decide how agents are checked). The agent writes its Decisions and may add such files to it later; the owner's check is the pull request. Rules in `docs/agents/issue-tracker.md`.
 _Avoid_: quick ticket, small ticket
+
+**Batch**:
+Up to four grilled tickets on different **Specs** that rewrite the same generated files, implemented on one branch with one regen, one golden promote and one pull request. A small batch ticket lists them on a `Batch:` line; its **Expected changes** are the members' blocks combined by the tools, never written by hand. Rules in `docs/agents/issue-tracker.md`.
+_Avoid_: bundle, combined ticket

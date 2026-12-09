@@ -581,6 +581,9 @@ def write_report(ref, rep):
     L = [f'## Verify report: {ref}', '']
     if rep.get('ci'):
         L += ['Expected changes, from the pull request body:', '', '~~~', rep['expected'] or '(no valid block)', '~~~', '']
+    elif rep.get('batch'):
+        L += [f'Batch of {", ".join(rep["batch"])}. Its combined Expected changes, to copy into the pull request body:',
+              '', '~~~', rep['expected'], '~~~', '']
     L += [
          f'- Result: **{"PASS" if rep["pass"] else "FAIL"}** ({rep["mode"]} mode, {rep["when"]})',
          f'- Commit: `{rep["commit"]}`, tree `{rep["tree"]}`, branch `{rep["branch"]}`, merge-base `{rep["merge_base"][:12]}`',
@@ -691,6 +694,9 @@ def verify(full, quiet=False, use_cache=True, ci_body=None):
     rep['pass'] = rep.pop('pass_')
     if ci:
         rep.update(ci=True, expected=fence)
+    elif block and ticket_check.batch_member_paths(tpath):     # a batch (agent-review/11): the union for the PR body
+        rep.update(batch=[r for r, _ in ticket_check.batch_member_paths(tpath)],
+                   expected=ticket_check.render_block(block))
     path = write_report(ref, rep)
     if ok:
         if not ci:

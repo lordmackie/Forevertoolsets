@@ -37,6 +37,19 @@ That leaves `README.md`, `GLOSSARY.md`, `docs/**` and the non-gate scripts in `t
 - **Everything else is unchanged.** Verify, the agent review (`tools/review.py`) and CI run as on any ticket. A fast-lane ticket gets a PRIORITY.md row and is placed by the normal ordering rules; it does not jump the queue for being quick. One the owner asks for directly in chat may go next.
 - **Enforced.** `ticket_check.py` and `verify.py` (local and `--ci`) fail a `lane: fast` block that breaks the test. The normal scope check still fails any changed file outside `files:`.
 
+## Batches: tickets that share a regen
+
+Most model and item tickets end with a full regen that rewrites the same generated files, so they cannot run side by side. Tickets that are ready at the same time and touch different specs may instead be done as one batch: one branch, one regen, one golden promote, one pull request (agent-review/11).
+
+- **The batch ticket.** A small ticket in the members' feature folder, for example `.scratch/class-tuning-dec-2026/issues/10-batch-dec-7.md`, with a `Status:` line, a `Batch:` line listing the members (`Batch: class-tuning-dec-2026/04, class-tuning-dec-2026/05`; text in parentheses is free), a `Depends on:` line and a PRIORITY.md row. It is not grilled: each member was. It has no `Grilled:` line, no Decisions and no ```` ```expected ```` fence of its own. The members keep their own rows; their Parallel column can say "batch with <ref>".
+- **Its Expected changes** are the union of the members' blocks, built by the tools: `verify.py` and `review.py` use it, and `py tools/ticket_check.py --batch-block <folder>/<NN>` prints it. The verify report prints it too. That union fence is the one copied into the pull request body.
+- **What may be batched** (`ticket_check.py` fails the rest): 2 to 4 members; each `ready-for-agent` and no batch itself; no member in two open batches; no member depending on another member (finish that one first); and no two members moving the same spec in `golden`, `charts` or `gear`, where none may be `all`. Not checked by code, so judged when the batch is formed: no two members change the same shared function (`tank60`, `survival()` and the like) or a shared rule (Stamina, base crit). Those stay on their own.
+- **Who forms it.** The coordinator proposes a batch when several such tickets are ready at once, posts one line in the project chat and goes on without waiting; the owner can veto.
+- **Working on it.** `--set-ticket` takes the batch ticket's ref. One commit per member's hand edits (model, Lua mirror, README and page notes), its message naming the member, then one commit for the regen and golden promote. Reverting a member's commit and re-running regen undoes it alone.
+- **A member that goes wrong** (numbers look wrong, or it needs the owner) drops out: revert its commit, take it off the `Batch:` line, and it goes back to its own row. The rest carry on; the batch stops only if two or more drop.
+- **Review.** The reviewers get the batch ticket followed by every member ticket, so each change is checked against its own member's Decisions. The two-review cap counts for the batch.
+- **Closing.** On merge, every member and the batch ticket are marked done with the pull request number. The review log gets one row, for the batch.
+
 ## Dependencies
 
 Each open ticket has a `Depends on:` line near the top. It starts with `none`, or with a comma list of the tickets it needs, written `<folder>/<NN>` (for example `model-fixes/13`), never by their PRIORITY.md number, which shifts. Text after a `;` or inside parentheses is free:
@@ -85,6 +98,7 @@ If the work needs more to move than the block allows, stop and ask the owner. On
 - an open ticket has a row in PRIORITY.md with the same status, and a valid `Depends on:` line whose refs name real tickets;
 - a `done` or `wontfix` ticket has no row in PRIORITY.md, and every row names an existing ticket file, once;
 - a `ready-for-agent` or `ready-for-human` ticket has a `Grilled:` date, a `## Decisions` section and a valid Expected changes block. A fast-lane ticket needs no `Grilled:` line, and its block must pass the fast-lane test.
+- an open batch ticket follows the batch rules above.
 
 Run it after editing tickets. `--self-test` checks the script itself on made-up tickets. Without a `.scratch/` folder it does nothing.
 

@@ -564,6 +564,16 @@ def remove_work():
     subprocess.run(['git', 'worktree', 'prune'], cwd=ROOT, capture_output=True)
 
 
+def write_ticket(tpath, out):
+    """The reviewers' ticket.md: the ticket, and for a batch (agent-review/11, decision 7) every member ticket after
+    it, each under its own `# Member ticket` heading, so each change is checked against its own member's Decisions."""
+    text = open(tpath, encoding='utf-8').read()
+    for ref, mp in verify.ticket_check.batch_member_paths(tpath):
+        body = open(mp, encoding='utf-8').read() if mp else '(no such ticket file)\n'
+        text += f'\n\n# Member ticket {ref}\n\n{body}'
+    open(out, 'w', encoding='utf-8', newline='\n').write(text)
+
+
 def review(owner_asked=False):
     ctx = preflight(owner_asked)
     changed = verify.changed_files(ctx['mb'])
@@ -586,7 +596,7 @@ def review(owner_asked=False):
         os.makedirs(inp)
         paths = dict(ticket=os.path.join(inp, 'ticket.md'), diff=os.path.join(inp, 'diff.patch'),
                      verify=os.path.join(inp, 'verify-report.md'), findings=os.path.join(inp, 'findings.json'))
-        shutil.copyfile(ctx['tpath'], paths['ticket'])
+        write_ticket(ctx['tpath'], paths['ticket'])
         shutil.copyfile(ctx['vmd'], paths['verify'])
         diff = verify.git('diff', '--no-renames', '--stat', '--patch', ctx['mb'], ctx['head'], binary=True)
         open(paths['diff'], 'wb').write(diff)
@@ -760,6 +770,18 @@ def self_test():
               [(d['claim'], d['dropped']) for d in dropped])
         check('screen shows input files', kept[2]['evidence'][0]['file'] == 'input/ticket.md', kept[2]['evidence'])
         check('screen caps at 10', len(screen('scope', [fs[0]] * 14, roots)[0]) == MAX_FINDINGS)
+        issues = os.path.join(tmp, '.scratch', 'b', 'issues')       # a batch: reviewers get every member ticket
+        os.makedirs(issues)
+        for nn in ('05', '06'):
+            open(os.path.join(issues, f'{nn}-m.md'), 'w', encoding='utf-8').write(f'# {nn}: member\n\nStatus: x\n')
+        open(os.path.join(issues, '07-b.md'), 'w', encoding='utf-8').write('# 07\n\nBatch: b/05, b/06\n')
+        write_ticket(os.path.join(issues, '07-b.md'), os.path.join(tmp, 'batch.md'))
+        t = open(os.path.join(tmp, 'batch.md'), encoding='utf-8').read()
+        check('batch ticket carries its members', t.startswith('# 07') and '# Member ticket b/05\n\n# 05: member'
+              in t and '# Member ticket b/06\n\n# 06: member' in t, t)
+        write_ticket(os.path.join(issues, '05-m.md'), os.path.join(tmp, 'one.md'))
+        check('plain ticket copied as is', open(os.path.join(tmp, 'one.md'), encoding='utf-8').read()
+              == '# 05: member\n\nStatus: x\n')
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     a = dict(lens='port', claim='Swapped operands in X', severity='medium', evidence=[dict(file='m.lua', line=4)])
