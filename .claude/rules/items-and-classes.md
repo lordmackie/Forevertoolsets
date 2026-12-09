@@ -31,7 +31,7 @@ paths:
   - the calculator's roles per class;
   - the 28 specs, in DPS Charts order: class, chart label, **Gear Finder role**, dual-wield or two-hand.
 - Python reads it through `tools/classes.py`: `gear_rank.py`, `golden/payloads.py`, `run_charts.py`'s chart rows, `gear_weapons.py`, and `stat_weights_sim.txt`'s roles.
-- Three copies stay inline, because each tool folder is published on its own:
+- Three copies stay inline, because each tool's page loads on its own:
   - `site/gear/rank.js`;
   - `site/calc/index.html` (lower-case class names, including its `armorOK`);
   - `addon/ForeverToolset/Ranking.lua` (`CLASS_BIT`).

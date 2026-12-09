@@ -33,5 +33,5 @@ Formerly the "DPS Calculator"; renamed because it determines more than DPS. Foll
 ## Model changes
 
 - Mirror every model change in the addon's Lua port (see the `wow-forever-addon` skill).
-- The Gear Finder's stat weights and weapon picks, the addon data and the DPS Charts all run on this model. After a change that can move damage, threat or healing, run `python tools/regen.py` (see `docs/regen.md`) and publish the Gear Finder and the charts too if their numbers moved.
+- The Gear Finder's stat weights and weapon picks, the addon data and the DPS Charts all run on this model. After a change that can move damage, threat or healing, run `python tools/regen.py` (see `docs/regen.md`); the Gear Finder data, addon data and charts it rewrites go in the same pull request.
 - Keep the calculator page's "How it works" notes and the README in step.

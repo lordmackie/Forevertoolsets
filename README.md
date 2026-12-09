@@ -178,6 +178,6 @@ The `tools` folder holds offline checks only. One of them, the page snapshot, op
 
 ## How updates are made
 
-1. A change is made in the tool's own private copy first, then checked and fixed. Scripted checks open every page before and after the change, compare each view's text and pixels, and list what changed.
-2. The change is merged into the private Toolset copy, which mirrors this website.
-3. When it's approved, the Toolset and this README are pushed here, and Vercel publishes the site.
+1. Every change starts as a ticket. Scripted checks run the model's test cases, rebuild the generated data, and open every page before and after the change, comparing each view's text and pixels.
+2. Agent reviewers read the change. It then goes to GitHub as a pull request, where the same checks run again on a clean machine.
+3. When the owner merges the pull request, Vercel publishes the site.
