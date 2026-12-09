@@ -34,7 +34,7 @@ Read this before running `tools/regen.py` or `tools/golden/`, or when one of the
 - `regen.py --check` fails, naming the stage, when any input or output changed since. It also runs `golden.py check` against the committed golden baseline, so any change to the model's output fails it until fixed or promoted.
 - `--check --deep` also reruns the addon and charts stages and compares.
 - `regen.py stamp` accepts the current files without running.
-- `golden.py promote`, `regen.py stamp` and `regen.py baseline` need the owner's tap: `.claude/settings.json` makes Claude ask before running them, and before editing the stamp, the golden baseline or that settings file.
+- `regen.py stamp` needs the owner's tap: `.claude/settings.json` makes Claude ask before running it, and before editing the stamp or that settings file. `golden.py promote` and `regen.py baseline` need no tap (agent-review/16): the ticket's `golden:` line, the scope check and CI bound a promote.
 
 ### For a refactor
 
