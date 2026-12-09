@@ -47,6 +47,11 @@
       "PowerShell(*golden.py*promote*)",
       "PowerShell(*regen.py*stamp*)",
       "PowerShell(*regen.py*baseline*)",
+      "Bash(*review.py*--waive*)",
+      "Bash(*review.py*--owner-asked*)",
+      "PowerShell(*review.py*--waive*)",
+      "PowerShell(*review.py*--owner-asked*)",
+      "Edit(/.scratch/*/reports/*-review.json)",
       "Edit(/tools/data/regen_stamp.json)",
       "Edit(/tools/golden/baseline/**)",
       "Edit(/.claude/settings.json)"

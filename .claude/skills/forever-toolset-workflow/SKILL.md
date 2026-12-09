@@ -30,13 +30,16 @@ The owner's rule, in their words: "We make a change → Push to the tools artifa
 - When the page snapshots ran, the report lists the views whose text changed, the screenshots that differ, and the combined-site checks. Point the owner to the contact sheet (`.scratch/<folder>/reports/<NN>-pages/index.html`) at the steps 1 and 2 reviews. Steps 1 and 2 stay separate artifact reviews for now: after three tickets in a row where the owner's artifact review found nothing the report missed, a small follow-up ticket merges them into one look at changed views.
 - Also copy the ticket's ```` ```expected ```` fence into the pull request body, unchanged. GitHub has no `.scratch/`, so CI reads the block from there.
 
-## Agent review, after verify and before the pull request (shadow mode)
+## Agent review, after verify and before the pull request
 
-- Once `py tools/verify.py --full` passes and everything is committed, run `py tools/review.py`. It starts fresh-context reviewers (the lenses come from the changed paths, never your choice) and a verifier, and writes `.scratch/<folder>/reports/<NN>-review.md`. The `gh pr create` hook blocks until a report exists for the current commit. Never pass the reviewers your reasoning, and never edit their agent files to change a result.
-- Copy the report's "Agent review (shadow)" section into the pull request body. If the review failed (not signed in, a cost cap), say so there and in your message to the owner; it does not block.
-- Findings never block in shadow mode. If a confirmed finding is real and you fix it, run `review.py` once more on the fixed commit. At most two reviews per ticket; a third only when the owner asks (`--owner-asked`).
-- When you tell the owner the pull request's checks all passed, add one line: "Agent review (shadow): N unsettled, N confirmed", linking the review report, and list the unsettled findings.
-- After the owner says which findings were real and what was missed, fill in the ticket's row in `.scratch/agent-review/shadow-log.md` and point the ticket's Comments line to it.
+- Once `py tools/verify.py --full` passes and everything is committed, run `py tools/review.py`. It starts fresh-context reviewers (the lenses come from the changed paths, never your choice) and a verifier, and writes `.scratch/<folder>/reports/<NN>-review.md`. Never pass the reviewers your reasoning, and never edit their agent files to change a result.
+- Confirmed findings block the pull request (ticket agent-review/17). So does a failed or incomplete review (not signed in, a cost cap): re-run it once the cause is fixed; a failed run does not use up a review. `review.py` exits 1 and the `gh pr create` hook blocks, naming each reason. Unsettled findings never block.
+- A confirmed finding that contradicts the ticket's Decisions, its Expected changes or CLAUDE.md: fix it and run `review.py` once more on the fixed commit, without asking. One you judge intended (the change is what the ticket wants): stop and send the owner the finding with a choice, waive or fix.
+- Still confirmed after the second review: stop and ask the owner to waive it or to ask for a third review (`--owner-asked`). At most two reviews per ticket without the owner.
+- Only the owner waives: `py tools/review.py --waive F1 --reason "..."` or `--waive-failed --reason "..."`, which need the owner's tap. Never waive, and never edit a review report by hand. A waiver holds for that commit's report only.
+- Copy the report's "Agent review" section into the pull request body. It lists waived findings under "Waived" with their reasons, and the unsettled findings.
+- When you tell the owner the pull request's checks all passed, add one line: "Agent review: N unsettled, N confirmed, N waived", linking the review report, and list the unsettled findings.
+- After the owner says which findings were real and what was missed, fill in the ticket's row in `.scratch/agent-review/review-log.md` and point the ticket's Comments line to it.
 
 ## CI and the rule on `main`
 

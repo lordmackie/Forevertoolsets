@@ -53,7 +53,7 @@ python3 -m http.server -d site 8000   # pages fetch their data, so serve over HT
 python tools/regen.py                 # every generated output, with its gates; `regen.py STAGE` or `--from STAGE` for part
 python tools/regen.py --check         # fails, naming the stage, if anything generated is out of date
 python tools/verify.py                # every gate plus the ticket's scope check; a hook runs it before each commit and PR
-python tools/review.py                # agent reviewers and a verifier on the committed branch (shadow mode), before the PR
+python tools/review.py                # agent reviewers and a verifier on the committed branch, before the PR; confirmed findings block it
 python tools/sync.py                  # fetch, fast-forward main, delete merged local branches; at the start of a ticket and after a merge
 ```
 

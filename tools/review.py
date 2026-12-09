@@ -1,7 +1,10 @@
-"""Agent review (ticket agent-review/06): fresh-context reviewers, then a verification pass, in shadow mode.
+"""Agent review (ticket agent-review/06): fresh-context reviewers, then a verification pass. Since agent-review/17,
+confirmed findings block the pull request.
 
     py tools/review.py                 # review the branch's current commit (after `py tools/verify.py --full` passed)
     py tools/review.py --owner-asked   # a third or later review of the same ticket, only when the owner asks for one
+    py tools/review.py --waive F1 --reason "..."     # the owner waives a confirmed finding (needs the owner's tap)
+    py tools/review.py --waive-failed --reason "..." # the owner waives a failed or incomplete review (owner's tap)
     py tools/review.py --self-test     # the script's own checks, on made-up findings; starts no reviewer
 
 What it does, in order:
@@ -19,11 +22,16 @@ What it does, in order:
      duplicates (no voting).
   6. Starts the verifier (.claude/agents/review-verify.md) in the same worktree with a limited shell. It marks each
      finding confirmed, disproven (with its reason) or unsettled.
-  7. Writes .scratch/<folder>/reports/<NN>-review.md and .json next to the verify report, updates the shadow log
-     (.scratch/agent-review/shadow-log.md) and deletes the worktree.
+  7. Writes .scratch/<folder>/reports/<NN>-review.md and .json next to the verify report, updates the review log
+     (.scratch/agent-review/review-log.md) and deletes the worktree.
 
-Shadow mode: findings never block. The `gh pr create` hook (verify.py --hook) only needs a report for the current
-commit. A review that fails (no Claude CLI, not signed in, a cost cap hit) still writes its report, saying why.
+Blocking (ticket agent-review/17): the report blocks the pull request while it has a confirmed finding that the owner
+has not waived, from a lens not in SHADOW_LENSES, or while the review failed or a lens or the verifier was incomplete
+or failed and the owner has not waived that. review.py then exits 1 and prints each reason; the `gh pr create` hook
+(verify.py --hook) blocks with the same reasons. Unsettled findings never block. A review that fails (no Claude CLI,
+not signed in, a cost cap hit) still writes its report, saying why, and does not count toward MAX_RUNS. Waivers
+belong to the report they are written into: a new commit needs a new review, and a finding that comes back is waived
+again.
 """
 import argparse
 import concurrent.futures
@@ -53,9 +61,10 @@ VERIFIER_ALLOW = ['Read', 'Grep', 'Glob', 'Bash(py tools/*)', 'Bash(node tools/*
                   'Bash(git diff)', 'Bash(git diff *)', 'Bash(git show *)', 'Bash(git log)', 'Bash(git log *)']
 MAX_FINDINGS = 10
 MAX_RUNS = 2                      # decision 14: one review, one more after a fix; more only when the owner asks
+SHADOW_LENSES = ()                # agent-review/17 decision 1: lens ids that still run and report but never block
 TIMEOUT = 40 * 60                 # seconds per claude run
 WORK = os.path.join(ROOT, '.review')
-SHADOW_LOG = os.path.join(ROOT, '.scratch', 'agent-review', 'shadow-log.md')
+REVIEW_LOG = os.path.join(ROOT, '.scratch', 'agent-review', 'review-log.md')
 SEVERITIES = ('high', 'medium', 'low')
 VERDICTS = ('confirmed', 'disproven', 'unsettled')
 
@@ -289,10 +298,16 @@ def fmt_evidence(e):
     return f'`{e["command"]}` gave `{(out[-1] if out else "")[:200]}`'
 
 
+def waived(f):
+    return f['verdict'] == 'confirmed' and bool(f.get('waiver'))
+
+
 def counts(rep):
+    """Findings by verdict; a waived confirmed finding counts as "waived", not "confirmed"."""
     c = {v: 0 for v in VERDICTS}
+    c['waived'] = 0
     for f in rep['findings']:
-        c[f['verdict']] += 1
+        c['waived' if waived(f) else f['verdict']] += 1
     return c
 
 
@@ -300,35 +315,97 @@ def headline(rep):
     if rep['failed']:
         return f'review failed: {rep["failed"]}'
     c = counts(rep)
-    s = f'{c["unsettled"]} unsettled, {c["confirmed"]} confirmed, {c["disproven"]} disproven'
+    s = f'{c["unsettled"]} unsettled, {c["confirmed"]} confirmed, {c["waived"]} waived, {c["disproven"]} disproven'
     bad = [f'{verify.LENS_NAMES.get(r["lens"], r["lens"])} {r["status"]}' for r in rep['runs'] if r['status'] != 'ok'
            and r['status'] != 'not needed']
     return s + (f' ({"; ".join(bad)})' if bad else '')
 
 
-def pr_section(rep, link):
+def summary_line(rep):
+    """The line for the owner's PR-ready message (decision 10)."""
     c = counts(rep)
-    L = ['## Agent review (shadow)', '',
+    return f'Agent review: {c["unsettled"]} unsettled, {c["confirmed"]} confirmed, {c["waived"]} waived'
+
+
+# ---------- blocking (ticket agent-review/17) ----------
+CLEAR_HELP = ('A confirmed finding clears with a fix and a second review on the fixed commit (`py tools/review.py`); '
+              'a failed or incomplete review clears with a re-run that completes. If the change is intended, or the '
+              'second review still confirms it, stop and ask the owner: only the owner waives '
+              '(`py tools/review.py --waive F1 --reason "..."`, or `--waive-failed --reason "..."`).')
+
+
+def run_problems(rep):
+    """Why the review failed or is incomplete, one line each; [] for a complete review."""
+    if rep.get('failed'):
+        return [f'the review failed: {rep["failed"]}']
+    out = []
+    for r in rep.get('runs') or []:
+        if r['status'] not in ('ok', 'not needed'):
+            name = 'the verifier' if r['lens'] == 'verify' else verify.LENS_NAMES.get(r['lens'], r['lens'])
+            out.append(f'{name} {r["status"]}' + (f': {r["reason"]}' if r.get('reason') else ''))
+    return out
+
+
+def shadow_only(f, shadow=None):
+    """True when every lens that raised this finding is in SHADOW_LENSES (decision 1)."""
+    shadow = SHADOW_LENSES if shadow is None else shadow
+    return all(lens in shadow for lens in f.get('lenses') or [])
+
+
+def blocks(rep, shadow=None):
+    """Every reason this report blocks the pull request; [] when it does not (decisions 1, 2 and 4)."""
+    out = []
+    if not rep.get('failed_waiver'):
+        out += [f'failed or incomplete: {p}' for p in run_problems(rep)]
+    for f in rep.get('findings') or []:
+        if f.get('verdict') == 'confirmed' and not f.get('waiver') and not shadow_only(f, shadow):
+            out.append(f'confirmed {f["id"]} ({", ".join(f.get("lenses") or [])}): {f["claim"]}')
+    return out
+
+
+def pr_section(rep, link):
+    reasons = blocks(rep)
+    L = ['## Agent review', '',
          f'{headline(rep)}. Lenses: {", ".join(verify.LENS_NAMES[i] for i in rep["lenses"])}. '
-         f'Shadow mode: nothing here blocks. Report: `{link}`.']
+         f'Blocks the pull request: {"yes" if reasons else "no"}. Report: `{link}`.']
+    con = [f for f in rep['findings'] if f['verdict'] == 'confirmed' and not waived(f)]
+    if con:
+        L += ['', 'Confirmed:', '']
+        L += [f'- {f["id"]} ({", ".join(f["lenses"])}): {f["claim"]}'
+              + (' (shadow lens only: does not block)' if shadow_only(f) else '') for f in con]
+    wv = [f for f in rep['findings'] if waived(f)]
+    if wv:
+        L += ['', 'Waived by the owner:', '']
+        L += [f'- {f["id"]} ({", ".join(f["lenses"])}): {f["claim"]} Reason: {f["waiver"]["reason"]} '
+              f'({f["waiver"]["when"]})' for f in wv]
+    if rep.get('failed_waiver') and run_problems(rep):
+        w = rep['failed_waiver']
+        L += ['', f'Failed or incomplete review, waived by the owner: {"; ".join(run_problems(rep))}. '
+                  f'Reason: {w["reason"]} ({w["when"]})']
     uns = [f for f in rep['findings'] if f['verdict'] == 'unsettled']
     if uns:
         L += ['', 'Unsettled, for the owner:', '']
         L += [f'- {f["id"]} ({", ".join(f["lenses"])}): {f["claim"]}' for f in uns]
-    if c['confirmed']:
-        L += ['', 'Confirmed:', '']
-        L += [f'- {f["id"]} ({", ".join(f["lenses"])}): {f["claim"]}' for f in rep['findings'] if f['verdict'] == 'confirmed']
     return '\n'.join(L)
 
 
 def render(rep, link):
-    L = [f'## Agent review (shadow mode): {rep["ticket"]}', '',
+    reasons = blocks(rep)
+    L = [f'## Agent review: {rep["ticket"]}', '',
          f'- Result: **{headline(rep)}**',
+         f'- Blocks the pull request: **{"yes" if reasons else "no"}**',
          f'- Commit: `{rep["commit"]}`, branch `{rep["branch"]}`, merge-base `{rep["merge_base"][:12]}`, {rep["when"]}',
          f'- Review {rep["run"]} of {MAX_RUNS} for this ticket'
          + (' (an extra review the owner asked for)' if rep['run'] > MAX_RUNS else ''),
-         f'- Lenses (from the changed paths): {", ".join(verify.LENS_NAMES[i] for i in rep["lenses"])}', '',
-         'Findings never block in shadow mode. After the review, the owner marks which were real in the shadow log.']
+         f'- Lenses (from the changed paths): {", ".join(verify.LENS_NAMES[i] for i in rep["lenses"])}'
+         + (f'; in shadow (never block): {", ".join(SHADOW_LENSES)}' if SHADOW_LENSES else '')]
+    L += [f'  - {r}' for r in reasons]
+    if rep.get('failed_waiver') and run_problems(rep):
+        w = rep['failed_waiver']
+        L.append(f'- Failed or incomplete review waived by the owner, {w["when"]}: {w["reason"]}')
+    L += ['', 'Confirmed findings block the pull request until a fix and a second review clear them, or the owner '
+              'waives them. Unsettled findings go to the owner and never block. After the review, the owner marks '
+              'which were real in the review log.']
     for verdict, title in (('unsettled', 'Unsettled: for the owner'), ('confirmed', 'Confirmed by the verifier'),
                            ('disproven', 'Disproven by the verifier (dropped)')):
         fs = [f for f in rep['findings'] if f['verdict'] == verdict]
@@ -338,6 +415,10 @@ def render(rep, link):
         for f in fs:
             L.append(f'- **{f["id"]}** ({f["severity"]}, {", ".join(verify.LENS_NAMES[i] for i in f["lenses"])}): '
                      f'{f["claim"]}')
+            if f.get('waiver'):
+                L.append(f'  - **waived by the owner**, {f["waiver"]["when"]}: {f["waiver"]["reason"]}')
+            elif verdict == 'confirmed' and shadow_only(f):
+                L.append('  - raised only by a lens in shadow: does not block')
             L += [f'  - also raised by {a}' for a in f.get('also') or []]
             L += [f'  - cited: {fmt_evidence(e)}' for e in f['evidence']]
             if f.get('reason'):
@@ -370,33 +451,33 @@ def write_report(rep, ref):
     return link
 
 
-LOG_HEAD = ['# Agent review: shadow log', '',
-            'One row per reviewed ticket (ticket agent-review/06, decision 16). `tools/review.py` fills the first columns;',
-            'the owner fills "Real" (how many findings were real) and "Missed" (anything missed within the lenses).',
-            'Shadow mode ends after 3 reviewed tickets in a row with no false confirmed finding and nothing missed;',
-            'then a small follow-up ticket makes confirmed findings block the pull request.', '',
-            '| Ticket | Date | Commit | Lenses | Confirmed | Disproven | Unsettled | Real (owner) | Missed (owner) | Streak |',
-            '|---|---|---|---|---|---|---|---|---|---|']
+LOG_HEAD = ['# Agent review: review log', '',
+            'One row per reviewed ticket (tickets agent-review/06, decision 16, and agent-review/17, decision 8).',
+            '`tools/review.py` fills the first columns; the owner fills "Real" (how many findings were real) and',
+            '"Missed" (anything missed within the lenses). Confirmed counts waived findings too. A lens that gives 2',
+            'false confirmed findings goes back to shadow by a small ticket that adds it to SHADOW_LENSES in review.py.',
+            'Rows from shadow mode (agent-review/06 to 08) have a tenth cell: the old Streak.', '',
+            '| Ticket | Date | Commit | Lenses | Confirmed | Disproven | Unsettled | Real (owner) | Missed (owner) |',
+            '|---|---|---|---|---|---|---|---|---|']
 
 
 def log_row(rep):
     c = counts(rep)
-    lenses = ', '.join(rep['lenses']) + (f' ({headline(rep)})' if rep['failed'] or any(
-        r['status'] not in ('ok', 'not needed') for r in rep['runs']) else '')
-    return (f'| {rep["ticket"]} | {rep["when"][:10]} | {rep["commit"][:7]} | {lenses} | {c["confirmed"]} | '
-            f'{c["disproven"]} | {c["unsettled"]} | ? | ? | ? |')
+    lenses = ', '.join(rep['lenses']) + (f' ({headline(rep)})' if run_problems(rep) else '')
+    return (f'| {rep["ticket"]} | {rep["when"][:10]} | {rep["commit"][:7]} | {lenses} | {c["confirmed"] + c["waived"]} | '
+            f'{c["disproven"]} | {c["unsettled"]} | ? | ? |')
 
 
 def update_log(text, rep):
-    """The shadow log with this ticket's row added, or replaced (a re-run keeps the owner's columns)."""
+    """The review log with this ticket's row added, or replaced (a re-run keeps the owner's columns)."""
     lines = (text or '').replace('\r\n', '\n').rstrip('\n').split('\n') if text else list(LOG_HEAD)
     row = log_row(rep)
     for i, l in enumerate(lines):
         cells = [c.strip() for c in l.strip().strip('|').split('|')]
         if l.startswith('|') and cells and cells[0] == rep['ticket']:
-            old = cells + ['?'] * (10 - len(cells))
+            old = cells + ['?'] * (9 - len(cells))
             new = [c.strip() for c in row.strip().strip('|').split('|')]
-            lines[i] = '| ' + ' | '.join(new[:7] + old[7:10]) + ' |'
+            lines[i] = '| ' + ' | '.join(new[:7] + old[7:]) + ' |'
             return '\n'.join(lines) + '\n'
     return '\n'.join(lines + [row]) + '\n'
 
@@ -561,7 +642,7 @@ def review(owner_asked=False):
             rep['runs'].append(dict(lens='verify', model=VERIFIER['model'], status='not needed',
                                     reason='no findings to check', findings='', cost=0.0, seconds=0, brief=''))
         return finish(rep, ctx)
-    except (Exception, SystemExit) as e:        # decision 18: a broken review still writes its report
+    except (Exception, SystemExit) as e:        # a broken review still writes its report, which blocks (A17 dec. 4)
         rep['failed'] = f'review stopped: {type(e).__name__}: {" ".join(str(e).split()).replace("|", "/")[:300]}'
         for f in rep['findings']:
             if 'verdict' not in f:
@@ -571,17 +652,70 @@ def review(owner_asked=False):
         remove_work()
 
 
+def print_blocks(rep):
+    """Print whether the report blocks the pull request, with each reason; 1 if it blocks, else 0."""
+    reasons = blocks(rep)
+    if not reasons:
+        print('review: this report does not block the pull request')
+        return 0
+    print('review: this report blocks the pull request:')
+    for r in reasons:
+        print(f'  {r}')
+    print(f'review: {CLEAR_HELP}')
+    return 1
+
+
 def finish(rep, ctx):
-    reviewed = any(r['status'] == 'ok' for r in rep['runs'] if r['lens'] != 'verify')
+    reviewed = not run_problems(rep)            # A17 decision 4: a failed or incomplete run does not count toward MAX_RUNS
     rep['history'] = ctx['history'] + [dict(commit=rep['commit'], when=rep['when'], reviewed=reviewed)]
     link = write_report(rep, ctx['ref'])
-    os.makedirs(os.path.dirname(SHADOW_LOG), exist_ok=True)
-    old = open(SHADOW_LOG, encoding='utf-8').read() if os.path.isfile(SHADOW_LOG) else None
-    open(SHADOW_LOG, 'w', encoding='utf-8', newline='\n').write(update_log(old, rep))
+    os.makedirs(os.path.dirname(REVIEW_LOG), exist_ok=True)
+    old = open(REVIEW_LOG, encoding='utf-8').read() if os.path.isfile(REVIEW_LOG) else None
+    open(REVIEW_LOG, 'w', encoding='utf-8', newline='\n').write(update_log(old, rep))
     print(f'review: {headline(rep)}. Report: {link}')
-    print(f'review: cost {sum(r["cost"] for r in rep["runs"]):.2f} USD; shadow log: '
-          f'{os.path.relpath(SHADOW_LOG, ROOT).replace(os.sep, "/")}')
-    return 0                                    # shadow mode: a review never fails the caller
+    print(f'review: {summary_line(rep)}')
+    print(f'review: cost {sum(r["cost"] for r in rep["runs"]):.2f} USD; review log: '
+          f'{os.path.relpath(REVIEW_LOG, ROOT).replace(os.sep, "/")}')
+    return print_blocks(rep)                    # A17 decision 7: exit 1 while the report blocks
+
+
+def waive(fid, reason):
+    """The owner's waiver (A17 decisions 2 and 4): of confirmed finding `fid`, or of a failed or incomplete review
+    when fid is None. Written into this commit's review JSON and Markdown report. On the settings `ask` list."""
+    reason = ' '.join((reason or '').split())
+    if not reason:
+        raise SystemExit('review: a waiver needs --reason "..." (why the owner accepts it)')
+    ref = verify.ticket_ref(verify.branch())
+    if not ref or not verify.ticket_path(ref):
+        raise SystemExit('review: no ticket set for this branch; set it with py tools/verify.py --set-ticket <folder>/<NN>')
+    try:
+        rep = json.load(open(verify.review_path(ref), encoding='utf-8'))
+    except (OSError, ValueError):
+        raise SystemExit('review: there is no review report for this ticket; run py tools/review.py first')
+    head = verify.git('rev-parse', 'HEAD').strip()
+    if rep.get('commit') != head:
+        raise SystemExit(f'review: the review report is for commit {str(rep.get("commit"))[:12]}, not this commit '
+                         f'({head[:12]}). Waivers do not carry over: review this commit first.')
+    entry = dict(reason=reason, when=time.strftime('%Y-%m-%d %H:%M'))
+    if fid is None:
+        if not run_problems(rep):
+            raise SystemExit('review: this review completed; there is no failed or incomplete review to waive')
+        rep['failed_waiver'] = entry
+        what = 'the failed or incomplete review'
+    else:
+        f = next((f for f in rep.get('findings') or [] if f.get('id') == fid.strip().upper()), None)
+        if not f:
+            raise SystemExit(f'review: the report has no finding {fid}')
+        if f.get('verdict') != 'confirmed':
+            raise SystemExit(f'review: {f["id"]} is {f.get("verdict")}; only confirmed findings block, so there is '
+                             f'nothing to waive')
+        f['waiver'] = entry
+        what = f['id']
+    link = write_report(rep, ref)
+    print(f'review: waived {what}. Report: {link}')
+    print(f'review: {summary_line(rep)}')
+    print_blocks(rep)
+    return 0
 
 
 # ---------- self-test ----------
@@ -681,7 +815,7 @@ def self_test():
         want_tools = READ_TOOLS + (',Bash' if lens == 'verify' else '')
         check(f'agent file {spec["agent"]}', meta.get('name') == spec['agent'] and meta.get('model') == spec['model']
               and meta.get('tools', '').replace(' ', '') == want_tools and len(body) > 200, meta)
-    # report and shadow log
+    # report and review log
     rep = dict(ticket='x/01', commit='a' * 40, branch='b', merge_base='c' * 40, when='2026-12-08 20:00', run=1,
                lenses=['scope', 'port'], changed=[], findings=vs, dropped=[dict(lens='scope', claim='z', dropped='no evidence')],
                runs=[dict(lens='scope', model='sonnet', status='ok', reason='', findings=1, cost=0.5, seconds=9, brief='merge-base'),
@@ -691,15 +825,49 @@ def self_test():
     check('report order', md.index('### Unsettled') < md.index('### Confirmed') < md.index('### Disproven')
           < md.index('### Dropped') < md.index('### Runs'), md)
     check('report says incomplete', 'Python and Lua port incomplete' in md and '| Total | | | | 2.50' in md, md)
+    check('report blocks on the incomplete lens, not on the unsettled finding',
+          'Blocks the pull request: **yes**' in md and 'failed or incomplete: Python and Lua port incomplete' in md
+          and 'confirmed F1' not in md and 'shadow' not in md.lower(), md)
+    check('pr section', pr_section(rep, 'r.md').startswith('## Agent review\n') and 'Blocks the pull request: yes'
+          in pr_section(rep, 'r.md'), pr_section(rep, 'r.md'))
     log = update_log(None, rep)
-    check('log new', log.count('| x/01 |') == 1 and log.startswith('# Agent review: shadow log'), log)
-    log = log.replace('| ? | ? | ? |', '| 1 | none | 1 |')
+    check('log new', log.count('| x/01 |') == 1 and log.startswith('# Agent review: review log')
+          and 'Streak |' not in log.split('\n| x/01')[0].splitlines()[-2], log)
+    log = log.replace('| ? | ? |', '| 1 | none |')
     rep2 = dict(rep, findings=[], runs=rep['runs'][:1])
     log2 = update_log(log, rep2)
-    check('log re-run keeps the owner columns', log2.count('| x/01 |') == 1 and '| 0 | 0 | 0 | 1 | none | 1 |' in log2, log2)
+    check('log re-run keeps the owner columns', log2.count('| x/01 |') == 1 and '| 0 | 0 | 0 | 1 | none |' in log2, log2)
+    old_row = '| x/03 | 2026-12-01 | abc1234 | scope | 0 | 0 | 0 | 0 | none | 3 |'
+    check('log re-run of a shadow-mode row keeps its Streak cell',
+          '| 0 | 0 | 0 | 0 | none | 3 |' in update_log(log2 + old_row + '\n', dict(rep2, ticket='x/03')))
     check('log appends other tickets', update_log(log2, dict(rep2, ticket='x/02')).count('\n| x/0') == 2)
     rep3 = dict(rep, failed='not signed in', findings=[], runs=[])
     check('failed review headline', headline(rep3) == 'review failed: not signed in', headline(rep3))
+    # blocking (agent-review/17)
+    con = lambda **k: dict(dict(id='F1', lenses=['scope'], claim='c', verdict='confirmed'), **k)
+    okruns = [dict(lens='scope', status='ok'), dict(lens='verify', status='ok')]
+    base = dict(failed=None, runs=okruns, findings=[])
+    w = dict(reason='intended', when='2026-12-09 10:00')
+    cases = [('clean', base, None, 0), ('confirmed', dict(base, findings=[con()]), None, 1),
+             ('waived', dict(base, findings=[con(waiver=w)]), None, 0),
+             ('shadow lens', dict(base, findings=[con()]), ('scope',), 0),
+             ('merged with a blocking lens', dict(base, findings=[con(lenses=['scope', 'port'])]), ('scope',), 1),
+             ('unsettled', dict(base, findings=[con(verdict='unsettled')]), None, 0),
+             ('disproven', dict(base, findings=[con(verdict='disproven')]), None, 0),
+             ('failed', dict(base, failed='not signed in', runs=[]), None, 1),
+             ('failed and waived', dict(base, failed='not signed in', runs=[], failed_waiver=w), None, 0),
+             ('verifier failed', dict(base, runs=[okruns[0], dict(lens='verify', status='failed', reason='x')]), None, 1),
+             ('lens incomplete', dict(base, runs=[dict(lens='port', status='incomplete'), okruns[1]]), None, 1),
+             ('waived failure keeps a confirmed finding',
+              dict(base, findings=[con()], runs=[dict(lens='port', status='incomplete')], failed_waiver=w), None, 1),
+             ('verifier not needed', dict(base, runs=[okruns[0], dict(lens='verify', status='not needed')]), None, 0)]
+    for name, r, shadow, want in cases:
+        got = blocks(r, shadow)
+        check(f'blocks: {name}', len(got) == want, got)
+    check('counts: waived apart from confirmed', counts(dict(findings=[con(), con(id='F2', waiver=w)]))
+          == dict(confirmed=1, disproven=0, unsettled=0, waived=1))
+    check('summary line', summary_line(dict(findings=[con(), con(id='F2', waiver=w), con(id='F3', verdict='unsettled')]))
+          == 'Agent review: 1 unsettled, 1 confirmed, 1 waived')
     env = clean_env(['C:/lua'])
     check('clean env', not any(k.startswith('CLAUDE_CODE_S') or k == 'CLAUDECODE' for k in env)
           and env['PATH'].startswith('C:/lua'), [k for k in env if k.startswith('CLAUDE')])
@@ -711,12 +879,21 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('--owner-asked', action='store_true', help=f'allow a review past the {MAX_RUNS} per ticket')
     ap.add_argument('--self-test', action='store_true', help='check the script on made-up findings; starts no reviewer')
+    ap.add_argument('--waive', metavar='ID', help='the owner waives this confirmed finding of the current report')
+    ap.add_argument('--waive-failed', action='store_true', help='the owner waives a failed or incomplete review')
+    ap.add_argument('--reason', help='why the owner waives it (with --waive or --waive-failed)')
     args = ap.parse_args()
     for s in (sys.stdout, sys.stderr):
         if hasattr(s, 'reconfigure'):
             s.reconfigure(encoding='utf-8', errors='replace')
     if args.self_test:
         return self_test()
+    if args.waive and args.waive_failed:
+        ap.error('give --waive or --waive-failed, not both')
+    if args.waive or args.waive_failed:
+        return waive(args.waive, args.reason)
+    if args.reason:
+        ap.error('--reason goes with --waive or --waive-failed')
     return review(args.owner_asked)
 
 
