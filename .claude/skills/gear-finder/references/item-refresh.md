@@ -13,12 +13,12 @@
 - **Exact.**
 - **The same in another form:** older Wowhead items store "damage and healing up to N" as Spell Damage N + Healing N; weapon DPS rounding; % to 0.05.
 - **Changed on Wowhead:** applied by `--all`.
-- **To read by hand:** an Equip line with a stat the script can't read, such as zone-conditional Forever trinkets ("tripled in Forest and Grassland areas") and party auras. Never applied without `--force`.
+- **To read by hand:** an Equip line with a stat the script can't read, such as zone-conditional Forever trinkets ("tripled in Forest and Grassland areas") and party auras, or a "Classes:" line naming a class the script doesn't know. Never applied without `--force`.
   - The original pipeline stored those zone-conditional trinkets at their boosted value. That has been kept for now.
 
 ## Limits
 
 - Slots, sources, factions and professions aren't refreshed and stay as they are.
-- Required levels: about 2,000 quest rewards keep a level from the original pipeline that their tooltip never shows, so a tooltip without one doesn't mean it was removed. A level counts as removed only when the replaced tooltip (`<id>.prev.json`) still had one, or the item is named with `--req-gone` (in `compare` and `apply`) because Blizzard's notes say so. A removed level becomes item level - 5 (1 to 60), marked "(est.)". Quest rewards' start levels are ticket patch-items-dec-2026/04.
+- Required levels: about 2,000 quest rewards keep a level from the original pipeline that their tooltip never shows, so a tooltip without one doesn't mean it was removed. A level counts as removed only when the replaced tooltip (`<id>.prev.json`) still had one, or the item is named with `--req-gone` (in `compare` and `apply`) because Blizzard's notes say so. A removed level becomes item level - 5 (at least 1), or 60 above item level 60, marked "(est.)". Quest rewards' start levels are ticket patch-items-dec-2026/04.
 - New items aren't added. The original pipeline (from Wowhead's item lists, which block scripts) isn't in the repo. Its raw pull is `E:\Claude\Forever Tool Set\wowhead-forever-gear.json`.
 - The Tier 1 copy in `E:\Claude\Forever Tool Set\t1-refresh-pending\` is out of date: Wowhead's Tier 1 stats differed from it on many pieces.

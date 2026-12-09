@@ -20,8 +20,8 @@ without one doesn't mean it was removed, and such rows keep theirs. A level coun
 when the tooltip shows none but the copy it replaced did: 'fetch --force' keeps the replaced tooltip as <id>.prev.json
 when Wowhead's changed (a copy with a level isn't replaced by one without, so a later change doesn't lose it). For a
 removal older than the cache, name the items with --req-gone in compare and apply (Blizzard's notes say so).
-A removed level becomes item level - 5, at least 1 and at most 60, marked "(est.)" (flags bit 1), the Gear Finder's
-rule for items without one; a level already marked "(est.)" is kept.
+A removed level becomes item level - 5 (at least 1), or 60 above item level 60 (raid and other level-60 gear),
+marked "(est.)" (flags bit 1), the Gear Finder's rule for items without one; a level already marked "(est.)" is kept.
 
 The parser is checked by compare itself: on an item Wowhead hasn't changed, it must rebuild exactly our fields.
 'compare' reports, per item, which fields differ and how, plus a count of items that rebuild exactly.
@@ -317,7 +317,7 @@ def proposal(r, p):
     if not r[G.needs]:                                                      # profession items keep the level from their skill
         if p['req'] is not None: new[G.req] = p['req']
         elif p.get('req_gone') and not r[G.flags] & 1:                      # a hotfix removed it: estimate it
-            new[G.req] = min(60, max(1, p['ilvl'] - 5))
+            new[G.req] = 60 if p['ilvl'] > 60 else max(1, p['ilvl'] - 5)
             new[G.flags] = r[G.flags] | 1
     return new
 
