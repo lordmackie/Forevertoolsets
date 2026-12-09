@@ -64,6 +64,9 @@ Shows the **top 3 items for every slot at your exact level**, and how to get eac
   - Fury Warriors and Rogues dual-wield, so you wear the #1 and #2 one-handers together.
   - Arms Warriors, Retribution Paladins, Enhancement Shamans and Feral Druids use a two-hander.
   - Every other spec gets whichever scores higher: a two-hander, or a one-hander plus an off-hand.
+- **Rings and trinkets come in pairs.** You wear the #1 and #2 together.
+  - Some rings and trinkets are Unique-Equipped in a group: you can wear only one of them (for example Rune of Duty and Rune of Perfection, or the Bronze Dragonflight signets).
+  - So #2 is always the best item you can wear alongside #1. An item from #1's group can still show at #3, as a swap for #1, marked "Can't be worn with #1".
 
 ### Things it can't judge
 

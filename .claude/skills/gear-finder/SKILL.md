@@ -29,6 +29,10 @@ Read the reference that matches the task:
 - **Weapon setups:**
   - Dual-wield specs (for example Fury Warrior) prioritize one-handers and wear the #1 and #2 picks together, with no off-hand item.
   - Specs using two-handers get no off-hand (left blank).
+- **Unique-equipped rings and trinkets (owner's decision, 2026-12-09).** Rings and Trinkets wear #1 and #2 together, so #2 must be wearable with #1.
+  - The groups are `data.json`'s top-level `unique` map (`{group: [item ids]}`), only from rings' and trinkets' "Unique-Equipped: <group> (1)" tooltip lines. `tools/item_refresh.py` `compare` lists a group that differs and `apply` writes it; never fill it by hand. Plain "Unique" items are not a group.
+  - `rankRows` (mirrored in `gear_rank.py`): when the item scoring second shares #1's group, the best item outside that group moves up to #2; the rest keep score order. The stat-weight sim and the weapon search dress the character from those rows, so they follow.
+  - The page notes a #3 from #1's group: "Can't be worn with #1 (Unique-Equipped: <group>)". The addon's lists follow `rank.js`.
 - **Simulated weapons.** The #1 melee weapon for the 12 specs whose weapons swing is picked by simulation in the calculator's model (`data.json` `wsim`: the best 3 combinations per spec and level 10–60). Details: `references/weapon-picks.md`.
 
 ## After a change
