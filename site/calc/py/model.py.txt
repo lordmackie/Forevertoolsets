@@ -1803,7 +1803,9 @@ def druid(key, tname, tps=False):
         hit = v['hit']
         sp_a, sp_n = v['sp_a'], v['sp_n']
         c = v['scrit']
-        mk_ = 0.10 if T('Moonkin Form') else 0.0           # Moonkin Form: +10% Arcane and Nature damage (Nov 25 notes; replaces Moonfury)
+        # Moonkin Form: +10% Arcane and Nature damage (Nov 25 notes; replaces Moonfury). Not for a Cat that shifts out to
+        # cast (RESHIFT): it casts in caster form, and only the Cat Form shift back is charged.
+        mk_ = 0.10 if (T('Moonkin Form') and not RESHIFT[0]) else 0.0
         cm = 1.5 + 0.5 * 0.2 * T('Vengeance', 0)
         mult = 1 + nat + mk_
         ecl = T('Eclipse', 0)

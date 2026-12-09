@@ -77,7 +77,9 @@ local function druid(key, tname, tps)
     local hit = v.hit
     local sp_a, sp_n = v.sp_a, v.sp_n
     local c = v.scrit
-    local mk_ = iff(truthy(T("Moonkin Form")), 0.10, 0.0)     -- Moonkin Form: +10% Arcane and Nature damage (Nov 25 notes; replaces Moonfury)
+    -- Moonkin Form: +10% Arcane and Nature damage (Nov 25 notes; replaces Moonfury). Not for a Cat that shifts out to
+    -- cast (RESHIFT): it casts in caster form, and only the Cat Form shift back is charged.
+    local mk_ = iff(truthy(T("Moonkin Form")) and not M.RESHIFT[1], 0.10, 0.0)
     local cm = 1.5 + 0.5 * 0.2 * T("Vengeance", 0)
     local mult = 1 + nat + mk_
     local ecl = T("Eclipse", 0)
