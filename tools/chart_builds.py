@@ -86,10 +86,10 @@ B['demonology-warlock'] = ('warlock', {'Unholy Power': 5, 'Fel Vitality': 3, 'De
 B['destruction-warlock'] = ('warlock', {'Improved Shadow Bolt': 5, 'Bane': 5, 'Aftermath': 5, 'Ruin': 5, 'Shadowburn': 1,
     'Agonizing Flames': 3, 'Conflagrate': 1, 'Intensity': 1, 'Fire and Brimstone': 3, 'Bane of Havoc': 1, 'Shadow and Flame': 5,
     'Incinerate': 1, 'Suppression': 5, 'Improved Corruption': 5, 'Improved Life Tap': 2, 'Grim Reach': 2, 'Soul Harvest': 1})
-B['balance-druid'] = ('druid', {'Genesis': 5, 'Improved Wrath': 2, "Nature's Majesty": 2, "Nature's Reach": 2, 'Improved Moonfire': 2,
-    "Nature's Splendor": 1, 'Improved Entangling Roots': 1, 'Insect Swarm': 1, 'Vengeance': 5, 'Improved Starfire': 5,
-    "Nature's Grace": 1, 'Eclipse': 3, 'Moonfury': 5, 'Moonkin Form': 1,
-    'Heart of the Wild': 5, 'Naturalist': 5, 'Reflection': 3, 'Natural Shapeshifter': 2})
+B['balance-druid'] = ('druid', {'Genesis': 5, 'Starlight Wrath': 5, 'Moonglow': 3, "Nature's Majesty": 2, "Nature's Reach": 2,
+    'Moon and Stars': 2, "Nature's Splendor": 1, 'Improved Entangling Roots': 1, 'Insect Swarm': 1, 'Vengeance': 5,
+    'Improved Starfire': 2, "Nature's Grace": 1, 'Eclipse': 3, 'Dreamstate': 1, 'Moonkin Form': 1,
+    'Heart of the Wild': 5, 'Naturalist': 5, 'Reflection': 3, 'Natural Shapeshifter': 3})
 B['feral-dps-druid'] = ('druid', {'Ferocity': 5, 'Feral Instinct': 3, 'Feral Swiftness': 2, 'Shredding Attacks': 3, 'Savage Fury': 2,
     'Sharpened Claws': 2, 'Feral Charge': 1, 'Predatory Strikes': 3, 'Predatory Discipline': 1, 'Blood Frenzy': 2,
     'Leader of the Pack': 1, 'Natural Instinct': 2, 'Rend and Tear': 5, 'Shifting Power': 1,
@@ -101,7 +101,7 @@ B['feral-tank-druid'] = ('druid', {'Ferocity': 5, 'Thick Hide': 3, 'Feral Instin
 B['restoration-druid'] = ('druid', {'Heart of the Wild': 5, 'Naturalist': 5, 'Reflection': 3, 'Gift of Nature': 5, 'Bloom': 1,
     'Improved Rejuvenation': 3, 'Swiftmend': 1, 'Tranquil Spirit': 1, "Nature's Swiftness": 1, 'Living Spirit': 3,
     'Improved Regrowth': 5, 'Wild Growth': 1,
-    'Genesis': 5, 'Moonglow': 3, "Nature's Majesty": 2, "Nature's Splendor": 1, "Nature's Reach": 2, 'Improved Moonfire': 2, 'Improved Wrath': 2})
+    'Genesis': 5, 'Moonglow': 3, "Nature's Majesty": 2, "Nature's Splendor": 1, "Nature's Reach": 2, 'Moon and Stars': 2, 'Starlight Wrath': 2})
 RET31 = {'Benediction': 5, 'Conviction': 3, 'Improved Judgement': 2, 'Sanctified Judgement': 3, 'Seal of Command': 1,
          'Pursuit of Justice': 2, 'Sacred Arbiter': 1, 'Two-Handed Weapon Specialization': 3, 'Vengeance': 3, 'Repentance': 1,
          'Eye for an Eye': 1, 'Champion of the Light': 5, 'Unsealed Wrath': 1}

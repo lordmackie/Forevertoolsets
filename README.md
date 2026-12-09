@@ -99,6 +99,7 @@ Builds a character the way you would in game and works out what it does: **DPS f
 
 - **The rotation is chosen for you.** It tries every rotation your class has. Single target, burst AoE and sustained AoE each keep their own best rotation (tanks: the most threat).
   - A Cat Form Druid may shift out to Hurricane a pack. Shifting out is free, but each pull is charged one Cat Form shift back (55% of base mana, less with Natural Shapeshifter).
+  - A Balance Druid fills with Starfire, Wrath, or (with Eclipse) one Wrath and two faster Starfires, whichever does the most damage. Eclipse also adds Wrath crit at all times, and Moonkin Form adds 10% Arcane and Nature damage.
   - A Survival Hunter may step back to range for AoE (Multi-Shot, Volley, Explosive Trap). Volley has a 30-second cooldown, so the spare global cooldowns go to Arcane Shot and Serpent Sting on the main target.
   - Debuffs the spec applies itself (Sunder Armor, Expose Armor, Faerie Fire, Curse of the Elements) are only used when they add damage.
 - **Only what your build knows is used.**
