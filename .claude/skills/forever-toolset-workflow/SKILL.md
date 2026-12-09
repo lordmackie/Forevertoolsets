@@ -13,7 +13,7 @@ The owner's rule, in their words: "We make a change → Push to the tools artifa
 
 1. Change one tool's private claude.ai artifact (Gear Finder, Build Calculator or DPS Charts). Wait for the owner's review.
 2. Merge it into the **Toolset** artifact, which has one tab per tool and is the private version of the final website. Wait for the owner's review.
-3. Commit and push to GitHub. Wait for the go-ahead first, and say what will change on the live site.
+3. Commit, push the ticket branch and open the draft pull request without asking once verify passes, and say what will change on the live site. Never merge: the merge is the owner's.
 
 ## Sync the clone at the start of a ticket and after a merge
 
@@ -63,7 +63,7 @@ Rules around the steps:
 
 ## Without artifacts
 
-Make the change locally, let the owner review it (for example `python3 -m http.server -d site 8000`), and only commit and push when they give the go-ahead.
+Make the change locally, let the owner review it (for example `python3 -m http.server -d site 8000`), then commit, push the ticket branch and open the draft pull request without asking once verify passes. Never merge: the merge is the owner's.
 
 ## README
 
