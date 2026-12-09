@@ -56,7 +56,7 @@ python tools/review.py                # agent reviewers and a verifier on the co
 python tools/sync.py                  # fetch, fast-forward main, delete merged local branches; at the start of a ticket and after a merge
 ```
 
-On a new branch, set its ticket once: `python tools/verify.py --set-ticket <folder>/<NN>`. Commits and `gh pr create` are blocked until verify passes; see `docs/regen.md`.
+On a new branch, set its ticket once: `python tools/verify.py --set-ticket <folder>/<NN>`. `gh pr create` is blocked until full verify passes and everything is committed; commits are not gated. See `docs/regen.md`.
 
 Stages, in order: `model`, `weights`, `addon`, `charts`. The first failing gate stops the run. Read `docs/regen.md` before running a stage on its own, when a gate fails, or for the golden tests.
 
