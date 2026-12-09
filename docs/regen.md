@@ -91,14 +91,16 @@ A run without `--refactor` rewrites `tools/golden/ref/` from the current Python 
 
 - In an emergency the owner turns it off in GitHub (Settings, Rules, Rulesets, `main`, Enforcement: Disabled) and back on after.
 
-## `tools/review.py`: agent reviewers and a verification pass (shadow mode)
+## `tools/review.py`: agent reviewers and a verification pass
 
 For what code can't judge: does the change match the grilled ticket, is the Lua a faithful port beyond the golden cases, are the modeling rules followed. Agents come after the coded checks and never override them.
 
 | Command | What it does |
 |---|---|
 | `py tools/review.py` | Reviews the branch's current commit. Run it after `py tools/verify.py --full` passes and everything is committed, before `gh pr create`. A few minutes. |
-| `py tools/review.py --owner-asked` | A third or later review of the same ticket. Only when the owner asks. |
+| `py tools/review.py --owner-asked` | A third or later review of the same ticket. Only when the owner asks; it needs the owner's tap. |
+| `py tools/review.py --waive F1 --reason "..."` | The owner waives a confirmed finding in the current commit's report. Needs the owner's tap; an agent never waives. |
+| `py tools/review.py --waive-failed --reason "..."` | The owner waives a failed or incomplete review of the current commit. Needs the owner's tap. |
 | `py tools/review.py --self-test` | The script's own checks on made-up findings. Starts no reviewer and costs nothing. |
 
 - **When it runs.** Once before the pull request opens. If a confirmed finding leads to a fix, once more on the fixed commit. At most two per ticket unless the owner asks for more. The pull request hook needs a report for the exact commit, so after two reviews any new commit (a rebase, a small fix) needs the owner's go-ahead for `--owner-asked` before the pull request can open. Review last, once the branch is final.
@@ -115,15 +117,20 @@ For what code can't judge: does the change match the grilled ticket, is the Lua 
 - **Models and cost caps** (`--max-budget-usd`): Scope Sonnet $2, Port Sonnet $2, Modeling Opus $2, verifier Opus $3. About $9 at most for a model ticket. A run that hits its cap is reported as "incomplete", never as "no findings".
 - **Findings** come back as JSON (`--json-schema`): claim, severity and evidence (a file and line with its text, or a command and its output), at most 10 per lens. The script drops a finding with no evidence, a file cited without a line, or a file or line that does not exist. It merges findings that make the same claim or cite the same line of code (not of a Markdown rule file); a merged finding keeps every claim and all the evidence. Nothing is counted or voted on.
 - **The verifier** (`review-verify.md`, Opus) checks each finding in the same worktree. Its shell allows only `py tools/*`, `node tools/*`, `lua`/`luajit` and `git diff/show/log`. It marks each finding confirmed, disproven (with its reason) or unsettled. A finding it gives no verdict for stays unsettled.
-- **Report.** `.scratch/<folder>/reports/<NN>-review.md` and `.json`, next to the verify report: unsettled first, then confirmed, then disproven with reasons, then what the script dropped, then each run's model, status and cost. Its last section is the "Agent review (shadow)" text for the pull request body.
+- **Report.** `.scratch/<folder>/reports/<NN>-review.md` and `.json`, next to the verify report: unsettled first, then confirmed, then disproven with reasons, then what the script dropped, then each run's model, status and cost. It says whether it blocks the pull request, and why. Its last section is the "Agent review" text for the pull request body.
 - **Sign-in.** The reviewers use the Claude CLI on the PC (`claude`, signed in once with `claude auth login`). They run locally only: CI stays `verify.py --ci`, with no agents.
-- **Failures never block.** No CLI, not signed in, or a cost cap: the report says "review failed: <reason>" or "incomplete" for that lens, and it still counts for the pull request hook.
+- **Failed reviews.** No CLI, not signed in, or a cost cap: the report says "review failed: <reason>" or "incomplete" for that lens or the verifier. Such a report blocks (below). A run that failed or was incomplete does not count toward the two reviews per ticket.
 
-### Shadow mode
+### Blocking (ticket agent-review/17)
 
-- Findings never block a pull request. The `gh pr create` hook only checks that a `review.py` report exists for the current commit; it never reads the findings. Locally this is a nudge, not proof.
-- `review.py` adds or updates the ticket's row in `.scratch/agent-review/shadow-log.md` (git-ignored). After each reviewed ticket the owner fills in how many findings were real and anything missed within the lenses, and the ticket's Comments line points to its row.
-- Shadow mode ends after 3 reviewed tickets in a row with no false confirmed finding and nothing missed within the lenses. Then a small follow-up ticket makes confirmed findings block the pull request.
+Shadow mode ended with agent-review/17, after three reviewed tickets in a row with no false confirmed finding and nothing missed.
+
+- **What blocks.** The current commit's report blocks the pull request while it has a confirmed finding the owner has not waived, or while the review failed, or a lens or the verifier was incomplete or failed, and the owner has not waived that. `review.py` then exits 1 and prints each reason. The `gh pr create` hook (`verify.py --hook`) reads the same report and blocks with the same reasons, naming each finding. A missing report, or one for another commit, also blocks.
+- **What never blocks.** Unsettled and disproven findings. Unsettled ones go to the owner in the pull request body.
+- **Clearing a confirmed finding.** If it contradicts the ticket's Decisions, its Expected changes or `CLAUDE.md`, the agent fixes it and runs the second review without asking. If the agent judges the change intended, it stops and sends the owner the finding with a choice: waive or fix. If the second review still confirms a finding, the agent stops and asks the owner: waive, or a third review (`--owner-asked`).
+- **Waivers.** `--waive` and `--waive-failed` write the waiver, its reason and the date into the current commit's review JSON and Markdown report, and print whether the report still blocks. Both are on the `ask` list in `.claude/settings.json`, so they always need the owner's tap, and so does a hand edit of a `*-review.json` report. The implementing agent never waives. A waiver belongs to its report: a new commit needs a new review, and a finding that comes back is waived again. Locally this is a nudge, not proof: the reports are git-ignored and CI does not check them.
+- **`SHADOW_LENSES`** in `review.py` is empty. A lens listed there still runs and reports, but its confirmed findings do not block. A lens that gives 2 false confirmed findings goes back there by a small ticket.
+- **Review log.** `review.py` adds or updates the ticket's row in `.scratch/agent-review/review-log.md` (git-ignored; the old shadow log, renamed). After each reviewed ticket the owner fills in how many findings were real and anything missed within the lenses, and the ticket's Comments line points to its row.
 
 ## Golden tests for the model
 

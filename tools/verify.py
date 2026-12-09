@@ -14,7 +14,8 @@ the page snapshots' contact sheet in its pages/ folder. A body with no valid blo
 
 The commit hook (.claude/settings.json, .claude/hooks/verify_gate.sh) runs `--hook` before every `git commit` (quick)
 and `gh pr create` (full), and blocks the command when verify fails. Agents never bypass it. Before `gh pr create` it
-also needs a tools/review.py report (ticket agent-review/06) for the current commit; it never reads the findings.
+also needs a tools/review.py report (ticket agent-review/06) for the current commit, and blocks while that report has
+a confirmed finding or a failed or incomplete review the owner has not waived (ticket agent-review/17).
 
 Gates, in order (all run; any failure fails verify):
   py tools/ticket_check.py, regen.py --check (--deep in full mode), golden.py check, sync_check.py (tools/sync.py on
@@ -768,19 +769,31 @@ def review_path(ref):
 
 
 def review_missing():
-    """Shadow mode (ticket agent-review/06): a pull request needs a tools/review.py report for the current commit.
-    Only that the report exists is checked, never its findings; a report saying the review failed counts."""
+    """Why the pull request is blocked by the agent review (tickets agent-review/06 and 17), or None. It needs a
+    tools/review.py report for the current commit that does not block: no confirmed finding the owner has not waived
+    (from a lens not in review.SHADOW_LENSES), and no failed or incomplete review the owner has not waived."""
     ref = ticket_ref(branch())
     head = git('rev-parse', 'HEAD').strip()
     try:
         rep = json.load(open(review_path(ref), encoding='utf-8'))
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, AttributeError, TypeError):
         rep = None
-    if rep and rep.get('commit') == head:
+    return review_problem(rep, head)
+
+
+def review_problem(rep, head, shadow=None):
+    """The hook's message for this review report (a dict, or None when there is none), or None when it passes."""
+    if not rep or rep.get('commit') != head:
+        why = ('there is no agent review report' if not rep
+               else f'the agent review report is for commit {str(rep.get("commit"))[:12]}')
+        return (f'verify hook: {why}, and a pull request needs one for this commit ({head[:12]}). Run '
+                f'`py tools/review.py`, then open the pull request again.')
+    import review                                   # here, not at the top: review.py imports this module
+    reasons = review.blocks(rep, shadow)
+    if not reasons:
         return None
-    why = 'there is no agent review report' if not rep else f'the agent review report is for commit {str(rep.get("commit"))[:12]}'
-    return (f'verify hook: {why}, and a pull request needs one for this commit ({head[:12]}). Run `py tools/review.py`, '
-            f'then open the pull request again. Its findings never block (shadow mode); a failed review still counts.')
+    return '\n'.join([f'verify hook: the agent review report for this commit ({head[:12]}) blocks the pull request:']
+                     + [f'  {r}' for r in reasons] + [f'verify hook: {review.CLEAR_HELP}'])
 
 
 # ---------- self-test ----------
@@ -936,6 +949,31 @@ def self_test():
         elif want is not None and (err is None or want not in err):
             failed += 1
             print(f'FAIL {name}: no error containing "{want}"; got {err or b}')
+    # the pull-request hook's review check (agent-review/17, decision 10)
+    head = 'a' * 40
+    okruns = [dict(lens='scope', status='ok'), dict(lens='verify', status='ok')]
+    con = dict(id='F1', lenses=['scope'], claim='out of scope', verdict='confirmed')
+    w = dict(reason='intended', when='2026-12-09 10:00')
+    rep = dict(commit=head, failed=None, runs=okruns, findings=[])
+    review_cases = [  # name, report, shadow lenses, wanted substring of the message (None = passes)
+        ('no report', None, None, 'there is no agent review report'),
+        ('report for another commit', dict(rep, commit='b' * 40), None, 'is for commit bbbbbbbbbbbb'),
+        ('clean report', rep, None, None),
+        ('confirmed blocks', dict(rep, findings=[con]), None, 'confirmed F1 (scope): out of scope'),
+        ('waived passes', dict(rep, findings=[dict(con, waiver=w)]), None, None),
+        ('shadow-lens confirmed passes', dict(rep, findings=[con]), ('scope',), None),
+        ('failed blocks', dict(rep, failed='not signed in', runs=[]), None, 'the review failed: not signed in'),
+        ('incomplete lens blocks', dict(rep, runs=[dict(lens='port', status='incomplete'), okruns[1]]), None,
+         'incomplete'),
+        ('failed and waived passes', dict(rep, failed='not signed in', runs=[], failed_waiver=w), None, None),
+        ('unsettled passes', dict(rep, findings=[dict(con, verdict='unsettled')]), None, None),
+    ]
+    for name, r, shadow, want in review_cases:
+        checks += 1
+        got = review_problem(r, head, shadow)
+        if (want is None) != (got is None) or (want is not None and want not in got):
+            failed += 1
+            print(f'FAIL review hook, {name}: wanted {want!r}, got {got!r}')
     checks += 1
     if ranges([9, 10, 11, 15, 60, 58, 59]) != '9-11, 15, 58-60':
         failed += 1
