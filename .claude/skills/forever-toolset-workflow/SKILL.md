@@ -27,10 +27,11 @@ The tool and Toolset artifacts are an optional spot check, only when the owner a
 - It never deletes `main`, the current branch, a branch checked out in a worktree, a branch with an open pull request, or one with commits not in `main`. If it says `main` was not updated, read why before branching.
 - GitHub deletes the head branch when a pull request merges ("Automatically delete head branches" is on), so remote branches need no cleanup.
 
-## Verify before every commit and pull request
+## Verify before every pull request
 
-- A hook in `.claude/settings.json` runs `tools/verify.py` before any `git commit` (quick mode) and `gh pr create` (full mode), and blocks the command if it fails. Never try to get around it with another spelling of the command.
-- Set the branch's ticket once: `py tools/verify.py --set-ticket <folder>/<NN>`. Stage everything before committing: the hook blocks a commit while tracked files have unstaged changes.
+- A hook in `.claude/settings.json` runs `tools/verify.py` (full mode) before any `gh pr create`, and blocks the command if it fails or anything is uncommitted. Never try to get around it with another spelling of the command.
+- Commits and pushes are not gated: commit work in progress on the ticket branch as often as helps. Run `py tools/verify.py` when it helps; `--full` is required before `review.py`. Put commit messages in a file (`git commit -F`): a message that mentions opening a pull request trips the hook.
+- Set the branch's ticket once: `py tools/verify.py --set-ticket <folder>/<NN>`.
 - If verify reports something out of scope, fix it, or stop and ask the owner to widen the ticket's Expected changes. Never widen it yourself, except `files:` on a fast-lane ticket, as above.
 - Paste the report (`.scratch/<folder>/reports/<NN>-verify.md`) into the pull request body, with its `Reviewers:` line.
 - When the page snapshots ran, the report lists the views whose text changed, the screenshots that differ, and the combined-site checks. When the pull request changes page text or pixels, link the contact sheet (`.scratch/<folder>/reports/<NN>-pages/index.html`) in the message that says the checks passed.

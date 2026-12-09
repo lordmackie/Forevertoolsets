@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# PreToolUse hook on Bash and PowerShell (ticket agent-review/03): runs tools/verify.py before `git commit` (quick)
-# and `gh pr create` (full), and blocks the command (exit 2, reason on stderr) when verify fails.
+# PreToolUse hook on Bash and PowerShell (ticket agent-review/03): runs tools/verify.py before `gh pr create` (full)
+# and blocks the command (exit 2, reason on stderr) when verify fails. Commits are not gated (ticket agent-review/12).
 # The cheap text test below keeps every other command from starting Python; verify.py --hook makes the real decision.
 input=$(cat)
 case "$input" in
-  *commit*|*"pr create"*) ;;
+  *"pr create"*) ;;
   *) exit 0 ;;
 esac
 cd "${CLAUDE_PROJECT_DIR:-$(dirname "$0")/../..}" || { echo "verify hook: cannot find the project folder" >&2; exit 2; }

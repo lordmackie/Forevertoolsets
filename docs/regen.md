@@ -19,13 +19,13 @@ Read this before running `tools/regen.py` or `tools/golden/`, or when one of the
 
 ### The weights stage
 
-- It always starts from the committed weights and picks (`git show HEAD:site/gear/data.json`), with the working tree's items.
+- It always starts from the committed weights and picks of the merge-base with `main` (`git show <merge-base>:site/gear/data.json`, the newer of `origin/main` and `main`), with the working tree's items. With no merge-base, or when the branch committed another item list (an item refresh), it starts from HEAD's.
 - Each round: `stat_weights.py --write`, then `gear_weapons.py --current <that start> --seen <earlier #1 picks>`, then `wsim_tools.py write`.
-  - HEAD's #1 pick stays unless beaten by more than 0.5%.
-  - HEAD's #1 pick, and every #1 pick of the run's earlier rounds, is always simulated.
+  - The start's #1 pick stays unless beaten by more than 0.5%.
+  - The start's #1 pick, and every #1 pick of the run's earlier rounds, is always simulated.
 - It repeats until the picks and the weights are both unchanged from the previous round.
 - On a circle, or after 5 rounds, it runs one more `stat_weights.py` pass on the final picks, so the published weights describe the published picks. It prints what circled or did not settle, and does not fail for it.
-- Two runs from the same inputs (model, items, committed `data.json`) give byte-identical `data.json` and `Data/*.lua`. A run from another starting `data.json` can land slightly elsewhere, which is why it always starts from HEAD's.
+- Two runs from the same inputs (model, items, committed `data.json`) give byte-identical `data.json` and `Data/*.lua`. A run from another starting `data.json` can land slightly elsewhere, which is why it always starts from the merge-base's: a branch may commit regen output and regenerate again (ticket agent-review/12), and still starts where `main` does. On `main`, and on a branch that has not committed `data.json`, that is the same file as HEAD's.
 - The whole stage takes about 6 minutes.
 
 ### The stamp and `--check`
@@ -56,7 +56,7 @@ A run without `--refactor` rewrites `tools/golden/ref/` from the current Python 
 - **Scope check.** Every move must be allowed by the ticket's (for a batch: the members' combined) `golden`, `charts`, `gear` or `pages` line. Every changed file (committed, staged, unstaged or untracked) must match a `files` glob, or be a generated file carrying an allowed move: the golden baseline, the chart arrays, `data.json`'s weights and picks, addon `Data/*.lua` (when one of its inputs changed), and `regen_stamp.json` (when any generated file changed). In `files`, `*` stays inside one folder; `**` crosses folders.
 - **Report.** `.scratch/<folder>/reports/<NN>-verify.md` and a `.json` copy, rewritten each run: commit and tree, mode, each command with its exit code, what moved, anything out of scope, and a `Reviewers:` line picked from the changed paths (the lenses `review.py` runs, below). Paste the Markdown into the pull request body.
 - **Cache.** A pass is remembered in `.git/verify-cache.json` against the exact file contents, the ticket and the mode, so the same tree is not checked twice. A full pass also covers quick. `--no-cache` reruns.
-- **The hook.** `.claude/settings.json` runs `.claude/hooks/verify_gate.sh` before every Bash and PowerShell command. It does nothing unless the command contains `git commit` (quick mode) or `gh pr create` (full mode). It blocks the command (exit 2) when verify fails, when tracked files have unstaged changes (stage or stash them first, in a separate command), or, for a pull request, when anything is uncommitted or there is no `review.py` report for the current commit (below). `git merge` is not caught, and nor is an unusual spelling of the command: CI (below) covers what slips past.
+- **The hook.** `.claude/settings.json` runs `.claude/hooks/verify_gate.sh` before every Bash and PowerShell command. It does nothing unless the command contains `gh pr create` (full mode). It blocks the command (exit 2) when verify fails, when anything is uncommitted, or when there is no `review.py` report for the current commit (below). Commits are not gated (ticket agent-review/12): local commits on a ticket branch are free checkpoints, and pushes are not gated either. Run `py tools/verify.py` whenever it helps; `--full` is required before `review.py`. The match is loose on purpose, so a commit message that mentions opening a pull request also trips it: put messages in a file (`git commit -F`). `git merge` is not caught, and nor is an unusual spelling of the command: CI (below) covers what slips past.
 
 ### Page snapshots: `tools/page_snapshot.mjs`
 
@@ -78,7 +78,7 @@ A run without `--refactor` rewrites `tools/golden/ref/` from the current Python 
 - The report goes to the job summary, with the block CI used at the top, and is uploaded as the `verify-report` run artifact (`.md`, `.json`, and the page snapshots' contact sheet in `pages/`). That copy is the one to trust.
 - The job is read-only: `contents: read`, the plain `pull_request` trigger, and no promote, stamp or push.
 - For a batch (`docs/agents/issue-tracker.md`) the body carries the members' combined block, as `ticket_check.py --batch-block` and the verify report print it.
-- Known limit: the agent writes the pull request body, so it could widen the block there. The commit hook still checks the real ticket, and the owner sees the block CI used before merging.
+- Known limit: the agent writes the pull request body, so it could widen the block there. The pull request hook still checks the real ticket, and the owner sees the block CI used before merging.
 
 ### The ruleset on `main`
 

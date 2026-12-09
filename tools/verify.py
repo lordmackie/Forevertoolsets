@@ -1,7 +1,7 @@
 """Run every gate, work out what moved since main, check it against the ticket's Expected changes, and write a report.
 
     py tools/verify.py --set-ticket agent-review/03   # once per branch: the ticket this branch works on (local git setting)
-    py tools/verify.py                                # quick mode: the checks a commit needs
+    py tools/verify.py                                # quick mode: a fast check while working
     py tools/verify.py --full                         # full mode: the same with regen.py --check --deep (before a PR)
     py tools/verify.py --self-test                    # the scope check on made-up diffs and tickets; never reads .scratch/
     python tools/verify.py --ci                       # CI (.github/workflows/verify.yml): full mode, block from the PR body
@@ -12,9 +12,9 @@ runs full mode, never uses the cache, skips ticket_check.py, always runs the pag
 with the block it used at the top, to $VERIFY_REPORT_DIR (default: a verify-report folder in the temp folder), with
 the page snapshots' contact sheet in its pages/ folder. A body with no valid block fails.
 
-The commit hook (.claude/settings.json, .claude/hooks/verify_gate.sh) runs `--hook` before every `git commit` (quick)
-and `gh pr create` (full), and blocks the command when verify fails. Agents never bypass it. Before `gh pr create` it
-also needs a tools/review.py report (ticket agent-review/06) for the current commit, and blocks while that report has
+The pull request hook (.claude/settings.json, .claude/hooks/verify_gate.sh) runs `--hook` before every `gh pr create`
+(full mode), and blocks the command when verify fails or anything is uncommitted. Agents never bypass it. Commits are
+not gated (ticket agent-review/12): local commits on a ticket branch are free checkpoints. The hook also needs a tools/review.py report (ticket agent-review/06) for the current commit, and blocks while that report has
 a confirmed finding or a failed or incomplete review the owner has not waived (ticket agent-review/17).
 
 Gates, in order (all run; any failure fails verify):
@@ -714,18 +714,16 @@ def verify(full, quiet=False, use_cache=True, ci_body=None):
 
 
 # ---------- the hook ----------
-# Loose on purpose: any `git ... commit` or `gh ... pr create` on one line counts, whatever options or quoting sit
-# between. A false match only runs verify (cached when the tree already passed).
-COMMIT = re.compile(r'\bgit(?:\.exe)?\b.*?(?<![\w-])commit(?![\w-])', re.I)
+# Loose on purpose: any `gh ... pr create` on one line counts, whatever options or quoting sit between, so a commit
+# message that mentions it trips the gate too (put messages in a file: git commit -F). A false match only runs verify
+# (cached when the tree already passed). Commits are not gated (ticket agent-review/12).
 PR_CREATE = re.compile(r'\bgh(?:\.exe)?\b.*?\bpr\s+create\b', re.I)
 
 
 def hook_mode(command):
-    """'full' for gh pr create, 'quick' for git commit, None for anything else."""
+    """'full' for gh pr create, None for anything else."""
     if PR_CREATE.search(command or ''):
         return 'full'
-    if COMMIT.search(command or ''):
-        return 'quick'
     return None
 
 
@@ -749,10 +747,6 @@ def hook():
         env = dict(os.environ, VERIFY_HOOK_DELEGATED='1')
         rc = subprocess.run([sys.executable, other, '--hook'], input=json.dumps(data), text=True, env=env).returncode
         return 0 if rc == 0 else 2
-    if subprocess.run(['git', 'diff', '--quiet'], cwd=ROOT).returncode:
-        print('verify hook: tracked files have unstaged changes. Stage them (git add) or stash them, then commit '
-              'again in a separate command: verify checks what is committed.', file=sys.stderr)
-        return 2
     if mode == 'full' and subprocess.run(['git', 'diff', '--quiet', 'HEAD'], cwd=ROOT).returncode:
         print('verify hook: there are uncommitted changes. Commit or stash them before opening a pull request.',
               file=sys.stderr)
@@ -897,12 +891,12 @@ def self_test():
     if hook_mode('x') is not None or not match('site/calc/py/engine.py', PAGE_INPUTS) or match('docs/regen.md', PAGE_INPUTS):
         failed += 1
         print('FAIL PAGE_INPUTS')
-    hooks = [('git commit -m "x"', 'quick'), ('git -C ../repo commit --amend', 'quick'),
-             ('git add a && git commit -F msg.txt', 'quick'), ('gh pr create --title t', 'full'),
-             ('git -c user.name=x commit', 'quick'), ('git commit-tree abc', None),
-             ('git -c user.name="A B" commit', 'quick'), ('git -C "path with space" commit -m x', 'quick'),
-             ('git --git-dir .git commit', 'quick'), ('git.exe commit -m x', 'quick'),
-             ('& "C:\\Program Files\\Git\\cmd\\git.exe" commit -m x', 'quick'), ('gh -R owner/repo pr create', 'full'),
+    hooks = [('git commit -m "x"', None), ('git -C ../repo commit --amend', None),
+             ('git add a && git commit -F msg.txt', None), ('gh pr create --title t', 'full'),
+             ('git -c user.name=x commit', None), ('git commit-tree abc', None),
+             ('git -c user.name="A B" commit', None), ('git -C "path with space" commit -m x', None),
+             ('git --git-dir .git commit', None), ('git.exe commit -m x', None), ('git push -u origin b', None),
+             ('& "C:\\Program Files\\Git\\cmd\\git.exe" commit -m x', None), ('gh -R owner/repo pr create', 'full'),
              ('gh.exe pr create --fill', 'full'), ('git log -5', None), ('gh pr view 3', None),
              ('git status', None), ('git commit && gh pr create', 'full')]
     for cmd, want in hooks:
