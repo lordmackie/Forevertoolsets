@@ -6,7 +6,8 @@
     python tools/item_refresh.py apply   --ids 1,2,... | --all [--cache DIR] [--req-gone 1,2,...]
                                                      write those items' new values into site/gear/data.json and
                                                      site/calc/items.json (every other byte stays the same) and
-                                                     stamp data.json's 'pulled' with today's date
+                                                     with --all, stamp data.json's 'pulled' with today's date
+                                                     (--ids checks only those items, so it leaves the stamp)
 
 The tooltip API (https://nether.wowhead.com/forever/tooltip/item/<id>) gives each item's name, item level, required
 level, class restriction, quality, armor, stats, weapon damage and speed. Those are the fields this script refreshes,
@@ -364,7 +365,7 @@ def write_calc(rows, path, nl):
         '[' + nl + (',' + nl).join(json.dumps(r, ensure_ascii=False, separators=(',', ':')) for r in rows) + nl + ']' + nl)
 
 
-def apply(D, ids, cache, force=False, gone=()):
+def apply(D, ids, cache, force=False, gone=(), stamp=False):
     want = set(ids)
     res = compare(D, sorted(want), cache, gone)
     ok = {x['id'] for x in res['changed']} | ({x['id'] for x in res['review']} if force else set())
@@ -389,7 +390,8 @@ def apply(D, ids, cache, force=False, gone=()):
             c[C.name], c[C.mask], c[C.flags] = r[G.name], r[G.mask], r[G.flags]
         done += 1
     import datetime
-    D['pulled'] = f"{D['pulled'].split(';')[0]}; item stats checked against Wowhead {datetime.date.today().isoformat()}"
+    if stamp:                                            # every item was compared: the whole list is checked today
+        D['pulled'] = f"{D['pulled'].split(';')[0]}; item stats checked against Wowhead {datetime.date.today().isoformat()}"
     gear_raw = open(GEAR, encoding='utf-8', newline='').read()
     open(GEAR, 'w', encoding='utf-8', newline='').write(json.dumps(D, ensure_ascii=True, separators=(',', ':')) +
                                                           ('\n' if gear_raw.endswith('\n') else ''))
@@ -427,7 +429,7 @@ def main(argv):
     if cmd == 'apply':
         if '--all' in args: ids = [x['id'] for x in compare(D, all_ids, cache, gone)['changed']]
         elif not opt('--ids'): sys.exit('apply needs --ids or --all')
-        return apply(D, ids, cache, force='--force' in args, gone=gone)
+        return apply(D, ids, cache, force='--force' in args, gone=gone, stamp='--all' in args)
 
 
 if __name__ == '__main__':
