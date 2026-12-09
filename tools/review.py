@@ -404,8 +404,8 @@ def render(rep, link):
         w = rep['failed_waiver']
         L.append(f'- Failed or incomplete review waived by the owner, {w["when"]}: {w["reason"]}')
     L += ['', 'Confirmed findings block the pull request until a fix and a second review clear them, or the owner '
-              'waives them. Unsettled findings go to the owner and never block. After the review, the owner marks '
-              'which were real in the review log.']
+              'waives them. Unsettled findings go to the owner and never block. After the merge, the agent marks '
+              'which were real in the review log ("none named" missed unless the owner says otherwise).']
     for verdict, title in (('unsettled', 'Unsettled: for the owner'), ('confirmed', 'Confirmed by the verifier'),
                            ('disproven', 'Disproven by the verifier (dropped)')):
         fs = [f for f in rep['findings'] if f['verdict'] == verdict]
@@ -453,8 +453,9 @@ def write_report(rep, ref):
 
 LOG_HEAD = ['# Agent review: review log', '',
             'One row per reviewed ticket (tickets agent-review/06, decision 16, and agent-review/17, decision 8).',
-            '`tools/review.py` fills the first columns; the owner fills "Real" (how many findings were real) and',
-            '"Missed" (anything missed within the lenses). Confirmed counts waived findings too. A lens that gives 2',
+            '`tools/review.py` fills the first columns. After the merge the agent fills "Real" (how many findings were',
+            'real) and "Missed" (anything missed within the lenses: "none named" unless the owner says otherwise,',
+            'agent-review/13), and updates them if the owner says more. Confirmed counts waived findings too. A lens that gives 2',
             'false confirmed findings goes back to shadow by a small ticket that adds it to SHADOW_LENSES in review.py.',
             'Rows from shadow mode (agent-review/06 to 08) have a tenth cell: the old Streak.', '',
             '| Ticket | Date | Commit | Lenses | Confirmed | Disproven | Unsettled | Real (owner) | Missed (owner) |',
