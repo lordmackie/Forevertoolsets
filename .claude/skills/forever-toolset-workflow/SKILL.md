@@ -30,13 +30,11 @@ The tool and Toolset artifacts are an optional spot check, only when the owner a
 
 ## Verify before every pull request
 
-- A hook in `.claude/settings.json` runs `tools/verify.py` (full mode) before any `gh pr create`, and blocks the command if it fails or anything is uncommitted. Never try to get around it with another spelling of the command.
+- A hook in `.claude/settings.json` runs `tools/verify.py` (full mode) before any `gh pr create`, and blocks the command if it fails, anything is uncommitted, or the body file fails its check (below). Never try to get around it with another spelling of the command.
 - Commits and pushes are not gated: commit work in progress on the ticket branch as often as helps. Run `py tools/verify.py` when it helps; `--full` is required before `review.py`. Put commit messages in a file (`git commit -F`): a message that mentions opening a pull request trips the hook.
 - Set the branch's ticket once: `py tools/verify.py --set-ticket <folder>/<NN>`.
 - If verify reports something out of scope, fix it, or stop and ask the owner to widen the ticket's Expected changes. Never widen it yourself, except `files:` on a fast-lane ticket, as above.
-- Paste the report (`.scratch/<folder>/reports/<NN>-verify.md`) into the pull request body, with its `Reviewers:` line.
 - When the page snapshots ran, the report lists the views whose text changed, the screenshots that differ, and the combined-site checks. When the pull request changes page text or pixels, link the contact sheet (`.scratch/<folder>/reports/<NN>-pages/index.html`) in the message that says the checks passed.
-- Also copy the ticket's ```` ```expected ```` fence into the pull request body, unchanged. GitHub has no `.scratch/`, so CI reads the block from there. For a batch, copy the combined fence the verify report prints.
 
 ## Batches
 
@@ -49,9 +47,15 @@ Ready tickets on different specs that rewrite the same generated files can share
 - A confirmed finding that contradicts the ticket's Decisions, its Expected changes or CLAUDE.md: fix it and run `review.py` once more on the fixed commit, without asking. One you judge intended (the change is what the ticket wants): stop and send the owner the finding with a choice, waive or fix.
 - Still confirmed after the second review: stop and ask the owner to waive it or to ask for a third review (`--owner-asked`). At most two reviews per ticket without the owner.
 - Only the owner waives: `py tools/review.py --waive F1 --reason "..."` or `--waive-failed --reason "..."`, which need the owner's tap. Never waive, and never edit a review report by hand. A waiver holds for that commit's report only.
-- Copy the report's "Agent review" section into the pull request body. It lists waived findings under "Waived" with their reasons, and the unsettled findings.
 - When you tell the owner the pull request's checks all passed, add one line: "Agent review: N unsettled, N confirmed, N waived", linking the review report, and list the unsettled findings.
 - After the merge, fill in the ticket's row in `.scratch/agent-review/review-log.md` and point the ticket's Comments line to it. Missed findings: "none named" unless the owner says otherwise. If the owner later says which findings were real or what was missed, update the row.
+
+## The pull request body
+
+- Write the words file `.scratch/<folder>/reports/<NN>-pr-words.md`: the attribution lines your instructions give, then `## Summary` and `## What changes on the live site` ("No site change" is fine).
+- Run `py tools/pr_body.py` (`--footer <file>` appends a file at the very end). It writes `.scratch/<folder>/reports/<NN>-pr-body.md`: your words, the ticket's ```` ```expected ```` fence (the combined block for a batch), the verify report with its `Reviewers:` line, and the review report's "Agent review" section, which lists waived and unsettled findings. GitHub has no `.scratch/`, so CI reads the block from the body.
+- It refuses, naming why, when anything is uncommitted, when the verify or review report is not for the current commit, or when the review still blocks. Fix the cause and run it again.
+- Pass the file: `gh pr create --title "..." --body-file <file>`. The hook blocks `--body` and a missing body file, and checks that the file's fence equals the ticket's block. After a new commit, run the script again and `gh pr edit <n> --body-file <file>` (the same fence check; CI reruns on the push).
 
 ## After the pull request opens
 
