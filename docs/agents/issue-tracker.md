@@ -30,7 +30,7 @@ Research never conflicts, so threads prepare tickets before their grilling, read
 - **Who starts it.** The coordinator starts a drafting thread when fewer than 2 drafted tickets wait, posts one line in the project chat and goes on without waiting. The owner can ask for drafts any time.
 - **Threads.** One thread may draft up to 4 tickets that share research (for example several tickets from one Blizzard post); otherwise one thread per ticket.
 - **Staleness.** Just before the grilling message, the thread re-checks each draft against: a dependency merged since its `Drafted:` date, a Blizzard post newer than the patch-watch marker, and changes on `main` to the model code the draft cites. A stale draft is refreshed first and its `Drafted:` date updated.
-- **One message grills several drafts.** The drafting thread grills its drafted tickets in one message, using the grilling skill: a block of numbered questions per ticket (T8-Q1, T9-Q1, ...), each worded so "yes" accepts the recommendation. "Yes to all" grills all of them; "yes except T9-Q2" settles the rest. A ticket the owner pushes back on goes on to normal further rounds alone.
+- **One message grills several drafts.** The drafting thread grills its drafted tickets in one message, using the grilling skill: a block of numbered questions per ticket (T8-Q1, T9-Q1, ...), each worded so "yes" accepts the recommendation. "Yes to all" grills all of them; "yes except T9-Q2" settles the rest. A ticket the owner pushes back on goes on to normal further rounds alone. Every drafted grilling uses this layout: per ticket a heading, then each question as its own block, `❓ **T<n>-Q<m> - short title**: the question`, then the recommendation on a separate line starting `➡`, with `---` between questions.
 - **At grilling.** The agreed drafts are renamed `## Decisions (grilling, <date>)` and `## Expected changes`, the `Drafted:` line is replaced by `Grilled: <date>`, and the agreed status is set (step 3).
 - **In-game readings.** The coordinator collects the open readings from all drafts into one list, `.scratch/in-game-readings.md` (ticket, macro or tooltip, level and class), so one play session answers several tickets.
 
@@ -61,11 +61,11 @@ Most model and item tickets end with a full regen that rewrites the same generat
 - **Working on it.** `--set-ticket` takes the batch ticket's ref. One commit per member's hand edits (model, Lua mirror, README and page notes), its message naming the member, then one commit for the regen and golden promote. Reverting a member's commit and re-running regen undoes it alone.
 - **A member that goes wrong** (numbers look wrong, or it needs the owner) drops out: revert its commit, take it off the `Batch:` line, and it goes back to its own row. The rest carry on; the batch stops only if two or more drop.
 - **Review.** The reviewers get the batch ticket followed by every member ticket, so each change is checked against its own member's Decisions. The three-review cap counts for the whole batch, not per member.
-- **Closing.** On merge, every member and the batch ticket are marked done with the pull request number. The review log gets one row, for the batch.
+- **Closing.** On merge, `py tools/close_ticket.py <batch ref> --pr <N>` marks every member and the batch ticket done with the pull request number. The review log gets one row, for the batch.
 
 ## Dependencies
 
-Each open ticket has a `Depends on:` line near the top. It starts with `none`, or with a comma list of the tickets it needs, written `<folder>/<NN>` (for example `model-fixes/13`), never by their PRIORITY.md number, which shifts. Text after a `;` or inside parentheses is free:
+Each open ticket has a `Depends on:` line near the top. It starts with `none`, or with a comma list of the tickets it needs, written `<folder>/<NN>` (for example `model-fixes/13`), never by their place in PRIORITY.md, which shifts (its rows carry no numbers: the order is the row order). Text after a `;` or inside parentheses is free:
 
 ```
 Depends on: none; confirm it is live first
