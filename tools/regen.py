@@ -12,12 +12,14 @@ Stages, in this order (each reads the files listed in STAGES below and writes it
            run_golden.lua, and gear_cap_check.py for the Gear Finder's caps). With --refactor: golden.py check against the committed golden baseline
            (tools/golden/baseline/, must be 0 different), then run_golden.lua against that baseline.
   weights  site/gear/data.json's stat weights and simulated weapon picks. It always starts from the committed
-           weights and picks (git HEAD's data.json; the items stay the working tree's), so two runs from the same
-           inputs give byte-identical output. One round = stat_weights.py --write, gear_weapons.py (HEAD's #1 pick
+           weights and picks of the merge-base with main (HEAD's when there is none, or when the branch committed
+           another item list; the items stay the working tree's), so two runs from the same inputs give
+           byte-identical output, also after a branch commits regen output. One round = stat_weights.py --write,
+           gear_weapons.py (the start's #1 pick
            stays unless beaten by more than 0.5%), wsim_tools.py write; rounds repeat until the picks and the
            weights are both unchanged from the previous round (settled). If they repeat an earlier round (a circle)
            or 5 rounds pass, one more stat_weights.py pass on the final picks. What circled or did not settle is
-           printed; it does not fail the stage. With --refactor: writes nothing; one round from HEAD runs on a copy
+           printed; it does not fail the stage. With --refactor: writes nothing; one round from the start runs on a copy
            of data.json and must equal the `baseline` snapshot (the whole stage takes about 6 minutes).
   addon    addon/ForeverToolset/Data/*.lua (gen_addon_data.mjs). Gate: addon_test.mjs.
   charts   the DPS Charts arrays in site/charts/index.html (run_charts.py --write). With --refactor: the output must
@@ -218,14 +220,30 @@ def weights_round(data, work, rnd, current, pick=True):
     return sw, run(py(tool('wsim_tools.py'), 'write', data, out, data), 'python tools/wsim_tools.py write', cwd=work, capture=True).strip()
 
 
+def start_rev():
+    """Where the weights stage starts (ticket agent-review/12): the newest merge-base of HEAD with origin/main or main,
+    so a branch that committed regen output and regenerates again starts where main does. HEAD when there is none."""
+    def mb(ref):
+        r = subprocess.run(['git', 'merge-base', 'HEAD', ref], cwd=ROOT, capture_output=True, text=True)
+        return r.stdout.strip() if r.returncode == 0 else ''
+    bases = [b for b in (mb('origin/main'), mb('main')) if b]
+    for a in bases:
+        if all(subprocess.run(['git', 'merge-base', '--is-ancestor', b, a], cwd=ROOT).returncode == 0 for b in bases):
+            return a
+    return bases[0] if bases else 'HEAD'
+
+
 def start_from_head(data, work):
-    """The stage always starts from the committed weights and picks (git HEAD's data.json), never from what an
-    earlier run left in the working tree. The items stay the working tree's (an item refresh keeps their order).
-    Returns the path of a copy of that start (its #1 picks are the current picks)."""
-    head = subprocess.run(['git', 'show', 'HEAD:site/gear/data.json'], cwd=ROOT, capture_output=True)
-    if head.returncode: raise GateFailed('git show HEAD:site/gear/data.json failed')
-    H, D = json.loads(head.stdout), json.load(open(data, encoding='utf-8'))
-    if len(H['items']) != len(D['items']):
+    """The stage always starts from the committed weights and picks (the merge-base's data.json, see start_rev),
+    never from what an earlier run left in the working tree. The items stay the working tree's (an item refresh keeps
+    their order). Returns the path of a copy of that start (its #1 picks are the current picks)."""
+    D = json.load(open(data, encoding='utf-8'))
+    for rev in dict.fromkeys((start_rev(), 'HEAD')):            # HEAD when the branch committed another item list
+        head = subprocess.run(['git', 'show', f'{rev}:site/gear/data.json'], cwd=ROOT, capture_output=True)
+        if head.returncode: raise GateFailed(f'git show {rev[:12]}:site/gear/data.json failed')
+        H = json.loads(head.stdout)
+        if len(H['items']) == len(D['items']): break
+    else:
         raise GateFailed('data.json has another item list than HEAD (its wsim indexes would not match); commit the items first')
     D['specs'], D['wsim'] = H['specs'], H['wsim']
     text = json.dumps(D, ensure_ascii=True, separators=(',', ':'))   # the format stat_weights.py and wsim_tools.py write
@@ -250,7 +268,7 @@ def inner_odd(sw_out):
 
 
 def weights_stage(data, work):
-    """The whole weights stage on the data.json at `data`, from HEAD's weights and picks. Rounds repeat until the
+    """The whole weights stage on the data.json at `data`, from the merge-base's weights and picks. Rounds repeat until the
     picks and the weights are both unchanged from the previous round (settled). If the state repeats an earlier
     round (a circle) or MAX_ROUNDS pass, one more stat_weights pass on the final picks makes the weights describe
     the published picks. Prints what circled or did not settle; never fails for that."""
@@ -283,7 +301,7 @@ def weights_stage(data, work):
 
 
 def weights_one_round():
-    """site/gear/data.json after one weights round from HEAD's weights and picks, run on a temp copy (the real file
+    """site/gear/data.json after one weights round from the merge-base's weights and picks, run on a temp copy (the real file
     is not touched). `baseline` records it and --refactor compares it: the whole stage (5 rounds and a last pass,
     about 6 minutes) is too slow for that, and one round already runs every step of it."""
     work = tempfile.mkdtemp(prefix='fts-regen-')
@@ -299,7 +317,7 @@ def weights_one_round():
 def stage_weights(opts):
     if opts['refactor']:                                         # compare only: a refactor writes no new weights
         if not os.path.exists(WEIGHTS_BEFORE): raise GateFailed('--refactor: no weights snapshot; run `regen.py baseline` before the edit')
-        print('  one round from HEAD (weights and picks) on a copy of data.json; the whole stage is too slow here')
+        print('  one round from the merge-base (weights and picks) on a copy of data.json; the whole stage is too slow here')
         if weights_one_round() != open(WEIGHTS_BEFORE, encoding='utf-8').read():
             raise GateFailed('--refactor: one weights round gives other stat weights or picks than the baseline')
         return
