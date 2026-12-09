@@ -60,7 +60,7 @@ Most model and item tickets end with a full regen that rewrites the same generat
 - **Who forms it.** The coordinator proposes a batch when several such tickets are ready at once, posts one line in the project chat and goes on without waiting; the owner can veto.
 - **Working on it.** `--set-ticket` takes the batch ticket's ref. One commit per member's hand edits (model, Lua mirror, README and page notes), its message naming the member, then one commit for the regen and golden promote. Reverting a member's commit and re-running regen undoes it alone.
 - **A member that goes wrong** (numbers look wrong, or it needs the owner) drops out: revert its commit, take it off the `Batch:` line, and it goes back to its own row. The rest carry on; the batch stops only if two or more drop.
-- **Review.** The reviewers get the batch ticket followed by every member ticket, so each change is checked against its own member's Decisions. The two-review cap counts for the batch.
+- **Review.** The reviewers get the batch ticket followed by every member ticket, so each change is checked against its own member's Decisions. The three-review cap counts for the whole batch, not per member.
 - **Closing.** On merge, every member and the batch ticket are marked done with the pull request number. The review log gets one row, for the batch.
 
 ## Dependencies

@@ -2,7 +2,7 @@
 confirmed findings block the pull request.
 
     py tools/review.py                 # review the branch's current commit (after `py tools/verify.py --full` passed)
-    py tools/review.py --owner-asked   # a third or later review of the same ticket, only when the owner asks for one
+    py tools/review.py --owner-asked   # a fourth or later review of the same ticket, only when the owner asks for one
     py tools/review.py --waive F1 --reason "..."     # the owner waives a confirmed finding (needs the owner's tap)
     py tools/review.py --waive-failed --reason "..." # the owner waives a failed or incomplete review (owner's tap)
     py tools/review.py --self-test     # the script's own checks, on made-up findings; starts no reviewer
@@ -60,7 +60,7 @@ READ_TOOLS = 'Read,Grep,Glob'
 VERIFIER_ALLOW = ['Read', 'Grep', 'Glob', 'Bash(py tools/*)', 'Bash(node tools/*)', 'Bash(lua *)', 'Bash(luajit *)',
                   'Bash(git diff)', 'Bash(git diff *)', 'Bash(git show *)', 'Bash(git log)', 'Bash(git log *)']
 MAX_FINDINGS = 10
-MAX_RUNS = 2                      # decision 14: one review, one more after a fix; more only when the owner asks
+MAX_RUNS = 3                      # agent-review/21: one review, up to two more after fixes; more only when the owner asks
 SHADOW_LENSES = ()                # agent-review/17 decision 1: lens ids that still run and report but never block
 TIMEOUT = 40 * 60                 # seconds per claude run
 WORK = os.path.join(ROOT, '.review')
@@ -344,9 +344,10 @@ def summary_line(rep):
 
 
 # ---------- blocking (ticket agent-review/17) ----------
-CLEAR_HELP = ('A confirmed finding clears with a fix and a second review on the fixed commit (`py tools/review.py`); '
-              'a failed or incomplete review clears with a re-run that completes. If the change is intended, or the '
-              'second review still confirms it, stop and ask the owner: only the owner waives '
+CLEAR_HELP = ('A confirmed finding clears with a fix and another review on the fixed commit (`py tools/review.py`); '
+              f'up to {MAX_RUNS} reviews per ticket without the owner. A failed or incomplete review clears with a '
+              're-run that completes. If the change is intended, if the same finding is confirmed again after a fix '
+              f'aimed at it, or if review {MAX_RUNS} still confirms one, stop and ask the owner: only the owner waives '
               '(`py tools/review.py --waive F1 --reason "..."`, or `--waive-failed --reason "..."`).')
 
 
@@ -419,7 +420,7 @@ def render(rep, link):
     if rep.get('failed_waiver') and run_problems(rep):
         w = rep['failed_waiver']
         L.append(f'- Failed or incomplete review waived by the owner, {w["when"]}: {w["reason"]}')
-    L += ['', 'Confirmed findings block the pull request until a fix and a second review clear them, or the owner '
+    L += ['', 'Confirmed findings block the pull request until a fix and another review clear them, or the owner '
               'waives them. Unsettled findings go to the owner and never block. After the merge, the agent marks '
               'which were real in the review log ("none named" missed unless the owner says otherwise).']
     for verdict, title in (('unsettled', 'Unsettled: for the owner'), ('confirmed', 'Confirmed by the verifier'),
@@ -531,6 +532,11 @@ def verifier_prompt(paths, lua=None):
         'short reason and your own evidence (the file and line you read, or the command you ran and its output).'])
 
 
+def run_allowed(history, owner_asked):
+    """May another review start? Failed or incomplete runs (reviewed false) do not count (A17 decision 4)."""
+    return owner_asked or sum(1 for h in history if h.get('reviewed')) < MAX_RUNS
+
+
 def preflight(owner_asked):
     """(context dict) or SystemExit with the reason review.py will not start."""
     if sys.version_info[:2] < (3, 12):
@@ -566,9 +572,10 @@ def preflight(owner_asked):
         pass
     history = [h for h in prev.get('history', []) if prev.get('ticket') == ref]
     done = sum(1 for h in history if h.get('reviewed'))
-    if done >= MAX_RUNS and not owner_asked:
-        raise SystemExit(f'review: this ticket already had {done} reviews (at most {MAX_RUNS}: one, and one more after '
-                         f'a fix). Run another only when the owner asks: py tools/review.py --owner-asked')
+    if not run_allowed(history, owner_asked):
+        raise SystemExit(f'review: this ticket already had {done} reviews (at most {MAX_RUNS}: one, and up to '
+                         f'{MAX_RUNS - 1} more after fixes). Run another only when the owner asks: '
+                         f'py tools/review.py --owner-asked')
     return dict(branch=b, ref=ref, tpath=tpath, mb=mb, vmd=vpath + '.md', history=history, run=done + 1,
                 head=verify.git('rev-parse', 'HEAD').strip())
 
@@ -928,6 +935,11 @@ def self_test():
     env = clean_env(['C:/lua'])
     check('clean env', not any(k.startswith('CLAUDE_CODE_S') or k == 'CLAUDECODE' for k in env)
           and env['PATH'].startswith('C:/lua'), [k for k in env if k.startswith('CLAUDE')])
+    ok, bad = dict(reviewed=True), dict(reviewed=False)
+    check('cap: two done allows a third', run_allowed([ok, ok], False))
+    check('cap: three done refuses', not run_allowed([ok, ok, ok], False))
+    check('cap: three done with --owner-asked allows', run_allowed([ok, ok, ok], True))
+    check('cap: failed runs not counted', run_allowed([ok, bad, ok, bad], False))
     print(f'review self-test: {checks - failed} of {checks} passed')
     return 1 if failed else 0
 
