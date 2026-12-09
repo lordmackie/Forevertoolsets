@@ -37,6 +37,10 @@ What moved, against the merge-base with main (nothing is rerun for it):
   pages   page views whose text changed (page_snapshot.mjs renders the merge-base's site/ and this tree's), and the
           screenshots that differ pixel for pixel, shown on a contact sheet next to the report. Pixel changes are
           listed, never failed.
+  sizes   how much each moved (agent-review/22): per spec, one line per moved golden result (DPS, TPS, HPS, time to
+          out of mana) with its range of percent change and largest move, each changed chart value old and new, and
+          the largest stat weight change and changed #1 weapon picks. Per-case detail only in the .json. Information
+          only: it never fails verify.
 
 Scope: each move must be allowed by the ticket's `golden`, `charts`, `gear` or `pages` line. Each changed file must match a
 `files` glob, or be a generated file carrying an allowed move: the golden baseline (golden), the charts page's arrays
@@ -254,6 +258,215 @@ def gear_moves(old, new):
     return out
 
 
+# ---------- how much each number moved (agent-review/22): information only, never a gate ----------
+# A golden case's named results; chart-row cases hold each as {'value': x}, and their HPS as hps.value.
+GOLDEN_NUMBERS = (('dps', 'st', 'single-target DPS'), ('dps', 'aoe', 'burst AoE DPS'),
+                  ('dps', 'aoe_sus', 'sustained AoE DPS'), ('tps', 'st', 'single-target TPS'), ('tps', 'aoe', 'AoE TPS'),
+                  ('hps', 'hps', 'HPS'), ('hps', 'oom_s', 'time to out of mana'))
+CHART_COLUMNS = {'D': ('single target', 'burst AoE', 'sustained AoE'), 'HD': ('HPS', 'time to out of mana'),
+                 'TD': ('single target', 'AoE')}       # the value columns after [label, class]
+LARGE = 20                                             # a move of this many percent or more gets the word "(large)"
+
+
+def golden_numbers(out):
+    """{result name: value} for the named results a golden case's output has."""
+    try:
+        o = json.loads(out) if isinstance(out, str) else out
+    except ValueError:
+        return {}
+    res = {}
+    for part, field, name in GOLDEN_NUMBERS:
+        p = o.get(part) if isinstance(o, dict) else None
+        if not isinstance(p, dict):
+            continue
+        v = p.get('value') if (part, field) == ('hps', 'hps') and 'hps' not in p else p.get(field)
+        if isinstance(v, dict):
+            v = v.get('value')
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            res[name] = v
+    return res
+
+
+def pct(a, b):
+    """Percent change from a to b; None for a move from 0."""
+    return None if not a else (b - a) / abs(a) * 100
+
+
+def fmt_pct(p):
+    return f'{"-" if p < 0 else "+"}<0.1%' if 0 < abs(p) < 0.05 else f'{p:+.1f}%'
+
+
+def fmt_num(x):
+    return f'{x:.1f}' if isinstance(x, float) else str(x)
+
+
+def pct_range(vals):
+    """'-2.1% to -5.0%': smallest move first when all go one way, else lowest to highest."""
+    if all(v <= 0 for v in vals) or all(v >= 0 for v in vals):
+        lo, hi = min(vals, key=abs), max(vals, key=abs)
+    else:
+        lo, hi = min(vals), max(vals)
+    return fmt_pct(lo) if fmt_pct(lo) == fmt_pct(hi) else f'{fmt_pct(lo)} to {fmt_pct(hi)}'
+
+
+def size_line(name, rows, unit='case'):
+    """One line for one moved number: count, levels, range of percent, the largest move. rows: [(label, level, a, b)]."""
+    n, lv = len(rows), [r[1] for r in rows]
+    s = f'{name}: {n} {unit}{"s" if n != 1 else ""}, level{"s" if len(set(lv)) > 1 else ""} {ranges(lv)}'
+    pc = [(pct(a, b), label, a, b) for label, _, a, b in rows if pct(a, b) is not None]
+    if pc:
+        s += ', ' + pct_range([p for p, *_ in pc])
+    if len(pc) < n:
+        s += f', {n - len(pc)} from 0'
+    if pc:
+        p, label, a, b = max(pc, key=lambda x: abs(x[0]))
+        s += f'; largest {label} {fmt_num(a)} → {fmt_num(b)} ({fmt_pct(p)})' + (' (large)' if abs(p) >= LARGE else '')
+    else:
+        label, _, a, b = rows[0]
+        s += f'; for example {label} {fmt_num(a)} → {fmt_num(b)} (from 0)'
+    return s
+
+
+def golden_sizes(old_raw, new_raw):
+    """({spec: [line]}, {spec: {result: [case detail]}}) for the golden cases that moved."""
+    old, new = golden_cases(old_raw) or {}, golden_cases(new_raw) or {}
+    per = {}
+    for key in sorted(set(old) | set(new)):
+        a, b = old.get(key), new.get(key)
+        if a == b:
+            continue
+        spec, lvl = golden_spec(*key)
+        s = per.setdefault(spec or 'unknown spec', dict(numbers={}, other=0, new=0, removed=0))
+        if a is None or b is None:
+            s['new' if a is None else 'removed'] += 1
+            continue
+        na, nb = golden_numbers(a), golden_numbers(b)
+        label = key[0] if key[0] != spec else f'{spec} chart-row'
+        hit = False
+        for *_, name in GOLDEN_NUMBERS:
+            if (name in na or name in nb) and na.get(name, 0) != nb.get(name, 0):
+                s['numbers'].setdefault(name, []).append((label, lvl, na.get(name, 0), nb.get(name, 0)))
+                hit = True
+        s['other'] += not hit
+    lines, detail = {}, {}
+    for spec, s in sorted(per.items()):
+        L = [size_line(name, s['numbers'][name]) for *_, name in GOLDEN_NUMBERS if name in s['numbers']]
+        if s['other']:
+            L.append(f'{s["other"]} case{"s" if s["other"] != 1 else ""} moved only in rotation or breakdown')
+        if s['new'] or s['removed']:
+            L.append(f'{s["new"]} new, {s["removed"]} removed')
+        lines[spec] = L
+        detail[spec] = {name: [dict(case=c, level=l, before=a, after=b, pct=pct(a, b)) for c, l, a, b in rows]
+                        for name, rows in s['numbers'].items()}
+    return lines, detail
+
+
+def chart_sizes(old_text, new_text, labels):
+    """{spec: [line]}: one line per changed chart row value, old and new."""
+    old, new = chart_rows(old_text), chart_rows(new_text)
+    lines = {}
+    for key in sorted(set(old) | set(new)):
+        a, b = old.get(key), new.get(key)
+        if a == b:
+            continue
+        arr, label = key
+        spec = labels.get(label) or labels.get(re.sub(r'\s*\(.*\)$', '', label)) or 'unknown spec'
+        L = lines.setdefault(spec, [])
+        if a is None or b is None:
+            L.append(f'{arr}: {label}, {"new" if a is None else "removed"} row')
+            continue
+        cols = CHART_COLUMNS.get(arr, ())
+        for i in range(2, max(len(a), len(b))):
+            x, y = (a[i] if i < len(a) else None), (b[i] if i < len(b) else None)
+            if x == y:
+                continue
+            col = cols[i - 2] if i - 2 < len(cols) else f'column {i + 1}'
+            if not all(isinstance(v, (int, float)) for v in (x, y)):
+                L.append(f'{arr}: {label}, {col} {x} → {y}')
+                continue
+            p = pct(x, y)
+            L.append(f'{arr}: {label}, {col} {fmt_num(x)} → {fmt_num(y)} '
+                     + ('(from 0)' if p is None else f'({fmt_pct(p)})' + (' (large)' if abs(p) >= LARGE else '')))
+        if a[:2] != b[:2]:
+            L.append(f'{arr}: {label}, class column {a[1]} → {b[1]}')
+    return lines
+
+
+def gear_sizes(old, new):
+    """({spec: [line]}, {spec: [weight detail]}) for data.json's stat weights and weapon picks."""
+    from items import G
+    old, new = old or {}, new or {}
+    names = {}
+    for data in (old, new):
+        for it in data.get('items') or []:
+            names.setdefault(it[G.id], it[G.name])
+    pick = lambda e: 'none' if not e else ' + '.join(names.get(i, f'item {i}') for i in e if i is not None)
+    oa, ob, wa, wb = (old.get('specs') or {}, new.get('specs') or {}, old.get('wsim') or {}, new.get('wsim') or {})
+    lines, detail = {}, {}
+    for spec in sorted(set(oa) | set(ob) | set(wa) | set(wb)):
+        L = []
+        sa, sb = oa.get(spec), ob.get(spec)
+        if sa != sb:
+            if sa is None or sb is None:
+                L.append('new spec' if sa is None else 'removed spec')
+            else:
+                la, lb = sa.get('wl') or {}, sb.get('wl') or {}
+                lvls = sorted({l for l in {*la, *lb} if la.get(l) != lb.get(l)}, key=int)
+                ch = []
+                for l in lvls:
+                    x, y = la.get(l) or {}, lb.get(l) or {}
+                    ch += [(st, int(l), x.get(st, 0), y.get(st, 0)) for st in sorted({*x, *y}) if x.get(st, 0) != y.get(st, 0)]
+                if lvls:
+                    s = f'weights changed at {len(lvls)} level{"s" if len(lvls) != 1 else ""}'
+                    pc = [(pct(a, b), st, l, a, b) for st, l, a, b in ch if pct(a, b) is not None]
+                    if pc:
+                        p, st, l, a, b = max(pc, key=lambda x: abs(x[0]))
+                        s += f'; largest {st} at L{l} {a:g} → {b:g} ({fmt_pct(p)})' + (' (large)' if abs(p) >= LARGE else '')
+                    elif ch:
+                        st, l, a, b = ch[0]
+                        s += f'; for example {st} at L{l} {a:g} → {b:g} (from 0)'
+                    L.append(s)
+                    detail[spec] = [dict(stat=st, level=l, before=a, after=b, pct=pct(a, b)) for st, l, a, b in ch]
+                other = sorted(f for f in {*sa, *sb} if f != 'wl' and sa.get(f) != sb.get(f))
+                if other:
+                    L.append('also changed: ' + ', '.join(other))
+        pa, pb = wa.get(spec) or {}, wb.get(spec) or {}
+        if pa != pb:
+            firsts, rest = [], 0
+            for l in sorted({*pa, *pb}, key=int):
+                x, y = pa.get(l) or [], pb.get(l) or []
+                if x == y:
+                    continue
+                if (x[:1] or [None]) != (y[:1] or [None]):
+                    firsts.append((int(l), pick(x[0] if x else None), pick(y[0] if y else None)))
+                else:
+                    rest += 1
+            i = 0
+            while i < len(firsts):                              # same old → new on following levels: one line
+                j = i
+                while j + 1 < len(firsts) and firsts[j + 1][0] == firsts[j][0] + 1 and firsts[j + 1][1:] == firsts[i][1:]:
+                    j += 1
+                lv = f'L{firsts[i][0]}' if i == j else f'L{firsts[i][0]}-{firsts[j][0]}'
+                L.append(f'#1 weapon at {lv}: {firsts[i][1]} → {firsts[i][2]}')
+                i = j + 1
+            if rest:
+                L.append(f'weapon places 2 and 3 changed at {rest} level{"s" if rest != 1 else ""}')
+        if L:
+            lines[spec] = L
+    return lines, detail
+
+
+def move_sizes(old_golden, new_golden, old_chart, new_chart, old_gear, new_gear, labels):
+    """{'lines': {key: {spec: [line]}}, 'detail': {...}}. Information only: an error here is reported, never failed."""
+    try:
+        g, gd = golden_sizes(old_golden, new_golden)
+        r, rd = gear_sizes(old_gear, new_gear)
+        return dict(lines=dict(golden=g, charts=chart_sizes(old_chart, new_chart, labels), gear=r),
+                    detail=dict(golden=gd, gear=rd))
+    except Exception as e:                                  # noqa: BLE001  (never let the sizes fail verify)
+        return dict(lines={}, detail={}, error=f'{type(e).__name__}: {e}')
+
+
 def gear_hand_part(data):
     return {k: v for k, v in (data or {}).items() if k not in GEAR_KEYS}
 
@@ -263,17 +476,21 @@ def load_json(raw):
 
 
 def what_moved(mb, labels):
-    """moves {golden, charts, gear: [(spec, level, what)]}, facts about hand edits inside generated files."""
+    """moves {golden, charts, gear: [(spec, level, what)]}, facts about hand edits inside generated files, and how
+    much each number moved (move_sizes)."""
     old_chart, new_chart = show(mb, CHART_PAGE), read_now(CHART_PAGE)
     old_chart = old_chart.decode('utf-8') if old_chart is not None else None
     new_chart = new_chart.decode('utf-8') if new_chart is not None else None
     old_gear, new_gear = load_json(show(mb, GEAR_DATA)), load_json(read_now(GEAR_DATA))
-    moves = dict(golden=golden_moves(show(mb, GOLDEN_GZ), read_now(GOLDEN_GZ)),
+    old_golden, new_golden = show(mb, GOLDEN_GZ), read_now(GOLDEN_GZ)
+    moves = dict(golden=golden_moves(old_golden, new_golden),
                  charts=chart_moves(old_chart, new_chart, labels),
                  gear=gear_moves(old_gear, new_gear))
     facts = dict(chart_hand=chart_hand_text(old_chart) != chart_hand_text(new_chart),
                  gear_hand=gear_hand_part(old_gear) != gear_hand_part(new_gear))
-    return moves, facts
+    sizes = (move_sizes(old_golden, new_golden, old_chart, new_chart, old_gear, new_gear, labels)
+             if any(moves.values()) else dict(lines={}, detail={}))
+    return moves, facts, sizes
 
 
 # ---------- the scope check (pure: --self-test drives it) ----------
@@ -597,10 +814,18 @@ def write_report(ref, rep):
          f'- Python {rep["python"]}', '', '| Command | Exit | Seconds |', '|---|---|---|']
     L += [f'| `{r["command"]}` | {r["exit"]} | {r["seconds"]} |' for r in rep['commands']]
     L += ['', '### What moved', '']
+    sizes = rep.get('sizes') or {}
     for key in ('golden', 'charts', 'gear'):
         lines = rep['moved'][key]
         L.append(f'- {key}: ' + ('none' if not lines else ''))
-        L += [f'  - {s}' for s in lines]
+        for s in lines:                                     # each spec's line, then how much its numbers moved
+            L.append(f'  - {s}')
+            L += [f'    - {x}' for x in (sizes.get('lines') or {}).get(key, {}).get(s.split(':')[0], [])]
+    if sizes.get('error'):
+        L.append(f'- sizes: not worked out ({sizes["error"]}); the counts above stand')
+    elif any(rep['moved'].values()):
+        L.append('- The per-case sizes (before, after, percent) are in the `.json` copy of this report, under `sizes`. '
+                 f'"(large)": a move of {LARGE}% or more; it never fails verify.')
     pg = rep.get('pages')
     if not pg:
         L.append('- pages: not run (nothing in site/ or the snapshot tool changed)')
@@ -676,7 +901,7 @@ def verify(full, quiet=False, use_cache=True, ci_body=None):
             block_err = str(e)
     mode = 'full' if full else 'quick'
     changed = changed_files(mb)
-    moves, facts = what_moved(mb, label_specs(spec_table))
+    moves, facts, sizes = what_moved(mb, label_specs(spec_table))
     import regen
     addon_inputs = regen.STAGES['addon'][0]
     pages = None
@@ -696,7 +921,7 @@ def verify(full, quiet=False, use_cache=True, ci_body=None):
     rep = dict(ticket=ref, pass_=ok, mode=mode, when=time.strftime('%Y-%m-%d %H:%M'),
                commit=git('rev-parse', 'HEAD').strip(), tree=git('write-tree').strip(), branch=b, merge_base=mb,
                python=sys.version.split()[0], commands=results, moved=summary(moves),
-               moves={k: [list(m) for m in v] for k, v in moves.items()}, changed=changed,
+               moves={k: [list(m) for m in v] for k, v in moves.items()}, sizes=sizes, changed=changed,
                scope_errors=scope, reviewers=reviewers(changed), pages=page_report(pages, page_result))
     rep['pass'] = rep.pop('pass_')
     if ci:
@@ -1004,6 +1229,56 @@ def self_test():
     if got != [('a', 20, 'wl'), ('a', 10, 'weapon picks')]:
         failed += 1
         print(f'FAIL gear_moves gave {got}')
+    # how much each number moved (agent-review/22), on made-up before and after files
+    def gz(cases):
+        return gzip.compress('\n'.join(json.dumps(dict(id=i, mode='elite', out=json.dumps(o))) for i, o in cases).encode())
+    dps = lambda st, aoe=50.0, rot='A': dict(dps=dict(st=st, aoe=aoe, aoe_sus=aoe, rotation=rot))
+    before = [('Hunter/dps/0/L60/x', dps(100.0)), ('Hunter/dps/0/L59/x', dps(80.0)), ('Hunter/dps/0/L42/x', dps(1.0)),
+              ('Warrior/dps/0/L40/x', dps(10.0, 200.0)), ('Mage/dps/0/L10/x', dps(0.0)), ('Mage/dps/0/L20/x', dps(100.0)),
+              ('Paladin/heal/0/L30/x', dict(hps=dict(hps=50.0, oom_s=60.0)))]
+    after = [('Hunter/dps/0/L60/x', dps(95.0)), ('Hunter/dps/0/L59/x', dps(80.0, rot='B')), ('Hunter/dps/0/L41/x', dps(1.0)),
+             ('Warrior/dps/0/L40/x', dps(10.0, 210.0)), ('Mage/dps/0/L10/x', dps(12.0)), ('Mage/dps/0/L20/x', dps(130.0)),
+             ('Paladin/heal/0/L30/x', dict(hps=dict(hps=50.0, oom_s=45.0)))]
+    lines, detail = golden_sizes(gz(before), gz(after))
+    chart = lambda v: f'  const D=[["Arms Warrior","warrior",{v},720,720]];'
+    clines = chart_sizes(chart(624), chart(593), labels)
+    item = lambda i, n: [{'name': n, 'id': i}.get(f) for f in ('name', 'equip', 'type', 'ilvl', 'req', 'source', 'statsText',
+                                                                'quality', 'faction', 'mask', 'id')]
+    g_old = {'items': [item(1, 'Old Axe'), item(2, 'New Sword'), item(3, 'Third Mace')],
+             'specs': {'a': {'cls': 'X', 'wl': {'40': {'hit': 2.74, 'agility': 1.0}, '50': {'hit': 2.0}}}},
+             'wsim': {'a': {'20': [[1, None], [2, None]], '21': [[1, None], [2, None]], '22': [[1, None], [2, None]]}}}
+    g_new = json.loads(json.dumps(g_old))
+    g_new['specs']['a']['wl']['40']['hit'] = 2.5
+    g_new['wsim']['a'].update({'20': [[2, None], [1, None]], '21': [[2, None], [1, None]], '22': [[1, None], [3, None]]})
+    glines, _ = gear_sizes(g_old, g_new)
+    size_checks = [  # name, lines, wanted substring
+        ('dps -5%', lines.get('beast-mastery-hunter'),
+         'single-target DPS: 1 case, level 60, -5.0%; largest Hunter/dps/0/L60/x 100.0 → 95.0 (-5.0%)'),
+        ('rotation only', lines.get('beast-mastery-hunter'), '1 case moved only in rotation or breakdown'),
+        ('new and removed', lines.get('beast-mastery-hunter'), '1 new, 1 removed'),
+        ('aoe-only move', lines.get('arms-warrior'), 'burst AoE DPS: 1 case, level 40, +5.0%'),
+        ('aoe-only has no st line', [' '.join(lines.get('arms-warrior') or [])], 'sustained AoE DPS: 1 case'),
+        ('from 0 and large', lines.get('arcane-mage'),
+         'single-target DPS: 2 cases, levels 10, 20, +30.0%, 1 from 0; largest Mage/dps/0/L20/x 100.0 → 130.0 (+30.0%) (large)'),
+        ('heal oom', lines.get('holy-paladin'), 'time to out of mana: 1 case, level 30, -25.0%'),
+        ('chart row', clines.get('arms-warrior'), 'D: Arms Warrior, single target 624 → 593 (-5.0%)'),
+        ('weight change', glines.get('a'), 'weights changed at 1 level; largest hit at L40 2.74 → 2.5 (-8.8%)'),
+        ('#1 pick by name', glines.get('a'), '#1 weapon at L20-21: Old Axe → New Sword'),
+        ('places 2 and 3 counted', glines.get('a'), 'weapon places 2 and 3 changed at 1 level'),
+    ]
+    for name, got, want in size_checks:
+        checks += 1
+        if not any(want in g for g in got or []):
+            failed += 1
+            print(f'FAIL sizes, {name}: no line containing "{want}"; got {got}')
+    checks += 1
+    if any('single-target' in l for l in lines.get('arms-warrior') or []) or detail['arcane-mage']['single-target DPS'][0]['pct'] is not None:
+        failed += 1
+        print(f'FAIL sizes: an unmoved number got a line, or a move from 0 got a percent: {lines.get("arms-warrior")}')
+    checks += 1
+    if 'error' not in move_sizes(b'not gzip', b'', None, None, None, None, labels):
+        failed += 1
+        print('FAIL sizes: a broken input should be reported, not raised')
     # CI: the expected block from a pull request body
     fence = tpl.format(files='tools/x.py', golden='beast-mastery-hunter 40-60', charts='none', gear='none')
     bodies = [  # name, body, wanted error substring (None = parses)
