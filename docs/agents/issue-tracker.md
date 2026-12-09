@@ -15,11 +15,24 @@ Issues and specs for this repo live as markdown files in `.scratch/`, which is g
 The tickets in `.scratch/` are the owner's todo list. Every new thing to address in the project goes through these steps, in order:
 
 1. Write it as a ticket under the matching `.scratch/<feature-slug>/issues/`, or under a new feature folder, with `Status: needs-triage` and a `Depends on:` line (below). Slot it into `.scratch/PRIORITY.md` by that file's ordering rules, with its dependencies.
-2. Grill the ticket with the owner using the `mattpocock-skills:grilling` skill. The step is done when the owner agrees with the plan.
+2. Grill the ticket with the owner using the `mattpocock-skills:grilling` skill. The step is done when the owner agrees with the plan. A ticket may be drafted ahead first, and drafted tickets may be grilled together in one message (below, "Drafting ahead of the grilling").
 3. Record the outcome in the ticket: a `Grilled: <date>` line under `Status:`, a `## Decisions (grilling, <date>)` section and an `## Expected changes` block (below), drafted by the agent and agreed by the owner with the rest of the plan. Then set the `Status:` that the owner agreed (usually `ready-for-agent`).
 4. Start the work. Only `ready-for-agent` and `ready-for-human` tickets are ready to work on. On the work's branch, tell verify which ticket it is, once: `py tools/verify.py --set-ticket <folder>/<NN>` (stored in the local git setting `branch.<name>.ticket`, never committed). Without it verify fails, so the pull request is blocked.
 
 Anything found while grilling or working that falls outside the ticket becomes a new ticket and goes through the same steps.
+
+## Drafting ahead of the grilling
+
+Research never conflicts, so threads prepare tickets before their grilling, read-only (agent-review/20). Drafting runs ahead; grilling stays in priority order, and drafted tickets may be grilled together. Nothing starts without the owner's agreement: only the waiting moves out of the grilling.
+
+- **What a draft is.** The thread gathers the facts (Blizzard's notes, Wowhead's Forever values, the model's current code), then writes into the ticket a `Drafted: <date>` line under `Status:`, a `## Draft decisions (<date>)` section and a `## Draft expected changes` section whose fence is still tagged `expected`. The status stays `needs-triage`. The draft decisions end with "Only the owner can answer": the real choices, and any in-game readings.
+- **Which tickets.** Top down by `.scratch/PRIORITY.md`, skipping a ticket whose dependency is not grilled yet. At most 5 drafted, ungrilled tickets wait at once.
+- **Who starts it.** The coordinator starts a drafting thread when fewer than 2 drafted tickets wait, posts one line in the project chat and goes on without waiting. The owner can ask for drafts any time.
+- **Threads.** One thread may draft up to 4 tickets that share research (for example several tickets from one Blizzard post); otherwise one thread per ticket.
+- **Staleness.** Just before the grilling message, the thread re-checks each draft against: a dependency merged since its `Drafted:` date, a Blizzard post newer than the patch-watch marker, and changes on `main` to the model code the draft cites. A stale draft is refreshed first and its `Drafted:` date updated.
+- **One message grills several drafts.** The drafting thread grills its drafted tickets in one message, using the grilling skill: a block of numbered questions per ticket (T8-Q1, T9-Q1, ...), each worded so "yes" accepts the recommendation. "Yes to all" grills all of them; "yes except T9-Q2" settles the rest. A ticket the owner pushes back on goes on to normal further rounds alone.
+- **At grilling.** The agreed drafts are renamed `## Decisions (grilling, <date>)` and `## Expected changes`, the `Drafted:` line is replaced by `Grilled: <date>`, and the agreed status is set (step 3).
+- **In-game readings.** The coordinator collects the open readings from all drafts into one list, `.scratch/in-game-readings.md` (ticket, macro or tooltip, level and class), so one play session answers several tickets.
 
 ## The fast lane: tickets that cannot change the site
 
@@ -98,7 +111,8 @@ If the work needs more to move than the block allows, stop and ask the owner. On
 - an open ticket has a row in PRIORITY.md with the same status, and a valid `Depends on:` line whose refs name real tickets;
 - a `done` or `wontfix` ticket has no row in PRIORITY.md, and every row names an existing ticket file, once;
 - a `ready-for-agent` or `ready-for-human` ticket has a `Grilled:` date, a `## Decisions` section and a valid Expected changes block. A fast-lane ticket needs no `Grilled:` line, and its block must pass the fast-lane test.
-- an open batch ticket follows the batch rules above.
+- an open batch ticket follows the batch rules above;
+- a `ready-for-agent` or `ready-for-human` ticket has no `## Draft ...` heading left, and no open ticket has both a draft and a real section of the same kind (Decisions, Expected changes).
 
 Run it after editing tickets. `--self-test` checks the script itself on made-up tickets. Without a `.scratch/` folder it does nothing.
 

@@ -13,6 +13,9 @@ Rules (docs/agents/issue-tracker.md). Every failure is an error; there are no wa
 - ready-for-agent and ready-for-human tickets: a `Grilled:` date, a `## Decisions` section and a valid block under
   `## Expected changes` (a fence tagged `expected`, see parse_expected). A fast-lane ticket (`lane: fast` in the
   block) needs no `Grilled:` line; its block must pass the fast-lane test (lane_errors).
+- Drafts (agent-review/20): a ticket drafted ahead of its grilling holds `## Draft decisions (<date>)` and
+  `## Draft expected changes`. A ready-for-agent or ready-for-human ticket may hold no `## Draft ...` heading, and no
+  open ticket may hold both a draft and a real section of the same kind (Decisions, Expected changes).
 - Every PRIORITY.md row names a ticket file that exists, once.
 - A batch ticket (agent-review/11): a `Batch:` line in the header listing 2 to MAX_BATCH member refs. An open batch
   needs no `Grilled:`, `## Decisions` or Expected changes block of its own and may not write one: its block is the
@@ -109,6 +112,42 @@ def section(text, title):
         if out is not None:
             out.append(line)
     return out
+
+
+DRAFT_KINDS = ('Decisions', 'Expected changes')
+
+
+def draft_headings(text):
+    """The `## Draft ...` headings outside code fences -> list of (heading, kind), kind being one of DRAFT_KINDS
+    (matched without regard to case, with an optional ` (...)` after it) or None."""
+    out, fence = [], None
+    for line in text.splitlines():
+        s = line.strip()
+        m = re.match(r'`{3,}', s)
+        if m and fence is None:
+            fence = m.group(0)
+        elif m and s == m.group(0) and len(s) >= len(fence):
+            fence = None
+        elif fence is None and line.startswith('## Draft'):
+            head = line[3:].strip()
+            rest = head[len('Draft'):].strip().lower()
+            kind = next((k for k in DRAFT_KINDS if rest == k.lower() or rest.startswith(k.lower() + ' (')), None)
+            out.append((head, kind))
+    return out
+
+
+def draft_errors(text, label):
+    """Errors for a ticket's draft sections (agent-review/20, decision 2)."""
+    errors = []
+    drafts = draft_headings(text)
+    if label in READY:
+        for head, _ in drafts:
+            errors.append(f'is {label} but still has a draft heading `## {head}`; rename it at grilling')
+        return errors                                   # a draft beside a real section is already caught above
+    for kind in DRAFT_KINDS:
+        if any(k == kind for _, k in drafts) and section(text, kind) is not None:
+            errors.append(f'has both a `## Draft {kind.lower()}` and a `## {kind}` section; keep one')
+    return errors
 
 
 def strip_parens(s):
@@ -491,6 +530,9 @@ def check(tickets, priority, statuses, spec_keys):
                 bad(f'is {label} but still has a row in PRIORITY.md')
             continue
 
+        for e in draft_errors(text, label):
+            bad(e)
+
         if path not in rows:
             bad('is open but has no row in PRIORITY.md')
         elif rows[path] != label:
@@ -835,6 +877,16 @@ def self_test():
         ('fast lane still needs Decisions',
          _case(lambda t: _fast()(t).replace('## Decisions (grilling, 2026-12-08)', '## Notes')),
          'has no `## Decisions` section'),
+        ('ready with a draft heading left',
+         _case(_swap('## Comments', '## Draft decisions (2026-12-07)\n\n1. Old.\n\n## Comments')),
+         'still has a draft heading `## Draft decisions (2026-12-07)`'),
+        ('open ticket with draft and real Decisions',
+         _case(lambda t: t + '\n## Draft decisions (2026-12-09)\n\n1. X.\n\n## Decisions (grilling, 2026-12-09)\n',
+               'b/issues/02-open.md'), 'has both a `## Draft decisions` and a `## Decisions` section'),
+        ('open ticket with draft and real Expected changes',
+         _case(lambda t: t + '\n## Draft expected changes\n\n```expected\ngolden: none\n```\n\n'
+                             '## Expected changes\n\n```expected\ngolden: none\n```\n', 'b/issues/02-open.md'),
+         'has both a `## Draft expected changes` and a `## Expected changes` section'),
         ('heading inside a fence does not count',
          _case(_swap('## Expected changes\n', '## Effect\n\n````\n## Expected changes\n````\n')),
          'no `## Expected changes` section'),
@@ -880,7 +932,22 @@ def self_test():
         elif len(errs) != 1:
             failed += 1
             print(f'FAIL {name}: expected one error, got {errs}')
-    total = len(cases) + 5 + len(fast_ok)
+    # a drafted, ungrilled ticket passes: a Drafted line, drafts only, an expected fence under the draft heading
+    drafted = GOOD_OPEN.replace('Status: needs-triage\n', 'Status: needs-triage\nDrafted: 2026-12-09\n') + (
+        '\n## Draft decisions (2026-12-09)\n\n1. X.\n\n## Draft expected changes\n\n```expected\ngolden: none\n```\n'
+        '\n## Comments\n')
+    errs = check(*_case(lambda t: drafted, 'b/issues/02-open.md'), statuses, specs)
+    if errs:
+        failed += 1
+        print(f'FAIL drafted ticket: expected a pass, got {errs}')
+    if section(drafted, 'Decisions') is not None or section(drafted, 'Expected changes') is not None:
+        failed += 1
+        print('FAIL a draft heading was read as the real section')
+    errs = check(*_case(_swap('## Comments', '````\n## Draft decisions\n````\n\n## Comments')), statuses, specs)
+    if errs:
+        failed += 1
+        print(f'FAIL draft heading inside a fence: expected a pass, got {errs}')
+    total = len(cases) + 8 + len(fast_ok)
     bf, bn = _batch_self_test(statuses, specs)
     failed, total = failed + bf, total + bn
     print(f'ticket_check self-test: {total - failed} of {total} passed')

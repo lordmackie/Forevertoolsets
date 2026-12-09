@@ -12,7 +12,7 @@ The modeling rules and the "if you change this, do that" list are in `CLAUDE.md`
 The owner's goal (2026-12-08): "the only things that should require my input are grilling and the final merge."
 
 1. Ticket: new work starts as a ticket in `.scratch/` (`docs/agents/issue-tracker.md`).
-2. Grilling with the owner, before any work begins. A fast-lane ticket (`lane: fast` in its Expected changes) skips it: one that cannot touch `site/`, `addon/` or the guard rails and moves no golden case, chart, gear result or page. Post one line ("starting fast-lane ticket X: what it does") and go on; on such a ticket you may add files outside `site/`, `addon/` and the guard rails to `files:` yourself, with a dated Comments line. The test and the guard-rail list are in `docs/agents/issue-tracker.md`.
+2. Grilling with the owner, before any work begins. A fast-lane ticket (`lane: fast` in its Expected changes) skips it: one that cannot touch `site/`, `addon/` or the guard rails and moves no golden case, chart, gear result or page. Post one line ("starting fast-lane ticket X: what it does") and go on; on such a ticket you may add files outside `site/`, `addon/` and the guard rails to `files:` yourself, with a dated Comments line. The test and the guard-rail list are in `docs/agents/issue-tracker.md`. Tickets may be drafted ahead (`## Draft decisions`, status stays `needs-triage`) and grilled together in one message; the rules are in the same file, "Drafting ahead of the grilling".
 3. Implement on the ticket branch, after syncing the clone (below).
 4. Verify (below).
 5. Agent review (below).
