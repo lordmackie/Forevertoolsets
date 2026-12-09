@@ -19,6 +19,7 @@ T6.BASE_HP = 1381
 -- table Paladin.lua passes (the model's BASE_MANA, MELEE_BASE_CRIT, AGI_CRIT, SPELL_CRIT, BASE_DODGE); base dodge is flat
 -- at every level; the crit values stay at level 60
 -- (char_stats scales agility and intellect per 1% crit with the level)
+T6.STAMINA_HEALTH = nil   -- M.stamina_health (health from Stamina), set by apply_level from the same table
 T6.KINGS = 1.10
 T6.DEVOTION = 735
 
@@ -81,7 +82,7 @@ function T6.char_stats(gear, tal, buffs)
     for _, k in ipairs({ "strength", "agility", "stamina", "intellect", "spirit" }) do s[k] = s[k] * T6.KINGS end
   end
   s.strength = s.strength * (1 + tal.str_mult); s.intellect = s.intellect * (1 + tal.int_mult)
-  s.hp = T6.BASE_HP + 20 + (s.stamina - 20) * 10
+  s.hp = T6.BASE_HP + T6.STAMINA_HEALTH(s.stamina)
   s.mana = T6.BASE_MANA + 15 * s.intellect
   s.armor_total = s.armor * (1 + tal.toughness) + 2 * s.agility + iff(buffs, T6.DEVOTION, 0)
   s.defense_skill = 5 * T6.LEVEL + s.defense + tal.defense
@@ -254,6 +255,7 @@ function T6.apply_level(level, R, lin, pal)
   T6.BASE_MELEE_CRIT, T6.AGI_PER_CRIT = pal.BASE_MELEE_CRIT, pal.AGI_PER_CRIT
   T6.BASE_SPELL_CRIT, T6.INT_PER_SCRIT = pal.BASE_SPELL_CRIT, pal.INT_PER_SCRIT
   T6.BASE_DODGE = pal.BASE_DODGE
+  T6.STAMINA_HEALTH = pal.stamina_health
   for k_, t in pairs(T6.TARGETS) do
     for k in pairs(t) do t[k] = nil end
     update(t, O.TARGETS[k_])

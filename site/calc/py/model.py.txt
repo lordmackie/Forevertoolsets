@@ -103,6 +103,12 @@ BASE_DODGE = TABLES['BASE_DODGE']         # class -> base dodge %, flat at every
 RAGE_TAKEN_ARMOR = TABLES['RAGE_TAKEN_ARMOR']   # [attacker level, assumed armor reduction] for rage from hits taken
 SPELL_CRIT = TABLES['SPELL_CRIT']           # class -> (base %, intellect per 1%)
 AMMO_DPS = TABLES['AMMO_DPS']               # Thorium-grade ammunition (Classic)
+HP_PER_STAMINA = TABLES['HP_PER_STAMINA']   # health per Stamina above 20 (Blizzard's Dec 1 hotfix: 15, was 10)
+
+
+def stamina_health(stamina):
+    """Health from Stamina: 1 for each of the first 20 points, HP_PER_STAMINA for each point above 20."""
+    return min(stamina, 20) + HP_PER_STAMINA * max(0, stamina - 20)
 
 
 def lp_alloc(items, budget, gcd_budget=1.0):
@@ -1001,7 +1007,7 @@ def mana_budget(key, s, haste):
     if cls == 'Warlock':
         # Life Tap: (430 + Spirit) health into mana (+20% mana with Improved Life Tap). No heals from others: the Warlock may
         # spend health down to 10% of its maximum, plus Demon Armor's regeneration and its own healing spells.
-        hp = 1414 * lin() + 10 * s['stamina']
+        hp = 1414 * lin() + stamina_health(s['stamina'])
         hp_budget = (0.9 * hp * pool_scale() + 15 / 5 * FIGHT) / FIGHT
         if K('Life Tap', 'warlock'): acts.append(('Life Tap', (430 * R('Life Tap', cls='warlock') + s['spirit']) * (1 + 0.1 * T('Improved Life Tap', 0)), max(1.0, 1.5 / haste), 10.0, 430 + s['spirit']))
     wand = 0.0
@@ -1974,11 +1980,11 @@ def druid(key, tname, tps=False):
 # PALADINS: the detailed models from the Ret and tank builds, fed with the gear finder's gear
 # =====================================================================
 def paladin_consts():
-    """The Paladin's level-60 base mana and crit constants and its base dodge from this module's tables, for
-    ret60/tank60.apply_level."""
+    """The Paladin's level-60 base mana and crit constants, its base dodge and the stamina_health helper from this
+    module, for ret60/tank60.apply_level."""
     return dict(BASE_MANA=BASE_MANA['Paladin'], BASE_MELEE_CRIT=MELEE_BASE_CRIT['Paladin'], AGI_PER_CRIT=AGI_CRIT['Paladin'],
                 BASE_SPELL_CRIT=SPELL_CRIT['Paladin'][0], INT_PER_SCRIT=SPELL_CRIT['Paladin'][1],
-                BASE_DODGE=BASE_DODGE['Paladin'])
+                BASE_DODGE=BASE_DODGE['Paladin'], stamina_health=stamina_health)
 
 
 PALADIN_READS = ('strength', 'agility', 'intellect', 'spirit', 'ap', 'sp', 'mcrit', 'scrit', 'hit', 'haste', 'mp5', 'mana', 'weapon')

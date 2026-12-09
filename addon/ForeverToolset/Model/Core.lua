@@ -98,6 +98,12 @@ M.BASE_DODGE = D.model.BASE_DODGE
 M.RAGE_TAKEN_ARMOR = D.model.RAGE_TAKEN_ARMOR   -- {attacker level, assumed armor reduction} for rage from hits taken
 M.SPELL_CRIT = D.model.SPELL_CRIT
 M.AMMO_DPS = D.model.AMMO_DPS
+M.HP_PER_STAMINA = D.model.HP_PER_STAMINA   -- health per Stamina above 20 (Blizzard's Dec 1 hotfix: 15, was 10)
+
+-- Health from Stamina: 1 for each of the first 20 points, HP_PER_STAMINA for each point above 20
+function M.stamina_health(stamina)
+  return min(stamina, 20) + M.HP_PER_STAMINA * max(0, stamina - 20)
+end
 
 function M.lp_alloc(items, budget, gcd_budget)
   gcd_budget = gcd_budget or 1.0
@@ -455,7 +461,7 @@ function M.mana_budget(key, s, haste)
     avail = avail + (352 * M.cdfrac(300) * b2n(T("Mana Tide Totem")) + 0.02 * pool * FIGHT / 6 * b2n(T("Water Shield")))
   end
   if cls == "Warlock" then
-    local hp = 1414 * M.lin() + 10 * s.stamina
+    local hp = 1414 * M.lin() + M.stamina_health(s.stamina)
     hp_budget = (0.9 * hp * M.pool_scale() + 15 / 5 * FIGHT) / FIGHT
     if M.K("Life Tap", "warlock") then
       acts[#acts + 1] = { "Life Tap", (430 * M.R("Life Tap", nil, "warlock") + s.spirit) * (1 + 0.1 * T("Improved Life Tap", 0)),
