@@ -12,7 +12,7 @@ The modeling rules and the "if you change this, do that" list are in `CLAUDE.md`
 The owner's goal (2026-12-08): "the only things that should require my input are grilling and the final merge."
 
 1. Ticket: new work starts as a ticket in `.scratch/` (`docs/agents/issue-tracker.md`).
-2. Grilling with the owner, before any work begins.
+2. Grilling with the owner, before any work begins. A fast-lane ticket (`lane: fast` in its Expected changes) skips it: one that cannot touch `site/`, `addon/` or the guard rails and moves no golden case, chart, gear result or page. Post one line ("starting fast-lane ticket X: what it does") and go on; on such a ticket you may add files outside `site/`, `addon/` and the guard rails to `files:` yourself, with a dated Comments line. The test and the guard-rail list are in `docs/agents/issue-tracker.md`.
 3. Implement on the ticket branch, after syncing the clone (below).
 4. Verify (below).
 5. Agent review (below).
@@ -31,7 +31,7 @@ The tool and Toolset artifacts are an optional spot check, only when the owner a
 
 - A hook in `.claude/settings.json` runs `tools/verify.py` before any `git commit` (quick mode) and `gh pr create` (full mode), and blocks the command if it fails. Never try to get around it with another spelling of the command.
 - Set the branch's ticket once: `py tools/verify.py --set-ticket <folder>/<NN>`. Stage everything before committing: the hook blocks a commit while tracked files have unstaged changes.
-- If verify reports something out of scope, fix it, or stop and ask the owner to widen the ticket's Expected changes. Never widen it yourself.
+- If verify reports something out of scope, fix it, or stop and ask the owner to widen the ticket's Expected changes. Never widen it yourself, except `files:` on a fast-lane ticket, as above.
 - Paste the report (`.scratch/<folder>/reports/<NN>-verify.md`) into the pull request body, with its `Reviewers:` line.
 - When the page snapshots ran, the report lists the views whose text changed, the screenshots that differ, and the combined-site checks. When the pull request changes page text or pixels, link the contact sheet (`.scratch/<folder>/reports/<NN>-pages/index.html`) in the message that says the checks passed.
 - Also copy the ticket's ```` ```expected ```` fence into the pull request body, unchanged. GitHub has no `.scratch/`, so CI reads the block from there.

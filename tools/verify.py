@@ -59,7 +59,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
-import ticket_check  # noqa: E402  (read_expected, load_spec_keys, MAX_LEVEL)
+import ticket_check  # noqa: E402  (read_expected, load_spec_keys, MAX_LEVEL; the fast-lane test and GUARD_RAILS)
 
 MAX_LEVEL = ticket_check.MAX_LEVEL
 GOLDEN_GZ = 'tools/golden/baseline/outputs.jsonl.gz'
@@ -699,7 +699,10 @@ def verify(full, quiet=False, use_cache=True, ci_body=None):
     lines = [f'verify: FAIL ({mode}). Report: {path}']
     lines += [f'  failed: {r["command"]} (exit {r["exit"]})' for r in results if r['exit']]
     lines += [f'  {e}' for e in scope]
-    if scope and not ci:
+    if scope and not ci and block and block.get('lane') == 'fast':
+        lines.append('  Fast lane: you may add files outside site/, addon/ and the guard rails to `files:` yourself, with a '
+                     'dated line under ## Comments; anything else, stop and ask the owner (docs/agents/issue-tracker.md).')
+    elif scope and not ci:
         lines.append('  If more must move than the ticket allows, stop and ask the owner (docs/agents/issue-tracker.md).')
     return False, '\n'.join(lines)
 
@@ -949,6 +952,30 @@ def self_test():
         elif want is not None and (err is None or want not in err):
             failed += 1
             print(f'FAIL {name}: no error containing "{want}"; got {err or b}')
+    # the fast lane (agent-review/10): a `lane: fast` block that breaks the test fails, locally and in CI
+    lane_bodies = [  # name, files, extra lines, wanted error substring (None = parses)
+        ('fast lane body', 'tools/x.py, docs/*.md', '', None),
+        ('fast lane body with a site file', 'tools/x.py, site/gear/rank.js', '', 'reaches the site or the addon'),
+        ('fast lane body with a guard rail', 'tools/verify.py', '', 'reaches a guard rail'),
+        ('fast lane body with a page', 'docs/*.md', 'pages: calc/*\n', 'needs `pages: none`'),
+        ('fast lane body with gear', 'docs/*.md', '', 'needs `gear: none`'),
+    ]
+    for name, files, extra, want in lane_bodies:
+        checks += 1
+        body = tpl.format(files=files, golden='none', charts='none',
+                          gear='arms-warrior' if 'gear' in name else 'none').replace('\n```', f'\nlane: fast\n{extra}```')
+        try:
+            b, _ = expected_from_body(body, specs)
+            err = None
+        except ValueError as e:
+            b, err = None, str(e)
+        if (want is None) != (err is None) or (want is not None and want not in err) or (b and b['lane'] != 'fast'):
+            failed += 1
+            print(f'FAIL {name}: wanted {want!r}, got {err or b}')
+    checks += 1
+    if not {'tools/verify.py', 'tools/review.py', '.github/**'} <= set(ticket_check.GUARD_RAILS):
+        failed += 1
+        print('FAIL GUARD_RAILS does not list tools/verify.py')
     # the pull-request hook's review check (agent-review/17, decision 10)
     head = 'a' * 40
     okruns = [dict(lens='scope', status='ok'), dict(lens='verify', status='ok')]

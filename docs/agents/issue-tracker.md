@@ -21,6 +21,22 @@ The tickets in `.scratch/` are the owner's todo list. Every new thing to address
 
 Anything found while grilling or working that falls outside the ticket becomes a new ticket and goes through the same steps.
 
+## The fast lane: tickets that cannot change the site
+
+A ticket that cannot move a number or a page skips step 2 (agent-review/10). It is fast lane when its Expected changes block (below) says `lane: fast` and passes this test:
+
+- `golden`, `charts`, `gear` and `pages` are all `none` (or left out);
+- no `files:` glob reaches `site/` or `addon/`;
+- no `files:` glob reaches a guard rail, the files that decide how agents are checked: `.claude/**` (settings, hooks, review agents, skills), `.github/**`, `CLAUDE.md`, `tools/verify.py`, `tools/review.py`, `tools/ticket_check.py`, `tools/regen.py`, `tools/golden/**` and `tools/data/regen_stamp.json`. The list lives once, as `GUARD_RAILS` in `tools/ticket_check.py`.
+
+That leaves `README.md`, `GLOSSARY.md`, `docs/**` and the non-gate scripts in `tools/`. A glob reaches a path if it could match it: `tools/*.py` reaches `tools/verify.py`, and `*.md` reaches `CLAUDE.md`.
+
+- **Marking it.** The agent adds `lane: fast` to the block, writes the `## Decisions` section itself and sets `Status: ready-for-agent`, with no `Grilled:` line. The owner can veto at any time ("grill it"): remove the key and grill the ticket.
+- **Notice.** Before starting, post one line in the thread ("starting fast-lane ticket X: what it does") and go on without waiting. The owner's check is the pull request, where the block CI used sits at the top of the job summary.
+- **Widening.** The agent may add files to `files:` itself if they are outside `site/`, `addon/` and the guard rails, with a dated line under `## Comments` saying what was added and why; the pull request body carries the widened block. Anything else (a site or addon file, a guard rail, any of the four keys) means stop and ask the owner, and the ticket leaves the fast lane and is grilled.
+- **Everything else is unchanged.** Verify, the agent review (`tools/review.py`) and CI run as on any ticket. A fast-lane ticket gets a PRIORITY.md row and is placed by the normal ordering rules; it does not jump the queue for being quick. One the owner asks for directly in chat may go next.
+- **Enforced.** `ticket_check.py` and `verify.py` (local and `--ci`) fail a `lane: fast` block that breaks the test. The normal scope check still fails any changed file outside `files:`.
+
 ## Dependencies
 
 Each open ticket has a `Depends on:` line near the top. It starts with `none`, or with a comma list of the tickets it needs, written `<folder>/<NN>` (for example `model-fixes/13`), never by their PRIORITY.md number, which shifts. Text after a `;` or inside parentheses is free:
@@ -51,6 +67,7 @@ pages: calc/beast-mastery-hunter/L40, calc/beast-mastery-hunter/L60, charts/dps
 - `files`: globs of the hand-edited files that may change, or `none`.
 - `golden` (the golden test cases), `charts` (the DPS Charts rows) and `gear` (the Gear Finder's results): `all`, `none`, or spec keys from `tools/data/classes.json`, each with an optional level (`60`) or level range (`40-60`).
 - `pages` (the page views whose text changes, from `tools/page_snapshot.mjs`): `all`, `none`, or view names. `*` matches any run of characters, `/` included (`calc/*`, `calc/*/L60`), and a name without `*` also covers the views under it (`charts/dps` covers `charts/dps/st`). The views: `calc/<spec key>/L20`, `L40` and `L60` (the Shaman tank is `enhancement-shaman-tank`), `calc/import`, and `charts/dps/st`, `aoe`, `saoe`, `charts/tps/st`, `aoe`, `charts/hps/hps`, `oom`. Screenshots that differ are listed in the report, never failed, so they need no key.
+- `lane`: `fast` for a fast-lane ticket (above); leave it out otherwise.
 - A missing key means nothing in it may move. Unknown keys, unknown spec keys and levels outside 1-60 are errors. Tickets from before `pages` existed have no `pages` line, so no page text may change on them.
 - Generated files that carry an allowed move (chart arrays, stat weights, addon `Data/*.lua`, the golden baseline) are allowed with it and are not listed.
 
@@ -58,7 +75,7 @@ pages: calc/beast-mastery-hunter/L40, calc/beast-mastery-hunter/L60, charts/dps
 
 `.scratch/` is not on GitHub, so the pull request body carries the block too: copy the ticket's ```` ```expected ```` fence into it unchanged, once. The CI check (`.github/workflows/verify.yml`) reads it from there, and fails a pull request with no valid block. Never write a wider block in the body than the ticket has; the owner sees the block CI used at the top of its job summary before merging.
 
-If the work needs more to move than the block allows, stop and ask the owner. Only with the owner's yes, widen the block and add a dated line under `## Comments` saying what was widened and why. Never widen it on your own.
+If the work needs more to move than the block allows, stop and ask the owner. Only with the owner's yes, widen the block and add a dated line under `## Comments` saying what was widened and why. Never widen it on your own, except for `files:` on a fast-lane ticket (above).
 
 ## Checking the tickets
 
@@ -67,7 +84,7 @@ If the work needs more to move than the block allows, stop and ask the owner. On
 - every ticket has a `Status:` line with a value from `triage-labels.md`;
 - an open ticket has a row in PRIORITY.md with the same status, and a valid `Depends on:` line whose refs name real tickets;
 - a `done` or `wontfix` ticket has no row in PRIORITY.md, and every row names an existing ticket file, once;
-- a `ready-for-agent` or `ready-for-human` ticket has a `Grilled:` date, a `## Decisions` section and a valid Expected changes block.
+- a `ready-for-agent` or `ready-for-human` ticket has a `Grilled:` date, a `## Decisions` section and a valid Expected changes block. A fast-lane ticket needs no `Grilled:` line, and its block must pass the fast-lane test.
 
 Run it after editing tickets. `--self-test` checks the script itself on made-up tickets. Without a `.scratch/` folder it does nothing.
 
