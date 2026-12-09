@@ -3,16 +3,23 @@
     python tools/item_refresh.py fetch   [--ids 1,2,...] [--cache DIR]       download tooltips (cached; --force refetches)
     python tools/item_refresh.py compare [--ids ...] [--cache DIR] [--out report.json]
                                                      what Wowhead shows now that our data doesn't (no files change)
-    python tools/item_refresh.py apply   --ids 1,2,... | --all [--cache DIR]
+    python tools/item_refresh.py apply   --ids 1,2,... | --all [--cache DIR] [--req-gone 1,2,...]
                                                      write those items' new values into site/gear/data.json and
                                                      site/calc/items.json (every other byte stays the same) and
                                                      stamp data.json's 'pulled' with today's date
 
-The tooltip API (https://nether.wowhead.com/forever/tooltip/item/<id>) gives each item's item level, required level,
-quality, armor, stats, weapon damage and speed. Those are the fields this script refreshes, in both data.json's items
-and calc's items.json: ilvl, req, statsText, quality, stats, speed (field names: tools/items.py).
-Name, slot, type, source, faction, classes, profession and flags are not refreshed (the tooltip doesn't carry the
-source, and the rest doesn't change with stat patches). New items aren't added; compare lists the IDs it can't find.
+The tooltip API (https://nether.wowhead.com/forever/tooltip/item/<id>) gives each item's name, item level, required
+level, class restriction, quality, armor, stats, weapon damage and speed. Those are the fields this script refreshes,
+in both data.json's items and calc's items.json: name, ilvl, req, mask, statsText, quality, stats, speed (field names:
+tools/items.py). Slot, type, source, faction and profession are not refreshed (the tooltip doesn't carry the source,
+and the rest doesn't change with patches). New items aren't added; compare lists the IDs it can't find.
+
+Required levels: about 2,000 quest rewards have a level from their quest that the tooltip never shows, so a tooltip
+without one doesn't mean it was removed, and such rows keep theirs. A level counts as removed (a hotfix took it away)
+when the tooltip shows none but the copy it replaced did: 'fetch --force' keeps the replaced tooltip as <id>.prev.json
+when Wowhead's changed. For a removal older than the cache, name the items with --req-gone (Blizzard's notes say so).
+A removed level becomes item level - 5, at least 1 and at most 60, marked "(est.)" (flags bit 1), the Gear Finder's
+rule for items without one; a level already marked "(est.)" is kept.
 
 The parser is checked by compare itself: on an item Wowhead hasn't changed, it must rebuild exactly our fields.
 'compare' reports, per item, which fields differ and how, plus a count of items that rebuild exactly.
@@ -24,6 +31,7 @@ import json, os, re, sys, time, urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from items import G, C, copy_to_calc
+from classes import CLASS_BIT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -34,8 +42,8 @@ URL = 'https://nether.wowhead.com/forever/tooltip/item/{}'
 
 # ---------- fetching ----------
 
-def cache_path(cache, iid):
-    return os.path.join(cache, f'{iid}.json')
+def cache_path(cache, iid, prev=False):
+    return os.path.join(cache, f'{iid}.prev.json' if prev else f'{iid}.json')
 
 
 def fetch_one(cache, iid, force=False):
@@ -46,6 +54,8 @@ def fetch_one(cache, iid, force=False):
             req = urllib.request.Request(URL.format(iid), headers={'User-Agent': 'Mozilla/5.0 (item refresh script)'})
             body = urllib.request.urlopen(req, timeout=30).read()
             json.loads(body)                                   # only keep valid JSON
+            if os.path.exists(p) and open(p, 'rb').read() != body:
+                os.replace(p, cache_path(cache, iid, prev=True))  # keep the copy Wowhead replaced (removed levels)
             open(p, 'wb').write(body)
             return 'fetched'
         except urllib.error.HTTPError as e:
@@ -67,11 +77,22 @@ def fetch(ids, cache, force=False, workers=6):
     print(f'{len(ids)} items: {counts}')
 
 
-def load_tooltip(cache, iid):
-    p = cache_path(cache, iid)
+def load_tooltip(cache, iid, prev=False):
+    p = cache_path(cache, iid, prev)
     if not os.path.exists(p): return None
     j = json.load(open(p, encoding='utf-8'))
     return None if j.get('missing') else j
+
+
+def read(cache, iid, gone=()):
+    """The parsed tooltip of one item, with req_gone: Wowhead shows no required level and it had one (in the copy
+    this one replaced, or the item is named in gone). None if it isn't cached."""
+    j = load_tooltip(cache, iid)
+    if j is None: return None
+    p = parse(j)
+    old = load_tooltip(cache, iid, prev=True)
+    p['req_gone'] = p['req'] is None and (iid in gone or (old is not None and '<!--rlvl-->' in old['tooltip']))
+    return p
 
 
 # ---------- parsing a tooltip into our fields ----------
@@ -166,9 +187,16 @@ def strip(html):
 
 
 def parse(j, slot=None):
-    """Our fields from one tooltip: dict(ilvl, req, quality, text, stats, speed, unknown=[lines not understood])."""
+    """Our fields from one tooltip: dict(name, ilvl, req, mask, quality, text, stats, speed, unknown=[lines not
+    understood])."""
     t = j['tooltip']
-    out = dict(quality=j.get('quality'), unknown=[])
+    out = dict(name=j.get('name'), quality=j.get('quality'), unknown=[])
+    out['mask'] = 0                               # no "Classes:" line: every class may use it
+    m = re.search(r'Classes:(.*?)</div>', t)
+    if m:
+        for cls in re.findall(r'>([^<>]+)</a>', m[1]):
+            if cls in CLASS_BIT: out['mask'] |= CLASS_BIT[cls]
+            else: out['unknown'].append('Classes: ' + cls)
     m = re.search(r'<!--ilvl-->(\d+)', t); out['ilvl'] = int(m[1]) if m else None
     m = re.search(r'<!--rlvl-->(\d+)', t); out['req'] = int(m[1]) if m else None
     vals = []                                     # (label, value text)
@@ -277,7 +305,13 @@ def proposal(r, p):
     """Our item row r (data.json) as the tooltip p shows it now: {field index: new value}."""
     new = {G.ilvl: p['ilvl'], G.statsText: p['text'], G.quality: p['quality'],
            G.stats: our_stats(p['stats'], p['dps'], is_ranged(r)), G.speed: p['speed']}
-    if p['req'] is not None and not r[G.needs]: new[G.req] = p['req']       # profession items keep the level from their skill
+    if p['name']: new[G.name] = p['name']
+    new[G.mask] = p['mask']
+    if not r[G.needs]:                                                      # profession items keep the level from their skill
+        if p['req'] is not None: new[G.req] = p['req']
+        elif p.get('req_gone') and not r[G.flags] & 1:                      # a hotfix removed it: estimate it
+            new[G.req] = min(60, max(1, p['ilvl'] - 5))
+            new[G.flags] = r[G.flags] | 1
     return new
 
 
@@ -294,7 +328,8 @@ def classify(r, p):
 
 def describe(r, p):
     new = proposal(r, p)
-    names = {G.ilvl: 'item level', G.req: 'required level', G.quality: 'quality', G.speed: 'speed'}
+    names = {G.name: 'name', G.ilvl: 'item level', G.req: 'required level', G.mask: 'class mask', G.flags: 'flags',
+             G.quality: 'quality', G.speed: 'speed'}
     out = []
     for i, n in names.items():
         old = r[i] if i < len(r) else None
@@ -303,14 +338,13 @@ def describe(r, p):
     return out
 
 
-def compare(D, ids, cache):
+def compare(D, ids, cache, gone=()):
     rows = {}
     for r in D['items']: rows.setdefault(r[G.id], []).append(r)
     res = {'exact': [], 'same': [], 'changed': [], 'review': [], 'missing': []}
     for iid in ids:
-        j = load_tooltip(cache, iid)
-        if j is None: res['missing'].append(iid); continue
-        p = parse(j)
+        p = read(cache, iid, gone)
+        if p is None: res['missing'].append(iid); continue
         for r in rows.get(iid, []):
             c = classify(r, p)
             res[c].append(dict(id=iid, name=r[G.name], diff=describe(r, p), unknown=p['unknown']) if c in ('changed', 'review') else iid)
@@ -324,9 +358,9 @@ def write_calc(rows, path, nl):
         '[' + nl + (',' + nl).join(json.dumps(r, ensure_ascii=False, separators=(',', ':')) for r in rows) + nl + ']' + nl)
 
 
-def apply(D, ids, cache, force=False):
+def apply(D, ids, cache, force=False, gone=()):
     want = set(ids)
-    res = compare(D, sorted(want), cache)
+    res = compare(D, sorted(want), cache, gone)
     ok = {x['id'] for x in res['changed']} | ({x['id'] for x in res['review']} if force else set())
     skipped = sorted(want - ok)
     calc_raw = open(CALC, encoding='utf-8', newline='').read()
@@ -336,7 +370,7 @@ def apply(D, ids, cache, force=False):
     done = 0
     for r in D['items']:
         if r[G.id] not in ok: continue
-        p = parse(load_tooltip(cache, r[G.id]))
+        p = read(cache, r[G.id], gone)
         for i, v in proposal(r, p).items():
             if i == G.speed:                             # the last field, on weapons only
                 del r[G.speed:]
@@ -344,7 +378,9 @@ def apply(D, ids, cache, force=False):
             else:
                 r[i] = v
         c = cmap.get(r[G.id])
-        if c: copy_to_calc(r, c)
+        if c:
+            copy_to_calc(r, c)
+            c[C.name], c[C.mask], c[C.flags] = r[G.name], r[G.mask], r[G.flags]
         done += 1
     import datetime
     D['pulled'] = f"{D['pulled'].split(';')[0]}; item stats checked against Wowhead {datetime.date.today().isoformat()}"
@@ -382,9 +418,10 @@ def main(argv):
         if opt('--out'): json.dump(res, open(opt('--out'), 'w', encoding='utf-8'), indent=1)
         return
     if cmd == 'apply':
-        if '--all' in args: ids = [x['id'] for x in compare(D, all_ids, cache)['changed']]
+        gone = {int(x) for x in opt('--req-gone').split(',')} if opt('--req-gone') else set()
+        if '--all' in args: ids = [x['id'] for x in compare(D, all_ids, cache, gone)['changed']]
         elif not opt('--ids'): sys.exit('apply needs --ids or --all')
-        return apply(D, ids, cache, force='--force' in args)
+        return apply(D, ids, cache, force='--force' in args, gone=gone)
 
 
 if __name__ == '__main__':
