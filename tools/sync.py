@@ -3,7 +3,7 @@
     py tools/sync.py              # fetch --prune, fast-forward main, delete merged local branches, print what it did
     py tools/sync.py --dry-run    # touch nothing (no fetch either): print what it would do from the last fetch
 
-Run it at the start of every ticket and once the owner says a pull request merged (ticket agent-review/07).
+Run it at the start of every ticket and once the pull request shows merged (tickets agent-review/07 and 13).
 Several threads share one clone, so it never switches branches and never makes a merge commit.
 
 main:
