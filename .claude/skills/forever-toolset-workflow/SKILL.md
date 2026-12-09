@@ -47,7 +47,6 @@ Ready tickets on different specs that rewrite the same generated files can share
 - A confirmed finding that contradicts the ticket's Decisions, its Expected changes or CLAUDE.md: fix it and run `review.py` once more on the fixed commit, without asking. One you judge intended (the change is what the ticket wants): stop and send the owner the finding with a choice, waive or fix.
 - Still confirmed after the second review: stop and ask the owner to waive it or to ask for a third review (`--owner-asked`). At most two reviews per ticket without the owner.
 - Only the owner waives: `py tools/review.py --waive F1 --reason "..."` or `--waive-failed --reason "..."`, which need the owner's tap. Never waive, and never edit a review report by hand. A waiver holds for that commit's report only.
-
 - When you tell the owner the pull request's checks all passed, add one line: "Agent review: N unsettled, N confirmed, N waived", linking the review report, and list the unsettled findings.
 - After the merge, fill in the ticket's row in `.scratch/agent-review/review-log.md` and point the ticket's Comments line to it. Missed findings: "none named" unless the owner says otherwise. If the owner later says which findings were real or what was missed, update the row.
 
