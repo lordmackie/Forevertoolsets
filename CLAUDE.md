@@ -53,6 +53,7 @@ python tools/regen.py                 # every generated output, with its gates; 
 python tools/regen.py --check         # fails, naming the stage, if anything generated is out of date
 python tools/verify.py                # every gate plus the ticket's scope check; a hook runs it before each PR
 python tools/review.py                # agent reviewers and a verifier on the committed branch, before the PR; confirmed findings block it
+python tools/pr_body.py               # the PR body, to a file, from the ticket and both reports; pass it to gh with --body-file
 python tools/sync.py                  # fetch, fast-forward main, delete merged local branches; at the start of a ticket and after a merge
 ```
 

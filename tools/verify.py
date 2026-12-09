@@ -4,6 +4,7 @@
     py tools/verify.py                                # quick mode: a fast check while working
     py tools/verify.py --full                         # full mode: the same with regen.py --check --deep (before a PR)
     py tools/verify.py --self-test                    # the scope check on made-up diffs and tickets; never reads .scratch/
+    py tools/pr_body.py                               # the pull request body, to a file, for gh's --body-file (agent-review/14)
     python tools/verify.py --ci                       # CI (.github/workflows/verify.yml): full mode, block from the PR body
 
 CI mode (ticket agent-review/04) reads the Expected changes block from the pull request body in $PR_BODY (one
@@ -16,10 +17,13 @@ The pull request hook (.claude/settings.json, .claude/hooks/verify_gate.sh) runs
 (full mode), and blocks the command when verify fails or anything is uncommitted. Agents never bypass it. Commits are
 not gated (ticket agent-review/12): local commits on a ticket branch are free checkpoints. The hook also needs a tools/review.py report (ticket agent-review/06) for the current commit, and blocks while that report has
 a confirmed finding or a failed or incomplete review the owner has not waived (ticket agent-review/17).
+The hook also requires the body as a file (`--body-file`, ticket agent-review/14) holding exactly one ```expected fence
+equal to the ticket's block (the combined block for a batch); `--body` or no body file is blocked. A `gh pr edit` that
+sets the body gets that fence check only, not a full verify: CI reruns on the push. Other `gh pr edit` calls pass.
 
 Gates, in order (all run; any failure fails verify):
   py tools/ticket_check.py, regen.py --check (--deep in full mode), golden.py check, sync_check.py (tools/sync.py on
-  throwaway repositories, ticket agent-review/07), run_golden.lua (Lua port against
+  throwaway repositories, ticket agent-review/07), pr_body.py --self-test (agent-review/14), run_golden.lua (Lua port against
   the golden baseline), node classes_check.mjs, item_fields_check.mjs and addon_test.mjs, gear_rank_check.py
   when rank.js, gear_rank.py or data.json changed, and node page_snapshot.mjs (ticket agent-review/05): always on
   CI, locally only when site/ or the snapshot tool's inputs changed (PAGE_INPUTS). Its exit code is the integration
@@ -410,7 +414,8 @@ def gate_commands(full, changed, ci=False, pages=None):
     cmds += [('python tools/regen.py --check' + (' --deep' if full else ''),
               [py, 'tools/regen.py', '--check'] + (['--deep'] if full else []), None),
              ('python tools/golden/golden.py check', [py, 'tools/golden/golden.py', 'check'], None),
-             ('python tools/sync_check.py', [py, 'tools/sync_check.py'], None)]           # agent-review/07
+             ('python tools/sync_check.py', [py, 'tools/sync_check.py'], None),           # agent-review/07
+             ('python tools/pr_body.py --self-test', [py, 'tools/pr_body.py', '--self-test'], None)]   # agent-review/14
     try:
         lua = regen.lua()
         env['LUA'] = lua
@@ -583,7 +588,7 @@ def write_report(ref, rep):
     if rep.get('ci'):
         L += ['Expected changes, from the pull request body:', '', '~~~', rep['expected'] or '(no valid block)', '~~~', '']
     elif rep.get('batch'):
-        L += [f'Batch of {", ".join(rep["batch"])}. Its combined Expected changes, to copy into the pull request body:',
+        L += [f'Batch of {", ".join(rep["batch"])}. Its combined Expected changes, which tools/pr_body.py puts in the pull request body:',
               '', '~~~', rep['expected'], '~~~', '']
     L += [
          f'- Result: **{"PASS" if rep["pass"] else "FAIL"}** ({rep["mode"]} mode, {rep["when"]})',
@@ -720,12 +725,70 @@ def verify(full, quiet=False, use_cache=True, ci_body=None):
 # (cached when the tree already passed). Commits are not gated (ticket agent-review/12).
 PR_CREATE = re.compile(r'\bgh(?:\.exe)?\b.*?\bpr\s+create\b', re.I)
 
+# agent-review/14: a `gh pr edit` that sets the body (--body-file, -F, --body, -b) gets the fence check only. The flags
+# are matched case-sensitively: `gh pr create -f` is --fill.
+PR_EDIT = re.compile(r'\bgh(?:\.exe)?\b.*?\bpr\s+edit\b', re.I)
+BODY_FLAG = re.compile(r'(?:^|\s)(?:--body(?:-file)?|-[bF])(?=[\s=]|$)')
+BODY_FILE = re.compile(r'(?:^|\s)(?:--body-file|-F)(?:=|\s+)(?:"([^"]*)"|\'([^\']*)\'|(\S+))')
+BODY_TEXT = re.compile(r'(?:^|\s)(?:--body|-b)(?=[\s=]|$)')
+
 
 def hook_mode(command):
-    """'full' for gh pr create, None for anything else."""
+    """'full' for gh pr create, 'body' for a gh pr edit that sets the body, None for anything else."""
     if PR_CREATE.search(command or ''):
         return 'full'
+    m = PR_EDIT.search(command or '')
+    if m and BODY_FLAG.search(command[m.end():]):
+        return 'body'
     return None
+
+
+def body_file(command):
+    """(path, None) for the command's --body-file, or (None, why the command is blocked)."""
+    if BODY_TEXT.search(command):
+        return None, ('the body is given with --body. Write it with `py tools/pr_body.py` and pass the file with '
+                      '--body-file')
+    files = [next(g for g in m.groups() if g is not None) for m in BODY_FILE.finditer(command)]
+    if not files:
+        return None, 'there is no --body-file. Write the body with `py tools/pr_body.py` and pass it with --body-file'
+    if len(files) > 1 or files[0] in ('', '-') or '$' in files[0]:
+        return None, f'--body-file must name one file by its path (got {", ".join(files) or "nothing"})'
+    return files[0], None
+
+
+def body_problem(body, block, spec_keys):
+    """Why this pull request body does not carry the ticket's block (one ```expected fence, equal to it), or None."""
+    try:
+        got, _ = expected_from_body(body, spec_keys)
+    except ValueError as e:
+        return str(e)
+    if got != block:
+        return ('the body\'s ```expected fence differs from the ticket\'s block. The ticket has:\n'
+                + ticket_check.render_block(block) + '\nthe body has:\n' + ticket_check.render_block(got))
+    return None
+
+
+def body_check(command, cwd):
+    """The hook's body check (agent-review/14): the message that blocks the command, or None."""
+    path, why = body_file(command)
+    if why:
+        return f'verify hook: {why}.'
+    full = path if os.path.isabs(path) else os.path.join(cwd, path)
+    try:
+        body = open(full, encoding='utf-8').read()
+    except OSError as e:
+        return f'verify hook: cannot read the body file {path}: {e.strerror}.'
+    b = branch()
+    tpath = ticket_path(ticket_ref(b))
+    if not tpath:
+        return f'verify hook: no ticket is set for branch {b or "(detached HEAD)"}, so the body cannot be checked.'
+    spec_keys = ticket_check.load_spec_keys()
+    try:
+        block = ticket_check.read_expected(tpath, spec_keys)
+    except ValueError as e:
+        return f'verify hook: the ticket has no valid Expected changes block: {e}'
+    problem = body_problem(body, block, spec_keys)
+    return f'verify hook: {path}: {problem}' if problem else None
 
 
 def hook():
@@ -748,6 +811,13 @@ def hook():
         env = dict(os.environ, VERIFY_HOOK_DELEGATED='1')
         rc = subprocess.run([sys.executable, other, '--hook'], input=json.dumps(data), text=True, env=env).returncode
         return 0 if rc == 0 else 2
+    problem = body_check(command, cwd)
+    if problem:
+        print(problem, file=sys.stderr)
+        return 2
+    if mode == 'body':
+        print('verify hook: the body file carries the ticket\'s Expected changes block')
+        return 0
     if mode == 'full' and subprocess.run(['git', 'diff', '--quiet', 'HEAD'], cwd=ROOT).returncode:
         print('verify hook: there are uncommitted changes. Commit or stash them before opening a pull request.',
               file=sys.stderr)
@@ -899,7 +969,11 @@ def self_test():
              ('git --git-dir .git commit', None), ('git.exe commit -m x', None), ('git push -u origin b', None),
              ('& "C:\\Program Files\\Git\\cmd\\git.exe" commit -m x', None), ('gh -R owner/repo pr create', 'full'),
              ('gh.exe pr create --fill', 'full'), ('git log -5', None), ('gh pr view 3', None),
-             ('git status', None), ('git commit && gh pr create', 'full')]
+             ('git status', None), ('git commit && gh pr create', 'full'),
+             ('gh pr edit 3 --add-assignee me', None), ('gh pr edit 3 --body-file b.md', 'body'),
+             ('gh pr edit 3 -F b.md', 'body'), ('gh pr edit 3 --body x', 'body'), ('gh pr edit 3 -b x', 'body'),
+             ('gh pr edit 3 --title t', None), ('gh pr edit 3 --add-reviewer x -F=b.md', 'body'),
+             ('gh pr edit 3 --title "a -b c"', 'body')]
     for cmd, want in hooks:
         checks += 1
         if hook_mode(cmd) != want:
