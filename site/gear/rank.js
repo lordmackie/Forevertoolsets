@@ -113,6 +113,14 @@
     }
     return out;
   }
+  // the rows where two items are worn, and each unique-equipped item's group (data.json 'unique': {group: [item ids]}),
+  // as {item id: group}. A character can wear only one item of a group.
+  const PAIR_ROWS=['Rings','Trinkets'];
+  function uniqueOf(D){
+    const m={};
+    for(const [g,ids] of Object.entries(D.unique||{})) for(const id of ids) m[id]=g;
+    return m;
+  }
   // an item's score in one row: its stats times the weights; room: that row's room per capped stat (none: plain weights)
   function score(it,W,room){
     const st=it[F.stats]; let s=0;
@@ -229,11 +237,19 @@
       const keepOrder = r==='Weapon' && (ohMode==='dual' || sims.length);
       ordered[r]=keepOrder ? pools[r] : pools[r].sort(byScore);
     }
+    // ---- unique-equipped groups: you wear #1 and #2 of Rings and Trinkets, so #2 must be wearable with #1 ----
+    const grp=uniqueOf(D);
+    for(const r of PAIR_ROWS){
+      const o=ordered[r], g=o.length>1 && grp[o[0][1][F.id]];
+      if(!g || grp[o[1][1][F.id]]!==g) continue;
+      const j=o.findIndex((x,k)=>k>1 && grp[x[1][F.id]]!==g);  // the best item outside #1's group moves up to #2
+      if(j>1) o.splice(1,0,o.splice(j,1)[0]);
+    }
     return {S,W,cap,room,tiers,usedType,anyArmor,usable,ohMode,weaponNotes,rows:ordered};
   }
 
-  const api={F,CLASS_BIT,MELEE,RANGED_OK,RELIC,SHIELD,DUAL,DUAL_SPECS,TWOHAND_SPECS,PAIR_OR_2H,ARMOR,ARMOR_ROWS,ROWS,
-    armorOK,armorTiers,freeArmor,rowsFor,weightsAt,capAt,roomAt,score,rankRows};
+  const api={F,CLASS_BIT,MELEE,RANGED_OK,RELIC,SHIELD,DUAL,DUAL_SPECS,TWOHAND_SPECS,PAIR_OR_2H,ARMOR,ARMOR_ROWS,ROWS,PAIR_ROWS,
+    uniqueOf,armorOK,armorTiers,freeArmor,rowsFor,weightsAt,capAt,roomAt,score,rankRows};
   root.GearRank=api;
   if(typeof module==='object'&&module.exports) module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

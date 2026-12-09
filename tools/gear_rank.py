@@ -20,6 +20,13 @@ ARMOR_ROWS = ['Head', 'Shoulder', 'Chest', 'Wrist', 'Hands', 'Waist', 'Legs', 'F
 ROWS = ['Head', 'Neck', 'Shoulder', 'Back', 'Chest', 'Wrist', 'Hands', 'Waist', 'Legs', 'Feet', 'Rings', 'Trinkets',
         'Weapon', 'Off Hand', 'Ranged']
 ONE = ('One-Hand', 'Main Hand', 'Off Hand (Weapon)')
+PAIR_ROWS = ['Rings', 'Trinkets']                  # the rows where two items are worn
+
+
+def unique_of(D):
+    """Each unique-equipped item's group (data.json 'unique': {group: [item ids]}), as {item id: group}. A character can
+    wear only one item of a group (rank.js uniqueOf)."""
+    return {i: g for g, ids in (D.get('unique') or {}).items() for i in ids}
 
 
 def rows_for(it, S, L):
@@ -229,6 +236,13 @@ def rank_rows(D, key, L, fac=0, incl_no_src=False, use_wsim=True, keep_armor=Fal
     for r in ROWS:
         keep = r == 'Weapon' and (oh_mode == 'dual' or bool(sims))
         ordered[r] = pools[r] if keep else _by_score(pools[r])
+    # ---- unique-equipped groups: you wear #1 and #2 of Rings and Trinkets, so #2 must be wearable with #1 ----
+    grp = unique_of(D)
+    for r in PAIR_ROWS:
+        o = ordered[r]; g = len(o) > 1 and grp.get(o[0][1][G.id])
+        if not g or grp.get(o[1][1][G.id]) != g: continue
+        j = next((k for k, x in enumerate(o) if k > 1 and grp.get(x[1][G.id]) != g), -1)   # the best item outside #1's group moves up to #2
+        if j > 1: o.insert(1, o.pop(j))
     return dict(S=S, W=W, cap=cap, room=room, tiers=tiers, usedType=used_type, anyArmor=any_armor, usable=usable, ohMode=oh_mode, weaponNotes=notes, rows=ordered)
 
 
