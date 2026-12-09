@@ -17,13 +17,14 @@ The owner's goal (2026-12-08): "the only things that should require my input are
 4. Verify (below).
 5. Agent review (below).
 6. Pull request: commit, push the ticket branch and open the pull request without asking, and say what will change on the live site. CI runs on it (below).
-7. The owner merges. Never merge: the merge is the deploy.
+7. The owner merges, by pressing Merge on the pull request on GitHub; the button offers merge commits only (squash and rebase merging are off, 2026-12-09). The merge is the deploy, so never merge on your own. Run `gh pr merge` only when the owner asks for it in the chat; it keeps its Allow tap. Never use `--admin` or auto-merge.
+8. After the merge, sync and close the ticket without being asked (below, "After the pull request opens").
 
 The tool and Toolset artifacts are an optional spot check, only when the owner asks. Never offer one on a schedule. A spot check publishes the branch's site to the Toolset artifact only, unless the owner names a tool artifact. How to publish is in `references/artifacts.md`; read it only for a spot check.
 
 ## Sync the clone at the start of a ticket and after a merge
 
-- Run `py tools/sync.py` before branching for a new ticket, and again once the owner says a pull request merged. It fetches with `--prune`, fast-forwards `main` without switching branches, and deletes local branches that are merged (or squash-merged, confirmed by `gh`). It prints what it removed, what it kept and why, and where `main` moved. `--dry-run` only prints.
+- Run `py tools/sync.py` before branching for a new ticket, and again once the pull request shows merged. It fetches with `--prune`, fast-forwards `main` without switching branches, and deletes local branches that are merged (or squash-merged, confirmed by `gh`). It prints what it removed, what it kept and why, and where `main` moved. `--dry-run` only prints.
 - It never deletes `main`, the current branch, a branch checked out in a worktree, a branch with an open pull request, or one with commits not in `main`. If it says `main` was not updated, read why before branching.
 - GitHub deletes the head branch when a pull request merges ("Automatically delete head branches" is on), so remote branches need no cleanup.
 
@@ -50,7 +51,14 @@ Ready tickets on different specs that rewrite the same generated files can share
 - Only the owner waives: `py tools/review.py --waive F1 --reason "..."` or `--waive-failed --reason "..."`, which need the owner's tap. Never waive, and never edit a review report by hand. A waiver holds for that commit's report only.
 - Copy the report's "Agent review" section into the pull request body. It lists waived findings under "Waived" with their reasons, and the unsettled findings.
 - When you tell the owner the pull request's checks all passed, add one line: "Agent review: N unsettled, N confirmed, N waived", linking the review report, and list the unsettled findings.
-- After the owner says which findings were real and what was missed, fill in the ticket's row in `.scratch/agent-review/review-log.md` and point the ticket's Comments line to it.
+- After the merge, fill in the ticket's row in `.scratch/agent-review/review-log.md` and point the ticket's Comments line to it. Missed findings: "none named" unless the owner says otherwise. If the owner later says which findings were real or what was missed, update the row.
+
+## After the pull request opens
+
+- **Checks watch.** Right after `gh pr create`, start one background `gh pr checks <n> --watch`, so the thread wakes when the checks end. Report a failed check right away.
+- **Ready message.** Once every check is green, send one message: the pull request link, what changes on the live site (or "no site change"), and the review line (number of review rounds, any waivers, and the "Agent review:" line above). No ready message goes out until the checks are green.
+- **Merge watch.** Then keep a background watch on the pull request until it is merged or closed: `gh pr view <n> --json state` about once a minute. The owner saying "merged" in the chat also works. If it is closed without being merged, tell the owner and leave the ticket open.
+- **Closing the ticket.** Once it shows merged, without being asked: run `py tools/sync.py`; set the ticket's `Status:` to `done (PR #N, merged <date>)` and take its row out of `.scratch/PRIORITY.md` (a done ticket has no row there); add its review-log row (above); then send the owner a one-line note that it is done.
 
 ## CI and the rule on `main`
 
