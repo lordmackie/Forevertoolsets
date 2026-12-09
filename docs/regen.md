@@ -48,7 +48,7 @@ A run without `--refactor` rewrites `tools/golden/ref/` from the current Python 
 | Command | What it does |
 |---|---|
 | `py tools/verify.py --set-ticket <folder>/<NN>` | Once per branch: the ticket the branch works on, stored in the local git setting `branch.<name>.ticket` (never committed). With none set, verify fails and says so. |
-| `py tools/verify.py` | Quick mode: `ticket_check.py`, `regen.py --check`, `golden.py check`, `run_golden.lua`, `classes_check`, `item_fields_check`, `addon_test`, `gear_rank_check.py` when `rank.js`, `gear_rank.py` or `data.json` changed, and the page snapshots when `site/` or their own inputs changed (below). Then the scope check. About a minute, plus about 25 s for the page snapshots. |
+| `py tools/verify.py` | Quick mode: `ticket_check.py`, `regen.py --check`, `golden.py check`, `talents_check.py`, `run_golden.lua`, `classes_check`, `item_fields_check`, `addon_test`, `gear_rank_check.py` when `rank.js`, `gear_rank.py` or `data.json` changed, and the page snapshots when `site/` or their own inputs changed (below). Then the scope check. About a minute, plus about 25 s for the page snapshots. |
 | `py tools/verify.py --full` | The same with `regen.py --check --deep`. |
 | `py tools/verify.py --self-test` | The scope check on made-up diffs and tickets. Never touches `.scratch/`. |
 | `py tools/pr_body.py` | Writes the pull request body to `.scratch/<folder>/reports/<NN>-pr-body.md` (below). `--self-test` is one of verify's gates. |
@@ -176,5 +176,6 @@ Shadow mode ended with agent-review/17, after three reviewed tickets in a row wi
 
 - `node tools/addon_test.mjs`: the addon's lists equal the site's for every spec, level and faction; the FTS1 export decodes with the site's decoder.
 - `node tools/classes_check.mjs`: class and spec tables in JS and Lua equal `tools/data/classes.json`.
+- `py tools/talents_check.py`: every talent the Python model, the Lua model and `tools/chart_builds.py` name exists in `site/calc/talents.json`, and chart-build ranks are within its max rank. A talent renamed or removed in the trees must change in the model and the chart builds in the same ticket.
 - `node tools/item_fields_check.mjs`: item field names in JS equal `tools/data/item_fields.json`; every row has a valid length.
 - `node tools/gear_snapshot.mjs > before.json` before touching the Gear Finder page, then diff a second run. The output must be identical.
