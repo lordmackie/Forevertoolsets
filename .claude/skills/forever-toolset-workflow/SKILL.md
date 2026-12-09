@@ -1,19 +1,25 @@
 ---
 name: forever-toolset-workflow
-description: The gated review-and-publish steps for the WoW Forever Toolset — tool artifact, owner's review, Toolset artifact, owner's review, then GitHub (which deploys the public site). Use this before committing, pushing, merging or publishing anything in this repo, when publishing to a claude.ai artifact, when editing the README, and whenever the user says "publish", "push", "merge" or "deploy".
+description: The review-and-publish flow for the WoW Forever Toolset — ticket, grilling, verify, agent review, pull request, then the owner's merge (which deploys the public site). Use this before committing, pushing, merging or publishing anything in this repo, when publishing to a claude.ai artifact, when editing the README, and whenever the user says "publish", "push", "merge" or "deploy".
 ---
 
 # Forever Toolset: review and publishing
 
 The modeling rules and the "if you change this, do that" list are in `CLAUDE.md`. This skill is the publishing procedure.
 
-## The steps (gated: wait for the go-ahead at every step)
+## The steps
 
-The owner's rule, in their words: "We make a change → Push to the tools artifact → I check and review → Push to the toolset → I check and review → Push to github and vercel. Don't move to the next step until I give the go ahead."
+The owner's goal (2026-12-08): "the only things that should require my input are grilling and the final merge."
 
-1. Change one tool's private claude.ai artifact (Gear Finder, Build Calculator or DPS Charts). Wait for the owner's review.
-2. Merge it into the **Toolset** artifact, which has one tab per tool and is the private version of the final website. Wait for the owner's review.
-3. Commit, push the ticket branch and open the draft pull request without asking once verify passes, and say what will change on the live site. Never merge: the merge is the owner's.
+1. Ticket: new work starts as a ticket in `.scratch/` (`docs/agents/issue-tracker.md`).
+2. Grilling with the owner, before any work begins.
+3. Implement on the ticket branch, after syncing the clone (below).
+4. Verify (below).
+5. Agent review (below).
+6. Pull request: commit, push the ticket branch and open the pull request without asking, and say what will change on the live site. CI runs on it (below).
+7. The owner merges. Never merge: the merge is the deploy.
+
+The tool and Toolset artifacts are an optional spot check, only when the owner asks. Never offer one on a schedule. A spot check publishes the branch's site to the Toolset artifact only, unless the owner names a tool artifact. How to publish is in `references/artifacts.md`; read it only for a spot check.
 
 ## Sync the clone at the start of a ticket and after a merge
 
@@ -27,7 +33,7 @@ The owner's rule, in their words: "We make a change → Push to the tools artifa
 - Set the branch's ticket once: `py tools/verify.py --set-ticket <folder>/<NN>`. Stage everything before committing: the hook blocks a commit while tracked files have unstaged changes.
 - If verify reports something out of scope, fix it, or stop and ask the owner to widen the ticket's Expected changes. Never widen it yourself.
 - Paste the report (`.scratch/<folder>/reports/<NN>-verify.md`) into the pull request body, with its `Reviewers:` line.
-- When the page snapshots ran, the report lists the views whose text changed, the screenshots that differ, and the combined-site checks. Point the owner to the contact sheet (`.scratch/<folder>/reports/<NN>-pages/index.html`) at the steps 1 and 2 reviews. Steps 1 and 2 stay separate artifact reviews for now: after three tickets in a row where the owner's artifact review found nothing the report missed, a small follow-up ticket merges them into one look at changed views.
+- When the page snapshots ran, the report lists the views whose text changed, the screenshots that differ, and the combined-site checks. When the pull request changes page text or pixels, link the contact sheet (`.scratch/<folder>/reports/<NN>-pages/index.html`) in the message that says the checks passed.
 - Also copy the ticket's ```` ```expected ```` fence into the pull request body, unchanged. GitHub has no `.scratch/`, so CI reads the block from there.
 
 ## Agent review, after verify and before the pull request
@@ -48,25 +54,12 @@ The owner's rule, in their words: "We make a change → Push to the tools artifa
 - In an emergency the owner turns the ruleset off in GitHub's Settings page, then back on. Never do that for them, and never use `gh pr merge --admin`.
 - Every `gh api` call on rulesets or branch protection needs the owner's tap (the `ask` list in `.claude/settings.json`). Say what it will change before asking.
 
-Rules around the steps:
+## Rules around the flow
 
-- Never update a tool artifact and the Toolset in the same step.
-- Exception: a change to how the tools interact inside the Toolset may skip the tool artifact and go straight to the Toolset, but only after presenting it to the owner and getting approval for the exception.
-- New tools start as their own independent artifact, then get merged into the Toolset.
-- **Nothing goes to GitHub or Vercel until the owner says so.** Pushing to the deploy branch (`main`, Vercel project `wow-gear-finder`, domain `forevertoolsets.vercel.app`) deploys the public site immediately. Merging a pull request into that branch also deploys.
-- When step 3 goes through a branch and a pull request, merging it is the deploy and needs the same go-ahead. GitHub only allows the merge once the `verify` check is green.
+- Ticket branches are pushed and pull requests opened without asking; `main` changes only when the owner merges a pull request. Pushing to the deploy branch (`main`, Vercel project `wow-gear-finder`, domain `forevertoolsets.vercel.app`) deploys the public site immediately. Merging a pull request into that branch also deploys.
+- The merge is the deploy and is always the owner's. GitHub only allows it once the `verify` check is green.
+- A new tool starts as a ticket and a folder under `site/`, like any change. The owner may still ask for an artifact of it.
 - There is one public link only (forevertoolsets). The site's header and browser-tab title read "WoW Forever Toolset"; the private artifact names stay unchanged.
-
-## Publishing with the claude-artifacts tools
-
-- The working tree has CRLF line endings (git autocrlf). Publish LF copies made in a scratch folder.
-- Run `list_files` on the artifact first and publish only changed files (compare sha256 of the LF copies). Remove files the site no longer has.
-- The standalone Gear Finder artifact serves its icon sprite as `icons.jpg`; the site and the Toolset use `../calc/item-icons.jpg`. Swap that path in the Gear Finder artifact's copy of `index.html`.
-- The Toolset's root `index.html` keeps the artifact's own title ("Toolset"). Leave it unless the shell page itself changed.
-
-## Without artifacts
-
-Make the change locally, let the owner review it (for example `python3 -m http.server -d site 8000`), then commit, push the ticket branch and open the draft pull request without asking once verify passes. Never merge: the merge is the owner's.
 
 ## README
 
