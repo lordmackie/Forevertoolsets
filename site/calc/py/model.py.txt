@@ -1421,6 +1421,9 @@ def priest(key, tname):
     # averaged over the build-up (one Shadow spell landing about every 2 s, so 5 stacks after 5 / (chance x 0.5) seconds)
     sw_ramp = 5 / (T('Shadow Weaving') / 3 * 0.5) if T('Shadow Weaving') else 0
     sw = 0.15 * (1 - sw_ramp / (2 * FIGHT)) if T('Shadow Weaving') else 0
+    # Shadow Weaving is a debuff on each target: in an AoE pull the other elites take only their own Shadow Word: Pain, so at most
+    # one stack, applied by that cast with the talent's chance (its ticks then get the 3%)
+    sw_one = 0.03 * (T('Shadow Weaving') / 3) if T('Shadow Weaving') else 0
     sh_mult = 1 + 0.02 * T('Darkness', 0) + (0.10 if T('Shadowform') else 0) + sw + pi
     sh_cm = 2.0 if T('Shadowform') else 1.5
     twin = 0.01 * T('Twin Disciplines', 0)
@@ -1428,6 +1431,7 @@ def priest(key, tname):
     h_c = c + 0.01 * T('Holy Specialization', 0)
     swp_dur = 18 + 3 * T('Improved Shadow Word: Pain', 0)
     swp = (762 * R('Shadow Word: Pain') * swp_dur / 18 + 1.0 * swp_dur / 18 * sp_sh) * (sh_mult + twin) * spell_mult(t, hit_sh, c, sh_cm)[0]
+    swp_o = (762 * R('Shadow Word: Pain') * swp_dur / 18 + 1.0 * swp_dur / 18 * sp_sh) * (sh_mult - sw + sw_one + twin) * spell_mult(t, hit_sh, c, sh_cm)[0]   # on another elite
     mb_cd = 8 - 0.5 * T('Improved Mind Blast', 0)
     mb = (498 * R('Mind Blast') + 0.428 * sp_sh) * sh_mult * spell_mult(t, hit_sh, c, sh_cm)[0]
     swd = (460.5 * R('Shadow Word: Death') + 0.428 * sp_sh) * (sh_mult + twin) * spell_mult(t, hit_sh, c, sh_cm)[0]
@@ -1446,7 +1450,7 @@ def priest(key, tname):
             ent = [mk('Shadow Word: Pain', 'dot', swp, 1.5, dur=swp_dur), mk('Devouring Plague', 'cd', dp, 1.5, cd=24),
                    mk('Mind Blast', 'cd', mb, 1.5, cd=mb_cd), mk('Shadow Word: Death', 'cd', swd, 1.5, cd=18), mk('Mind Flay', 'fill', mf, 3.0)]
         else:
-            ent = [mk('Shadow Word: Pain x4', 'dot', 4 * swp, 6.0, dur=swp_dur), mk('Devouring Plague', 'cd', dp, 1.5, cd=24),
+            ent = [mk('Shadow Word: Pain x4', 'dot', swp + 3 * swp_o, 6.0, dur=swp_dur), mk('Devouring Plague', 'cd', dp, 1.5, cd=24),
                    mk('Mind Blast', 'cd', mb, 1.5, cd=mb_cd), mk('Shadow Word: Death', 'cd', swd, 1.5, cd=18), mk('Mind Flay', 'fill', mf, 3.0)]
     else:
         mb_h = (498 * R('Mind Blast') + 0.428 * sp_sh) * (1 + pi) * spell_mult(t, s['hit'], c)[0]
