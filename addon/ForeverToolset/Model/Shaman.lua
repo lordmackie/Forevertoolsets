@@ -32,14 +32,14 @@ local function shaman_melee(s, base_agi, air, rockbiter)
 end
 
 -- The Shaman's stats step (see M.stats and Python's shaman_stats): Mana Spring Totem, Strength of Earth Totem for
--- Enhancement; Ancestral Knowledge; hit (Tidal Focus), spell power (Mental Quickness; sp: Nature), spell crit. tps given
+-- Enhancement; Ancestral Knowledge; spell hit (Tidal Focus, Maelstrom Weapon), spell power (Mental Quickness; sp: Nature), spell crit. tps given
 -- (the sheet): Enhancement's melee stats with Grace of Air once learned, Rockbiter Weapon for threat or before Windfury
 local function shaman_stats(key, buffs, tps)
   if buffs == nil then buffs = true end
   local s = M.char(key); local T = M.Tget(s.tal)
   if truthy(T("Ancestral Knowledge")) then s.intellect = s.intellect * (1 + 0.02 * T("Ancestral Knowledge")) end
   if buffs then s.mp5 = s.mp5 + 25 * R("Mana Spring Totem", "cost", "shaman") * (1 + 0.05 * T("Restorative Totems", 0)) end
-  local hit = s.hit + T("Tidal Focus", 0)
+  local hit = s.hit + T("Tidal Focus", 0) + max(0, 2 * T("Maelstrom Weapon", 0) - 1)   -- Maelstrom Weapon: +1/3/5/7/9% spell hit (Dec 7)
   local sp = M.spell_power(s, "nature") + 0.15 * T("Mental Quickness", 0) * s.intellect
   local sp_f = M.spell_power(s, "fire") + 0.15 * T("Mental Quickness", 0) * s.intellect
   local v = { hit = hit, sp = sp, sp_f = sp_f, scrit = M.spell_crit(s, T("Thundering Strikes", 0)), reads = M.CASTER_READS }
@@ -71,6 +71,8 @@ local function shaman(key, tname, tps)
   local lo = 0.5 * 0.1 * T("Lightning Overload", 0)
   local lb_ct = 2.5 - 0.5 * T("Elemental Alacrity", 0) / 3
   local lb_c = c + 0.05 * T("Call of Thunder", 0)
+  local cot = iff(truthy(T("Call of Thunder")), 0.5, 1.0)                -- Call of Thunder: Bolt and Chain Lightning cost half (Dec 7)
+  local lb_cost, cl_cost = M.COST["Lightning Bolt"] * cot, M.COST["Chain Lightning"] * cot
   local lb = (363.5 * R("Lightning Bolt") + 0.714 * sp) * (1 + conc) * (1 + lo) * (M.spell_mult(t, hit, lb_c, cm))
   local lb_dr = { "shaman", "Lightning Bolt", 363.5, 0.714 * sp, (1 + conc) * (1 + lo) * (M.spell_mult(t, hit, lb_c, cm)), M.LV }
   local cl1 = (523.5 * R("Chain Lightning") + 0.714 * sp) * (1 + conc) * (1 + lo) * (M.spell_mult(t, hit, lb_c, cm))
@@ -86,25 +88,25 @@ local function shaman(key, tname, tps)
   local mag_dur = 20 + 10 * T("Trial by Fire", 0)
   local magma = (73 * R("Magma Totem", "cost") + 0.033 * sp_f) * mag_dur / 2 * 4 * (1 + cof) * (M.spell_mult(t, hit, c, cm))
   local nova1, magma1 = nova / 4 * b2n(K("Fire Nova")), magma / 4 * b2n(K("Magma Totem"))
-  -- Lightning Mastery: 15 s of faster Lightning Bolt and Chain Lightning off cooldown (3 min assumed)
-  local lm_u = iff(truthy(T("Lightning Mastery")), M.up(15, 180), 0.0)
+  -- Lightning Mastery: 15 s of faster Lightning Bolt and Chain Lightning off cooldown (2 min, Dec 7)
+  local lm_u = iff(truthy(T("Lightning Mastery")), M.up(15, 120), 0.0)
   local lm_ent = {}
   local lm_entry
   if truthy(lm_u) then
     local lb_lm_ct, cl_lm_ct = max(lb_ct - 0.5, 1.5), max(lb_ct, 1.5)
     lm_entry = function(cl_dmg)
       if cl_dmg / cl_lm_ct > lb / lb_lm_ct then
-        return mk("Chain Lightning (Lightning Mastery)", "rate", cl_dmg, cl_lm_ct, { rate = lm_u * haste / cl_lm_ct })
+        return mk("Chain Lightning (Lightning Mastery)", "rate", cl_dmg, cl_lm_ct, { rate = lm_u * haste / cl_lm_ct, cost = cl_cost })
       end
-      return mk("Lightning Bolt (Lightning Mastery)", "rate", lb, lb_lm_ct, { rate = lm_u * haste / lb_lm_ct })
+      return mk("Lightning Bolt (Lightning Mastery)", "rate", lb, lb_lm_ct, { rate = lm_u * haste / lb_lm_ct, cost = lb_cost })
     end
   end
   if key ~= "enhancement-shaman" then
     if n == 1 then
       if truthy(lm_u) then lm_ent = { lm_entry(cl1) } end
       local ent = Py.concat({ mk("Flame Shock", "dot", fs, 1.5, { dur = max(fs_dur, shock_cd) }), mk("Earth Shock", "cd", es, 1.5, { cd = shock_cd * 2 }),
-        mk("Fire Nova", "cd", nova1, 1.5, { cd = nova_cd }), mk("Chain Lightning", "cd", cl1, lb_ct, { cd = 6 }),
-        mk("Lightning Bolt", "fill", lb, lb_ct, { dr = lb_dr }) }, lm_ent)
+        mk("Fire Nova", "cd", nova1, 1.5, { cd = nova_cd }), mk("Chain Lightning", "cd", cl1, lb_ct, { cd = 6, cost = cl_cost }),
+        mk("Lightning Bolt", "fill", lb, lb_ct, { dr = lb_dr, cost = lb_cost }) }, lm_ent)
       -- fire totem: Searing Totem, or Magma Totem on the one target - whichever does more
       local v, share = M.rot_mana(key, s, ent, haste, M.cost_mult(key, T), 170 / 55)
       v, share = v + searing, with(share, "Searing Totem", searing)
@@ -114,7 +116,7 @@ local function shaman(key, tname, tps)
     end
     local cl = cl1 * (1 + 0.7 + 0.49)
     local ent = { mk("Magma Totem", "dot", magma, 1.5, { dur = mag_dur }), mk("Fire Nova", "cd", nova, 1.5, { cd = nova_cd }),
-      mk("Chain Lightning", "cd", cl, lb_ct, { cd = 6 }), mk("Lightning Bolt", "fill", lb, lb_ct, { dr = lb_dr }) }
+      mk("Chain Lightning", "cd", cl, lb_ct, { cd = 6, cost = cl_cost }), mk("Lightning Bolt", "fill", lb, lb_ct, { dr = lb_dr, cost = lb_cost }) }
     if truthy(lm_u) then ent[#ent + 1] = lm_entry(cl) end
     return M.rot_mana(key, s, ent, haste, M.cost_mult(key, T))
   end
@@ -163,7 +165,9 @@ local function shaman(key, tname, tps)
       local hits = swings * Mt.land_w + wf_rate * 2 * Mt.land_w
       if truthy(T("Maelstrom Weapon")) then
         local stacks = hits * spd * (5 + T("Maelstrom Weapon")) / 60
-        Py.set(br, "Lightning Bolt (Maelstrom)", stacks / 5 * lb)
+        -- free, instant Bolt at 5 stacks: +3/6/9/12/15% a stack by rank (Dec 7), so +15% x rank, added to Concussion
+        local lb_mw = (363.5 * R("Lightning Bolt") + 0.714 * sp) * (1 + conc + 0.15 * T("Maelstrom Weapon")) * (1 + lo) * (M.spell_mult(t, hit, lb_c, cm))
+        Py.set(br, "Lightning Bolt (Maelstrom)", stacks / 5 * lb_mw)
       end
       local fire_dps
       if fire == "searing" then fire_dps = searing

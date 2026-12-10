@@ -1601,14 +1601,14 @@ def shaman_melee(s, base_agi, air, rockbiter):
 
 def shaman_stats(key, buffs=True, tps=None):
     """The Shaman's stats step (see stats()): Mana Spring Totem, and for Enhancement Strength of Earth Totem;
-    Ancestral Knowledge; hit (Tidal Focus), spell power (Mental Quickness; sp: Nature), spell crit (Thundering Strikes).
+    Ancestral Knowledge; spell hit (Tidal Focus, Maelstrom Weapon), spell power (Mental Quickness; sp: Nature), spell crit (Thundering Strikes).
     Enhancement's melee stats depend on the totems and imbue the rotation picks per fight (shaman_melee): with tps given
     (the sheet: True for the tank's threat rotation) they are added as Grace of Air once learned, Rockbiter Weapon for
     threat or before Windfury Weapon."""
     s = char(key); T = s['tal'].get
     if T('Ancestral Knowledge'): s['intellect'] *= 1 + 0.02 * T('Ancestral Knowledge')
     if buffs: s['mp5'] += 25 * R('Mana Spring Totem', 'cost', 'shaman') * (1 + 0.05 * T('Restorative Totems', 0))    # Mana Spring Totem (10 mana / 2 s)
-    hit = s['hit'] + T('Tidal Focus', 0)
+    hit = s['hit'] + T('Tidal Focus', 0) + max(0, 2 * T('Maelstrom Weapon', 0) - 1)      # Maelstrom Weapon: +1/3/5/7/9% spell hit (Dec 7)
     sp = spell_power(s, 'nature') + 0.15 * T('Mental Quickness', 0) * s['intellect']
     sp_f = spell_power(s, 'fire') + 0.15 * T('Mental Quickness', 0) * s['intellect']
     v = dict(hit=hit, sp=sp, sp_f=sp_f, scrit=spell_crit(s, T('Thundering Strikes', 0)), reads=CASTER_READS)
@@ -1636,6 +1636,8 @@ def shaman(key, tname, tps=False):
     lo = 0.5 * 0.1 * T('Lightning Overload', 0)
     lb_ct = 2.5 - 0.5 * T('Elemental Alacrity', 0) / 3
     lb_c = c + 0.05 * T('Call of Thunder', 0)
+    cot = 0.5 if T('Call of Thunder') else 1.0                                  # Call of Thunder: Lightning Bolt and Chain Lightning cost half (Dec 7)
+    lb_cost, cl_cost = COST['Lightning Bolt'] * cot, COST['Chain Lightning'] * cot
     lb = (363.5 * R('Lightning Bolt') + 0.714 * sp) * (1 + conc) * (1 + lo) * spell_mult(t, hit, lb_c, cm)[0]
     lb_dr = ('shaman', 'Lightning Bolt', 363.5, 0.714 * sp, (1 + conc) * (1 + lo) * spell_mult(t, hit, lb_c, cm)[0], LV)
     cl1 = (523.5 * R('Chain Lightning') + 0.714 * sp) * (1 + conc) * (1 + lo) * spell_mult(t, hit, lb_c, cm)[0]
@@ -1650,29 +1652,29 @@ def shaman(key, tname, tps=False):
     mag_dur = 20 + 10 * T('Trial by Fire', 0)                                   # Trial by Fire: +20 s at 2/2
     magma = (73 * R('Magma Totem', 'cost') + 0.033 * sp_f) * mag_dur / 2 * 4 * (1 + cof) * spell_mult(t, hit, c, cm)[0]   # a pulse every 2 s, 4 targets
     nova1, magma1 = nova / 4 * K('Fire Nova'), magma / 4 * K('Magma Totem')          # on a single target
-    # Lightning Mastery (talent): 15 s of Lightning Bolt 0.5 s faster and Chain Lightning off cooldown; its cooldown is
-    # not on Wowhead, so assumed 3 min like Classic's Elemental Mastery. The better of the two fills the window.
-    lm_u = up(15, 180) if T('Lightning Mastery') else 0.0
+    # Lightning Mastery (talent): 15 s of Lightning Bolt 0.5 s faster and Chain Lightning off cooldown; 2 min cooldown
+    # (Blizzard's Dec 7 hotfix notes; was 3 min). The better of the two fills the window.
+    lm_u = up(15, 120) if T('Lightning Mastery') else 0.0
     lm_ent = []
     if lm_u:
         lb_lm_ct, cl_lm_ct = max(lb_ct - 0.5, 1.5), max(lb_ct, 1.5)
         def lm_entry(cl_dmg):
             if cl_dmg / cl_lm_ct > lb / lb_lm_ct:
-                return mk('Chain Lightning (Lightning Mastery)', 'rate', cl_dmg, cl_lm_ct, rate=lm_u * haste / cl_lm_ct)
-            return mk('Lightning Bolt (Lightning Mastery)', 'rate', lb, lb_lm_ct, rate=lm_u * haste / lb_lm_ct)
+                return mk('Chain Lightning (Lightning Mastery)', 'rate', cl_dmg, cl_lm_ct, rate=lm_u * haste / cl_lm_ct, cost=cl_cost)
+            return mk('Lightning Bolt (Lightning Mastery)', 'rate', lb, lb_lm_ct, rate=lm_u * haste / lb_lm_ct, cost=lb_cost)
     if key != 'enhancement-shaman':
         if n == 1:
             if lm_u: lm_ent = [lm_entry(cl1)]
             ent = [mk('Flame Shock', 'dot', fs, 1.5, dur=max(fs_dur, shock_cd)), mk('Earth Shock', 'cd', es, 1.5, cd=shock_cd * 2),
-                   mk('Fire Nova', 'cd', nova1, 1.5, cd=nova_cd), mk('Chain Lightning', 'cd', cl1, lb_ct, cd=6), mk('Lightning Bolt', 'fill', lb, lb_ct, dr=lb_dr)] + lm_ent
+                   mk('Fire Nova', 'cd', nova1, 1.5, cd=nova_cd), mk('Chain Lightning', 'cd', cl1, lb_ct, cd=6, cost=cl_cost), mk('Lightning Bolt', 'fill', lb, lb_ct, dr=lb_dr, cost=lb_cost)] + lm_ent
             # fire totem: Searing Totem, or Magma Totem on the one target - whichever does more
             v, share = rot_mana(key, s, ent, haste, cost_mult(key, T), extra_mps=170 / 55)
             v, share = v + searing, dict(share, **{"Searing Totem": searing})
             v2, share2 = rot_mana(key, s, ent + [mk('Magma Totem', 'dot', magma1, 1.5, dur=mag_dur)], haste, cost_mult(key, T))
             return (v, share) if v >= v2 else (v2, share2)
         cl = cl1 * (1 + 0.7 + 0.49)
-        ent = [mk('Magma Totem', 'dot', magma, 1.5, dur=mag_dur), mk('Fire Nova', 'cd', nova, 1.5, cd=nova_cd), mk('Chain Lightning', 'cd', cl, lb_ct, cd=6),
-               mk('Lightning Bolt', 'fill', lb, lb_ct, dr=lb_dr)] + ([lm_entry(cl)] if lm_u else [])
+        ent = [mk('Magma Totem', 'dot', magma, 1.5, dur=mag_dur), mk('Fire Nova', 'cd', nova, 1.5, cd=nova_cd), mk('Chain Lightning', 'cd', cl, lb_ct, cd=6, cost=cl_cost),
+               mk('Lightning Bolt', 'fill', lb, lb_ct, dr=lb_dr, cost=lb_cost)] + ([lm_entry(cl)] if lm_u else [])
         v, share = rot_mana(key, s, ent, haste, cost_mult(key, T))
         return v, share
     # ---- Enhancement ----
@@ -1717,7 +1719,10 @@ def shaman(key, tname, tps=False):
         hits = swings * M.land_w + wf_rate * 2 * M.land_w
         if T('Maelstrom Weapon'):
             stacks = hits * spd * (5 + T('Maelstrom Weapon')) / 60          # 6/7/8/9/10 procs a minute by rank (Nov 12)
-            br['Lightning Bolt (Maelstrom)'] = stacks / 5 * lb
+            # a free, instant Bolt at 5 stacks: +3/6/9/12/15% damage a stack by rank (Dec 7), so +15% x rank, added to
+            # Concussion. Read from the tooltip; the in-game check (+75% at 5/5, or +15% flat) is pending.
+            lb_mw = (363.5 * R('Lightning Bolt') + 0.714 * sp) * (1 + conc + 0.15 * T('Maelstrom Weapon')) * (1 + lo) * spell_mult(t, hit, lb_c, cm)[0]
+            br['Lightning Bolt (Maelstrom)'] = stacks / 5 * lb_mw
         fire_dps = {'searing': searing, 'magma': (magma if n > 1 else magma1) / mag_dur, 'flametongue': 0, 'none': 0}[fire]
         fire_mps = {'searing': 170 / 55, 'magma': 650 / mag_dur, 'flametongue': 275 / 300, 'none': 0}[fire] * (R(TOTEM[fire], 'cost') if fire != 'none' else 0)
         if fire_dps: br[fire.capitalize() + ' Totem'] = fire_dps
