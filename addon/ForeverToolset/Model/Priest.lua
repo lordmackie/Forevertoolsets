@@ -30,7 +30,17 @@ local function priest(key, tname)
   local pi = iff(truthy(T("Power Infusion")), 0.20 * M.up(15, 180), 0)
   local hit_sh = v.hit_sh
   local hit_h = v.hit_h
-  local sh_mult = 1 + 0.02 * T("Darkness", 0) + iff(truthy(T("Shadowform")), 0.10, 0) + iff(T("Shadow Weaving") == 3, 0.10, 0) + pi
+  -- Shadow Weaving (Blizzard's notes, Dec 7: 3% a stack, was 2%; Forever: 3 ranks, 33/67/100% chance, 5 stacks): +15% at 5 stacks,
+  -- averaged over the build-up (one Shadow spell landing about every 2 s, so 5 stacks after 5 / (chance x 0.5) seconds)
+  local sw_ramp, sw = 0, 0
+  if truthy(T("Shadow Weaving")) then
+    sw_ramp = 5 / (T("Shadow Weaving") / 3 * 0.5)
+    sw = 0.15 * (1 - sw_ramp / (2 * M.FIGHT))
+  end
+  -- Shadow Weaving is a debuff on each target: in an AoE pull the other elites take only their own Shadow Word: Pain, so at most
+  -- one stack, applied by that cast with the talent's chance (its ticks then get the 3%)
+  local sw_one = iff(truthy(T("Shadow Weaving")), 0.03 * (T("Shadow Weaving", 0) / 3), 0)
+  local sh_mult = 1 + 0.02 * T("Darkness", 0) + iff(truthy(T("Shadowform")), 0.10, 0) + sw + pi
   local sh_cm = iff(truthy(T("Shadowform")), 2.0, 1.5)
   local twin = 0.01 * T("Twin Disciplines", 0)
   local h_mult = 1 + 0.025 * T("Searing Light", 0) + pi
@@ -38,11 +48,13 @@ local function priest(key, tname)
   local swp_dur = 18 + 3 * T("Improved Shadow Word: Pain", 0)
   local sm_sh = M.spell_mult(t, hit_sh, c, sh_cm)
   local swp = (762 * R("Shadow Word: Pain") * swp_dur / 18 + 1.0 * swp_dur / 18 * sp_sh) * (sh_mult + twin) * sm_sh
+  local swp_o = (762 * R("Shadow Word: Pain") * swp_dur / 18 + 1.0 * swp_dur / 18 * sp_sh) * (sh_mult - sw + sw_one + twin) * sm_sh   -- on another elite
   local mb_cd = 8 - 0.5 * T("Improved Mind Blast", 0)
   local mb = (498 * R("Mind Blast") + 0.428 * sp_sh) * sh_mult * sm_sh
   local swd = (460.5 * R("Shadow Word: Death") + 0.428 * sp_sh) * (sh_mult + twin) * sm_sh
   local dp = (848 * R("Devouring Plague") + 0.8 * sp_sh) * (sh_mult + twin) * sm_sh
-  local imf = iff(T("Improved Mind Flay") == 2, (1 + 1.2 + 1.44) / 3, 1)
+  -- Improved Mind Flay (Blizzard's notes, Dec 7: 18/25% a subsequent tick, was 10/20%; Wowhead's spell tooltip still shows 20%): ticks compound
+  local imf = iff(T("Improved Mind Flay") == 2, (1 + 1.25 + 1.25 ^ 2) / 3, iff(T("Improved Mind Flay") == 1, (1 + 1.18 + 1.18 ^ 2) / 3, 1))
   local mf = (390 * R("Mind Flay", nil, nil, true) + 0.45 * sp_sh) * imf
     * iff(truthy(T("Mind Flay")) or truthy(R("Mind Flay", "avail")), 1, 0) * sh_mult * sm_sh
   local df = 0.1 * T("Divine Fury", 0)
@@ -59,7 +71,7 @@ local function priest(key, tname)
       ent = { mk("Shadow Word: Pain", "dot", swp, 1.5, { dur = swp_dur }), mk("Devouring Plague", "cd", dp, 1.5, { cd = 24 }),
         mk("Mind Blast", "cd", mb, 1.5, { cd = mb_cd }), mk("Shadow Word: Death", "cd", swd, 1.5, { cd = 18 }), mk("Mind Flay", "fill", mf, 3.0) }
     else
-      ent = { mk("Shadow Word: Pain x4", "dot", 4 * swp, 6.0, { dur = swp_dur }), mk("Devouring Plague", "cd", dp, 1.5, { cd = 24 }),
+      ent = { mk("Shadow Word: Pain x4", "dot", swp + 3 * swp_o, 6.0, { dur = swp_dur }), mk("Devouring Plague", "cd", dp, 1.5, { cd = 24 }),
         mk("Mind Blast", "cd", mb, 1.5, { cd = mb_cd }), mk("Shadow Word: Death", "cd", swd, 1.5, { cd = 18 }), mk("Mind Flay", "fill", mf, 3.0) }
     end
   else
