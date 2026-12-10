@@ -5,8 +5,9 @@
                                                      what Wowhead shows now that our data doesn't (no files change)
     python tools/item_refresh.py apply   --ids 1,2,... | --all [--cache DIR] [--req-gone 1,2,...]
                                                      write those items' new values into site/gear/data.json and
-                                                     site/calc/items.json (every other byte stays the same) and
-                                                     with --all, stamp data.json's 'pulled' with today's date
+                                                     site/calc/items.json (every other byte stays the same), and
+                                                     their unique-equipped groups into data.json; with --all,
+                                                     stamp data.json's 'pulled' with today's date
                                                      (--ids checks only those items, so it leaves the stamp)
 
 The tooltip API (https://nether.wowhead.com/forever/tooltip/item/<id>) gives each item's name, item level, required
@@ -14,6 +15,12 @@ level, class restriction, quality, armor, stats, weapon damage and speed. Those 
 in both data.json's items and calc's items.json: name, ilvl, req, mask, statsText, quality, stats, speed (field names:
 tools/items.py). Slot, type, source, faction and profession are not refreshed (the tooltip doesn't carry the source,
 and the rest doesn't change with patches). New items aren't added; compare lists the IDs it can't find.
+
+Unique-equipped groups: a ring's or trinket's "Unique-Equipped: <group> (1)" line goes into data.json's top-level
+'unique' map ({group: [item ids]}). A character wears one item of a group, so the Gear Finder never shows two of them
+as the #1 and #2 rings or trinkets (rank.js). compare lists the items whose group differs, and apply writes them. A
+group that allows more than one item is not modeled and is left out. Plain "Unique" (one copy of that item) is not a
+group.
 
 Required levels: about 2,000 quest rewards have a level from their quest that the tooltip never shows, so a tooltip
 without one doesn't mean it was removed, and such rows keep theirs. A level counts as removed (a hotfix took it away)
@@ -199,6 +206,9 @@ def parse(j, slot=None):
     t = j['tooltip']
     out = dict(name=j.get('name'), quality=j.get('quality'), unknown=[])
     out['mask'] = 0                               # no "Classes:" line: every class may use it
+    m = re.search(r'Unique-Equipped: ([^<(]+?) \((\d+)\)', t)      # a unique-equipped group (plain "Unique" is not one)
+    out['unique'] = m[1] if m and m[2] == '1' else None
+    if m and m[2] != '1': out['unknown'].append(f'Unique-Equipped: {m[1]} ({m[2]})')
     m = re.search(r'Classes:(.*?)</div>', t)
     if m:
         for cls in re.findall(r'>([^<>]+)</a>', m[1]):
@@ -345,13 +355,24 @@ def describe(r, p):
     return out
 
 
+PAIRED = ('Finger', 'Trinket')                   # the slots worn twice: only their unique-equipped groups are kept
+
+
+def unique_map(D):
+    """data.json's unique-equipped groups as {item id: group}."""
+    return {i: g for g, its in (D.get('unique') or {}).items() for i in its}
+
+
 def compare(D, ids, cache, gone=()):
     rows = {}
     for r in D['items']: rows.setdefault(r[G.id], []).append(r)
-    res = {'exact': [], 'same': [], 'changed': [], 'review': [], 'missing': []}
+    res = {'exact': [], 'same': [], 'changed': [], 'review': [], 'missing': [], 'unique': []}
+    grp = unique_map(D)
     for iid in ids:
         p = read(cache, iid, gone)
         if p is None: res['missing'].append(iid); continue
+        if iid in rows and rows[iid][0][G.equip] in PAIRED and p['unique'] != grp.get(iid):
+            res['unique'].append(dict(id=iid, name=rows[iid][0][G.name], old=grp.get(iid), new=p['unique']))
         for r in rows.get(iid, []):
             c = classify(r, p)
             res[c].append(dict(id=iid, name=r[G.name], diff=describe(r, p), unknown=p['unknown']) if c in ('changed', 'review') else iid)
@@ -365,7 +386,24 @@ def write_calc(rows, path, nl):
         '[' + nl + (',' + nl).join(json.dumps(r, ensure_ascii=False, separators=(',', ':')) for r in rows) + nl + ']' + nl)
 
 
-def apply(D, ids, cache, force=False, gone=(), stamp=False):
+def set_unique(D, ids, cache):
+    """Write the tooltips' unique-equipped groups of these items into D['unique'] ({group: [ids]}, both sorted).
+    Returns how many items' groups changed."""
+    grp, have, changed = unique_map(D), {r[G.id] for r in D['items'] if r[G.equip] in PAIRED}, 0
+    for iid in ids:
+        p = read(cache, iid)
+        if p is None or iid not in have or p['unique'] == grp.get(iid): continue
+        if p['unique']: grp[iid] = p['unique']
+        else: del grp[iid]
+        changed += 1
+    out = {}
+    for i, g in grp.items(): out.setdefault(g, []).append(i)
+    if out or 'unique' in D: D['unique'] = {g: sorted(out[g]) for g in sorted(out)}
+    return changed
+
+
+def apply(D, ids, cache, force=False, gone=(), stamp=False, uniq_ids=None):
+    """Write the changed rows among ids, and the unique-equipped groups of uniq_ids (default: ids)."""
     want = set(ids)
     res = compare(D, sorted(want), cache, gone)
     ok = {x['id'] for x in res['changed']} | ({x['id'] for x in res['review']} if force else set())
@@ -389,6 +427,7 @@ def apply(D, ids, cache, force=False, gone=(), stamp=False):
             copy_to_calc(r, c)
             c[C.name], c[C.mask], c[C.flags] = r[G.name], r[G.mask], r[G.flags]
         done += 1
+    nu = set_unique(D, sorted(want if uniq_ids is None else set(uniq_ids)), cache)
     import datetime
     if stamp:                                            # every item was compared: the whole list is checked today
         D['pulled'] = f"{D['pulled'].split(';')[0]}; item stats checked against Wowhead {datetime.date.today().isoformat()}"
@@ -396,7 +435,8 @@ def apply(D, ids, cache, force=False, gone=(), stamp=False):
     open(GEAR, 'w', encoding='utf-8', newline='').write(json.dumps(D, ensure_ascii=True, separators=(',', ':')) +
                                                           ('\n' if gear_raw.endswith('\n') else ''))
     write_calc(calc, CALC, nl)
-    print(f'updated {done} item rows ({len(ok)} items) in site/gear/data.json and site/calc/items.json')
+    print(f'updated {done} item rows ({len(ok)} items) in site/gear/data.json and site/calc/items.json, '
+          f'and the unique-equipped group of {nu} items')
     if skipped: print(f'not changed (exact, same meaning, review without --force, or not found): {skipped[:30]}'
                       f'{" ..." if len(skipped) > 30 else ""}')
 
@@ -419,6 +459,8 @@ def main(argv):
         print(f"{len(ids)} items: {len(res['exact'])} rows exact, {len(res['same'])} the same in another form, "
               f"{len(res['changed'])} changed on Wowhead, {len(res['review'])} to read by hand, "
               f"{len(res['missing'])} not in the cache")
+        print(f"{len(res['unique'])} items whose unique-equipped group differs (apply writes them)")
+        for x in res['unique']: print(f"  {x['id']} {x['name']}: {x['old']} -> {x['new']}")
         for k in ('changed', 'review'):
             print(f'\n{k}:')
             for x in res[k]:
@@ -428,9 +470,10 @@ def main(argv):
         if opt('--out'): json.dump(res, open(opt('--out'), 'w', encoding='utf-8'), indent=1)
         return
     if cmd == 'apply':
-        if '--all' in args: ids = [x['id'] for x in compare(D, all_ids, cache, gone)['changed']]
+        uniq_ids = None                                    # --ids: those items' groups; --all: every item's
+        if '--all' in args: ids, uniq_ids = [x['id'] for x in compare(D, all_ids, cache, gone)['changed']], all_ids
         elif not opt('--ids'): sys.exit('apply needs --ids or --all')
-        return apply(D, ids, cache, force='--force' in args, gone=gone, stamp='--all' in args)
+        return apply(D, ids, cache, force='--force' in args, gone=gone, stamp='--all' in args, uniq_ids=uniq_ids)
 
 
 if __name__ == '__main__':
