@@ -114,6 +114,7 @@ local function rogue(key, tname, _snd, expose)
   local dp_on = has_oh and K("Deadly Poison") and p_chance > 0
   local dp_tick = (124 * R("Deadly Poison") + 0.009 * ap) / 12
   local oh_land = haste_bf / oh.speed * Mt.land_w
+  local bf_w = iff(n > 1, bf, 0)
   local dm_cost = 25 - refund
   local dm_b, dm_p
   if M.LV >= 60 then dm_b, dm_p = 156, 245 elseif M.LV >= 56 then dm_b, dm_p = 138, 217
@@ -160,7 +161,7 @@ local function rogue(key, tname, _snd, expose)
         local ip = hits * p_chance * ip_hit * p_mult
         Py.set(parts, "Instant Poison", ip)
         if dp_on then
-          local a = (oh_land + 1 / shank_cd + iff(bname == "Mutilate", b, 0.0)) * p_chance
+          local a = (oh_land + (1 / shank_cd + iff(bname == "Mutilate", b, 0.0)) * Mt.land_y) * p_chance
           local q = 1 - math.exp(-12 * a)
           local m = 1 / a - 12 * (1 - q) / q
           local xs = {}
@@ -168,7 +169,7 @@ local function rogue(key, tname, _snd, expose)
           local stacks = Py.sum(xs)
           local dp = dp_tick * stacks * p_mult
           local ip2 = (hits - oh_land - 1 / shank_cd) * p_chance * ip_hit * p_mult
-          if ip2 + dp > ip then
+          if (1 + bf_w) * ip2 + dp > (1 + bf_w) * ip then
             Py.set(parts, "Instant Poison", ip2)
             Py.set(parts, "Deadly Poison", dp)
           end

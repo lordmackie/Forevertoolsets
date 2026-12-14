@@ -698,10 +698,12 @@ def rogue(key, tname, _snd=True, expose=False):
     p_mult = (1 + 0.04 * T('Vile Poisons', 0) + venom) * pm                 # Vile Poisons and Venom cover both poisons
     # Deadly Poison on the off hand, Instant Poison on the main hand, kept where it does more than Instant on both hands.
     # Wowhead Forever: ranks I-V 32/48/76/96/124 a stack over 12 s (ranks.json), already with the Dec 7 +35%; stacks to 5.
-    # 0.009 of attack power per application, spread over its 12 s (launch tuning doubled Classic's 0.0045).
+    # 0.009 of attack power per application, spread over its 12 s: from conquestcapped's Forever poison guide (launch tuning
+    # doubled Classic's 0.0045), a third-party source; no Blizzard note or Wowhead value found.
     dp_on = has_oh and K('Deadly Poison') and p_chance > 0
     dp_tick = (124 * R('Deadly Poison') + 0.009 * ap) / 12                  # damage per second of one stack
     oh_land = haste_bf / oh['speed'] * M.land_w                              # landed off-hand white swings per second
+    bf_w = bf if n > 1 else 0                                                # Blade Flurry copies Instant Poison, not Deadly
     dm_cost = 25 - refund
     # Death Mark's cap by rank, base and per point (Wowhead Forever: the talent, then levels 48, 56, 60)
     dm_b, dm_p = (156, 245) if LV >= 60 else (138, 217) if LV >= 56 else (98, 158) if LV >= 48 else (63, 102)
@@ -762,13 +764,13 @@ def rogue(key, tname, _snd=True, expose=False):
                 # as random arrivals. The stack falls off when 12 s pass without one, so j or more stacks are up while the
                 # last j applications came less than 12 s apart (chance q^j), after they had time to build up (j gaps
                 # of m s each, out of the fight). The average over the fight matches a simulation of it.
-                a = (oh_land + 1 / shank_cd + (b if bname == 'Mutilate' else 0.0)) * p_chance
+                a = (oh_land + (1 / shank_cd + (b if bname == 'Mutilate' else 0.0)) * M.land_y) * p_chance
                 q = 1 - math.exp(-12 * a)                                    # chance of a next application within 12 s
                 m = 1 / a - 12 * (1 - q) / q                                 # the average gap when it is within 12 s
                 stacks = sum(q ** j * max(0.0, 1 - j * m / FIGHT) for j in range(1, 6))   # average stacks over the fight
                 dp = dp_tick * stacks * p_mult
                 ip2 = (hits - oh_land - 1 / shank_cd) * p_chance * ip_hit * p_mult   # Instant Poison on the main hand only
-                if ip2 + dp > ip:
+                if (1 + bf_w) * ip2 + dp > (1 + bf_w) * ip:
                     parts['Instant Poison'] = ip2
                     parts['Deadly Poison'] = dp
             if dm:
