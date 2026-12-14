@@ -704,8 +704,9 @@ def rogue(key, tname, _snd=True, expose=False):
     # Garrote within 7 s needs no Stealth). Serrated Blades +30% Rupture; Hemorrhage on the target +40% to both (Dec 7 notes).
     # Death Mark stores Rupture and Garrote damage at twice the rate (talent tooltip).
     rup_dur = 16.0
-    rup_base = (551.2 * R('Rupture') + 0.24 * ap) * (1 + 0.1 * T('Serrated Blades', 0)) * M.land_y * K('Rupture')
-    gar_base = (654 * R('Garrote') + 0.18 * ap) * (1 + opp) * M.land_y * K('Garrote')   # Opportunity covers Garrote (launch notes)
+    # Bonuses add up (Serrated Blades or Opportunity, plus Hemorrhage's debuff)
+    rup_base = (551.2 * R('Rupture') + 0.24 * ap) * M.land_y * K('Rupture'); rup_add = 0.1 * T('Serrated Blades', 0)
+    gar_base = (654 * R('Garrote') + 0.18 * ap) * M.land_y * K('Garrote'); gar_add = opp   # Opportunity covers Garrote (launch notes)
     gar_rate = (gs_rate + 1 / FIGHT if gs_rate else 1 / FIGHT) * K('Garrote')
     gar_cp = 1 + T('Initiative', 0) / 3
     def solve(bname, bdmg, bcost, bcp, bcrit):
@@ -715,7 +716,7 @@ def rogue(key, tname, _snd=True, expose=False):
             if o and (not best_ or sum(o.values()) > sum(best_.values())): best_ = o
         return best_
     def solve1(bname, bdmg, bcost, bcp, bcrit, rup):
-        hemo = 1.4 if bname == 'Hemorrhage' else 1.0                       # Hemorrhage as the builder keeps its debuff up
+        hemo = 0.4 if bname == 'Hemorrhage' else 0.0                       # Hemorrhage as the builder keeps its debuff up
         # builders b/s, Eviscerates ev/s, Death Marks dm/s (6 s mark, 10 s cooldown)
         # energy: b*bcost + gs*40 + ev*(evis-refund) + dm*dm_cost + SnD = energy
         # points: b*bcp_eff + gs + Shank + Premeditation = (ev + dm)*cp_per_fin + SnD
@@ -725,17 +726,23 @@ def rogue(key, tname, _snd=True, expose=False):
         cp_free = cp_shank + gs_rate + cp_prem - snd_cp + gar_rate * gar_cp * M.land_y - rup * cp_per_fin - ea * cp_per_fin
         fc = evis_cost - refund
         out = {}
-        for dm in ([i / 200 for i in range(21)] if T('Death Mark') else (0.0,)):   # Death Marks per second, up to its 10 s cooldown
+        dms = [i / 200 for i in range(21)] if T('Death Mark') else [0.0]       # Death Marks per second, up to its 10 s cooldown
+        if T('Death Mark'):
+            # and the most Death Marks the Energy allows (no Eviscerate left), which falls between the steps above
+            dm_top = (e_left + cp_free / bcp_eff * bcost) / (dm_cost + cp_per_fin / bcp_eff * bcost)
+            if 0 < dm_top < 0.1: dms.append(dm_top)
+        for dm in dms:
             # builders b = ((k + dm) * points per finisher - free points) / points per builder, all paid from e_left
             per_ev = fc + cp_per_fin / bcp_eff * bcost
             k = (e_left - dm * dm_cost - (dm * cp_per_fin - cp_free) / bcp_eff * bcost) / per_ev   # Eviscerates per second
-            if k < 0: continue                                               # not enough Energy for that many Death Marks
+            if k < -1e-9: continue                                           # not enough Energy for that many Death Marks
+            k = max(0.0, k)                                                  # (rounding at dm_top)
             b = max(0.0, ((k + dm) * cp_per_fin - cp_free) / bcp_eff)
             parts = {bname: b * bdmg, 'Eviscerate': k * evis}
             if gs_rate: parts['Ghostly Strike'] = gs_rate * gs_dmg
             bleed = 0.0
-            if rup: parts['Rupture'] = rup * rup_base * hemo; bleed += parts['Rupture']
-            if gar_rate: parts['Garrote'] = gar_rate * gar_base * hemo; bleed += parts['Garrote']
+            if rup: parts['Rupture'] = rup * rup_base * (1 + rup_add + hemo); bleed += parts['Rupture']
+            if gar_rate: parts['Garrote'] = gar_rate * gar_base * (1 + gar_add + hemo); bleed += parts['Garrote']
             hits = (haste_bf / mh['speed'] + haste_bf / oh['speed']) * M.land_w + b + gs_rate + 1 / shank_cd + gar_rate + rup
             if hs_extra:                                                     # extra main-hand attacks from landed attacks
                 mh_land = haste_bf / mh['speed'] * M.land_w + (b + gs_rate + gar_rate + rup + k + dm) * M.land_y

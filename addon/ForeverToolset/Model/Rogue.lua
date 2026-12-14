@@ -115,13 +115,13 @@ local function rogue(key, tname, _snd, expose)
   elseif M.LV >= 48 then dm_b, dm_p = 98, 158 else dm_b, dm_p = 63, 102 end
   local coup = 1 + 0.2 * T("Coup de Grace", 0) / 3
   local rup_dur = 16.0
-  local rup_base = (551.2 * R("Rupture") + 0.24 * ap) * (1 + 0.1 * T("Serrated Blades", 0)) * Mt.land_y * b2n(K("Rupture"))
-  local gar_base = (654 * R("Garrote") + 0.18 * ap) * (1 + opp) * Mt.land_y * b2n(K("Garrote"))
+  local rup_base = (551.2 * R("Rupture") + 0.24 * ap) * Mt.land_y * b2n(K("Rupture")); local rup_add = 0.1 * T("Serrated Blades", 0)
+  local gar_base = (654 * R("Garrote") + 0.18 * ap) * Mt.land_y * b2n(K("Garrote")); local gar_add = opp
   local gar_rate = iff(truthy(gs_rate), gs_rate + 1 / M.FIGHT, 1 / M.FIGHT) * b2n(K("Garrote"))
   local gar_cp = 1 + T("Initiative", 0) / 3
 
   local function solve1(bname, bdmg, bcost, bcp, bcrit, rup)
-    local hemo = iff(bname == "Hemorrhage", 1.4, 1.0)
+    local hemo = iff(bname == "Hemorrhage", 0.4, 0.0)
     local bcp_eff = bcp + sf * bcrit
     local ea = iff(expose, 1 / 30, 0.0)
     local e_left = energy - snd_energy - gs_rate * 40 - gar_rate * 50 - rup * (25 - refund) - ea * (25 - refund)
@@ -130,17 +130,22 @@ local function rogue(key, tname, _snd, expose)
     local out = Py.od()
     local dms = { 0.0 }
     if truthy(T("Death Mark")) then dms = {}; for i = 0, 20 do dms[#dms + 1] = i / 200 end end
+    if truthy(T("Death Mark")) then
+      local dm_top = (e_left + cp_free / bcp_eff * bcost) / (dm_cost + cp_per_fin / bcp_eff * bcost)
+      if 0 < dm_top and dm_top < 0.1 then dms[#dms + 1] = dm_top end
+    end
     for _, dm in ipairs(dms) do
       local per_ev = fc + cp_per_fin / bcp_eff * bcost
       local k = (e_left - dm * dm_cost - (dm * cp_per_fin - cp_free) / bcp_eff * bcost) / per_ev
-      if not (k < 0) then                              -- Python: if k < 0: continue (not enough Energy)
+      if not (k < -1e-9) then                          -- Python: if k < -1e-9: continue (not enough Energy)
+        k = max(0.0, k)
         local b = max(0.0, ((k + dm) * cp_per_fin - cp_free) / bcp_eff)
         local parts = Py.od()
         Py.set(parts, bname, b * bdmg); Py.set(parts, "Eviscerate", k * evis)
         if truthy(gs_rate) then Py.set(parts, "Ghostly Strike", gs_rate * gs_dmg) end
         local bleed = 0.0
-        if truthy(rup) then Py.set(parts, "Rupture", rup * rup_base * hemo); bleed = bleed + parts["Rupture"] end
-        if truthy(gar_rate) then Py.set(parts, "Garrote", gar_rate * gar_base * hemo); bleed = bleed + parts["Garrote"] end
+        if truthy(rup) then Py.set(parts, "Rupture", rup * rup_base * (1 + rup_add + hemo)); bleed = bleed + parts["Rupture"] end
+        if truthy(gar_rate) then Py.set(parts, "Garrote", gar_rate * gar_base * (1 + gar_add + hemo)); bleed = bleed + parts["Garrote"] end
         local hits = (haste_bf / mh.speed + haste_bf / oh.speed) * Mt.land_w + b + gs_rate + 1 / shank_cd + gar_rate + rup
         if truthy(hs_extra) then
           local mh_land = haste_bf / mh.speed * Mt.land_w + (b + gs_rate + gar_rate + rup + k + dm) * Mt.land_y
