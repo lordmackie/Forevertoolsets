@@ -50,4 +50,4 @@ Follow `forever-toolset-workflow` for review and publishing. The numbers are har
 
 - External tier lists and sims (Wowhead, MythicSim) are used only to find flaws in our model. Ignore differences explained by their raid buffs or gear.
 - Source priority is in `CLAUDE.md`: Blizzard's official notes override everything; after them, Wowhead is the most credible WoW Forever source.
-- Confirmed in game: Righteous Fury is Wowhead spell 25780 (+33% all threat, +90% Holy); spell 407627 (mana when healed) doesn't seem to be in the game.
+- Confirmed in game: Righteous Fury is Wowhead spell 25780 (+80% all threat since the Dec 7 notes, was 33%; +90% Holy); spell 407627 (mana when healed) doesn't seem to be in the game.

@@ -24,12 +24,12 @@ T6.KINGS = 1.10
 T6.DEVOTION = 735
 
 T6.HOLY_STRIKE = { pct = 0.50, flat = 109, coef = 0.429, cd = 10, mana = 20 }
-T6.HOLY_SHIELD = { dmg = 221, coef = 0.05, cd = 10, charges = 4, block = 30, mana = 240 }
+T6.HOLY_SHIELD = { dmg = 181, coef = 0.05, cd = 10, charges = 4, block = 30, mana = 240 }
 T6.CONSEC = { dmg = 96 + 216, coef = 0.333, cd = 8, mana = 565 }
 T6.SEALS = {
   righteousness = { swing = (2068 / 87 + 2068 / 25) / 2, swing_coef = (0.0765 + 0.12) / 2, speed_scaled = true,
     judge = 195, judge_coef = 0.5, mana = 200 },
-  fury = { swing = 35, swing_coef = 0.05, speed_scaled = false, judge = 175, judge_coef = 0.429, mana = 200, absorb = 0.5 },
+  fury = { swing = 29, swing_coef = 0.05, speed_scaled = false, judge = 143.5, judge_coef = 0.429, mana = 200, absorb = 1.0 },   -- Dec 7 notes
 }
 T6.SEAL_ORDER = { "righteousness", "fury" }      -- Python dict order of SEALS
 T6.JUDGE_MANA = nil   -- 0.06 * BASE_MANA, set by apply_level
@@ -54,7 +54,7 @@ function T6.talents_effects(t)
     redoubt = 6 * g("Redoubt", 0), shield_spec_bv = 0.15 * g("Shield Specialization", 0),
     shield_spec_mana = 0.5 * g("Shield Specialization", 0), toughness = 0.02 * g("Toughness", 0),
     swift = g("Swift Judgement", 0) > 0 and g("Templar's Bulwark", 0) > 0,
-    irf = 0.03 * g("Improved Righteous Fury", 0), defense = 4 * g("Anticipation", 0),
+    irf = 0.04 * g("Improved Righteous Fury", 0), defense = 4 * g("Anticipation", 0),
     holy_shield = g("Holy Shield", 0) > 0, reckoning = 0.08 * g("Reckoning", 0),
     iron_creed = 0.10 * g("Iron Creed", 0), iron_creed_dr = 0.02 * g("Iron Creed", 0),
     shieldsworn = g("Shieldsworn", 0) > 0, hit = g("Precision", 0), parry = g("Deflection", 0),
@@ -169,7 +169,7 @@ function T6.tank(gear, w, tal, seal, fight, scenario, n, detail, force_consec, j
   local wdmg = w.dps * w.speed + s.ap / 14 * w.speed
 
   local rf_all, rf_holy = 0.0, 0.0
-  if T6.RF_ON then rf_all, rf_holy = 0.33, 0.90 end
+  if T6.RF_ON then rf_all, rf_holy = 0.80, 0.90 end
   local T_phys, T_holy = 1 + rf_all, 1 + rf_all + rf_holy
   local br, th = Py.od(), Py.od()
   local function add(name, dmg, mult)
@@ -267,10 +267,11 @@ function T6.apply_level(level, R, lin, pal)
   update(T6.HOLY_SHIELD, { dmg = O.HOLY_SHIELD.dmg * p("Holy Shield", nil, true), mana = O.HOLY_SHIELD.mana * p("Holy Shield", "cost") })
   update(T6.CONSEC, { dmg = O.CONSEC.dmg * p("Consecration") * b2n(p("Consecration", "avail") > 0), mana = O.CONSEC.mana * p("Consecration", "cost") })
   local r_sor, r_sof = p("Seal of Righteousness", "cost"), p("Seal of Fury", "cost") * b2n(p("Seal of Fury", "avail") > 0)
+  local d_sof = p("Seal of Fury") * b2n(p("Seal of Fury", "avail") > 0)   -- Seal of Fury's damage follows its rank's damage share
   local OS = O.SEALS
   update(T6.SEALS.righteousness, { swing = OS.righteousness.swing * r_sor, judge = OS.righteousness.judge * r_sor,
     mana = OS.righteousness.mana * r_sor })
-  update(T6.SEALS.fury, { swing = OS.fury.swing * r_sof, judge = OS.fury.judge * r_sof, mana = OS.fury.mana * max(r_sof, 0.01) })
+  update(T6.SEALS.fury, { swing = OS.fury.swing * d_sof, judge = OS.fury.judge * d_sof, mana = OS.fury.mana * max(r_sof, 0.01) })
   T6.BASE_HP, T6.BASE_MANA = O.BASE_HP * lin(), O.BASE_MANA * lin()
   T6.DEVOTION = O.DEVOTION * p("Devotion Aura")
   T6.JUDGE_MANA = 0.06 * T6.BASE_MANA
