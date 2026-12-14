@@ -687,7 +687,7 @@ def rogue(key, tname, _snd=True, expose=False):
     snd_dur = 21 * (1 + 0.15 * T('Improved Slice and Dice', 0))
     snd_energy = (25 - refund) / snd_dur * snd_on; snd_cp = cp_per_fin / snd_dur * snd_on
     cp_prem = 2 / 120 if T('Premeditation') else 0                          # Premeditation: 2 points, 2 min cooldown
-    pm, _ = spell_mult(t, hit, crit)
+    pm, ph = spell_mult(t, hit, crit)                                       # ph: the spell hit chance
     venom_up = min(1, 6 / shank_cd) if T('Venom') else 0                    # Venom: +30% Poison damage and +20% chance for 6 s after Shank
     p_chance = (0.20 + 0.02 * T('Improved Poisons', 0) + 0.20 * venom_up) if LV >= 20 else 0.0          # poisons from level 20
     venom = 0.30 * venom_up
@@ -754,7 +754,7 @@ def rogue(key, tname, _snd=True, expose=False):
             if rup: parts['Rupture'] = rup * rup_base * (1 + rup_add + hemo); bleed += parts['Rupture']
             if gar_rate: parts['Garrote'] = gar_rate * gar_base * (1 + gar_add + hemo); bleed += parts['Garrote']
             mut_oh = b if bname == 'Mutilate' else 0.0                       # Mutilate's off-hand strike
-            hits = (haste_bf / mh['speed'] + haste_bf / oh['speed']) * M.land_w + b + gs_rate + 1 / shank_cd + gar_rate + rup + mut_oh
+            hits = (haste_bf / mh['speed'] + haste_bf / oh['speed']) * M.land_w + (b + gs_rate + 1 / shank_cd + gar_rate + rup + mut_oh) * M.land_y
             if hs_extra:                                                     # extra main-hand attacks from landed attacks
                 mh_land = haste_bf / mh['speed'] * M.land_w + (b + gs_rate + gar_rate + rup + k + dm) * M.land_y
                 parts['Hack and Slash (extra attacks)'] = hs_extra * mh_land * sw_mh * wm * arm
@@ -766,12 +766,12 @@ def rogue(key, tname, _snd=True, expose=False):
                 # as random arrivals. The stack falls off when 12 s pass without one, so j or more stacks are up while the
                 # last j applications came less than 12 s apart (chance q^j), after they had time to build up (j gaps
                 # of m s each, out of the fight). The average over the fight matches a simulation of it.
-                a = (oh_land + (1 / shank_cd + mut_oh) * M.land_y) * dp_chance
+                a = (oh_land + (1 / shank_cd + mut_oh) * M.land_y) * dp_chance * ph   # spell misses apply nothing
                 q = 1 - math.exp(-12 * a)                                    # chance of a next application within 12 s
                 m = 1 / a - 12 * (1 - q) / q                                 # the average gap when it is within 12 s
                 stacks = sum(q ** j * max(0.0, 1 - j * m / FIGHT) for j in range(1, 6))   # average stacks over the fight
-                dp = dp_tick * stacks * p_mult
-                ip2 = (hits - oh_land - 1 / shank_cd - mut_oh) * p_chance * ip_hit * p_mult   # Instant Poison on the main hand only
+                dp = dp_tick * stacks * p_mult / ph                          # hit is already in a: crit only
+                ip2 = (hits - oh_land - (1 / shank_cd + mut_oh) * M.land_y) * p_chance * ip_hit * p_mult   # Instant Poison on the main hand only
                 if (1 + bf_w) * ip2 + dp > (1 + bf_w) * ip:
                     parts['Instant Poison'] = ip2
                     parts['Deadly Poison'] = dp
