@@ -73,11 +73,11 @@ local function hunter(key, tname)
   local cmult = 1 - 0.03 * T("Efficiency", 0)
 
   -- Instant shots on the main target, as {name, damage, cast time, casts per second}: Summon Hawk (shares
-  -- Arcane Shot's cooldown), Arcane Shot (Dec 4 hotfix: about -30%, top rank 196), Serpent Sting
+  -- Arcane Shot's cooldown; Dec 4 hotfix about -25%: Wowhead Forever ranks 24/35/64/81 + 0.04 RAP), Arcane Shot (Dec 4 hotfix: about -30%, top rank 196), Serpent Sting
   local function main_shots()
     local ent = {}
     if truthy(T("Summon Hawk")) then
-      local hawk = 4 * (108 * R("Summon Hawk", nil, nil, true) + 0.05 * rap) * (1 + 0.03 * T("Unleashed Fury", 0)) * arm
+      local hawk = 4 * (81 * R("Summon Hawk", nil, nil, true) + 0.04 * rap) * (1 + 0.03 * T("Unleashed Fury", 0)) * arm
         * (1 + (crit + 0.02 * T("Ferocity", 0)))
       ent[#ent + 1] = { "Summon Hawk", hawk, 1.5, 2 / 18 }
       ent[#ent + 1] = { "Arcane Shot", (196 * R("Arcane Shot") + 0.15 * rap) * (M.spell_mult(t, hit, crit, cm_r)), 1.5, 1 / 18 }
@@ -201,7 +201,7 @@ local function hunter(key, tname)
     local pcrit = crit + 0.02 * T("Ferocity", 0)
     local P = M.Melee.new(t, hit, 0, pcrit)
     local pm, pcs = P:white()
-    local frenzy = iff(T("Frenzy") == 5, 0.30 * (1 - exp(-pcs * 8 / 2.0)), 0)
+    local frenzy = 0.30 * (1 - exp(-0.2 * T("Frenzy", 0) * pcs * 8 / 2.0))   -- 20% a rank: +30% speed for 8 s after a crit
     local white = (1.8 * M.LV + pap / 14 * 2.0) / 2.0 * (1 + frenzy) * pm * arm
     local bite_rate, claw_rate = 1 / 10, (10 - 35 / 10) / 25
     local special = (bite_rate * 90 + claw_rate * 51) * M.lin() * P:yellow(2.0) * arm
