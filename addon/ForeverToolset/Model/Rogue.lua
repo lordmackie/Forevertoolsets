@@ -112,6 +112,7 @@ local function rogue(key, tname, _snd, expose)
   local p_mult = (1 + 0.04 * T("Vile Poisons", 0) + venom) * pm
   -- Deadly Poison on the off hand (ranks.json), Instant Poison on the main hand, kept where it does more
   local dp_on = has_oh and K("Deadly Poison") and p_chance > 0
+  local dp_chance = p_chance + 0.10
   local dp_tick = (124 * R("Deadly Poison") + 0.009 * ap) / 12
   local oh_land = haste_bf / oh.speed * Mt.land_w
   local bf_w = iff(n > 1, bf, 0)
@@ -152,7 +153,8 @@ local function rogue(key, tname, _snd, expose)
         local bleed = 0.0
         if truthy(rup) then Py.set(parts, "Rupture", rup * rup_base * (1 + rup_add + hemo)); bleed = bleed + parts["Rupture"] end
         if truthy(gar_rate) then Py.set(parts, "Garrote", gar_rate * gar_base * (1 + gar_add + hemo)); bleed = bleed + parts["Garrote"] end
-        local hits = (haste_bf / mh.speed + haste_bf / oh.speed) * Mt.land_w + b + gs_rate + 1 / shank_cd + gar_rate + rup
+        local mut_oh = iff(bname == "Mutilate", b, 0.0)
+        local hits = (haste_bf / mh.speed + haste_bf / oh.speed) * Mt.land_w + b + gs_rate + 1 / shank_cd + gar_rate + rup + mut_oh
         if truthy(hs_extra) then
           local mh_land = haste_bf / mh.speed * Mt.land_w + (b + gs_rate + gar_rate + rup + k + dm) * Mt.land_y
           Py.set(parts, "Hack and Slash (extra attacks)", hs_extra * mh_land * sw_mh * wm * arm)
@@ -161,14 +163,14 @@ local function rogue(key, tname, _snd, expose)
         local ip = hits * p_chance * ip_hit * p_mult
         Py.set(parts, "Instant Poison", ip)
         if dp_on then
-          local a = (oh_land + (1 / shank_cd + iff(bname == "Mutilate", b, 0.0)) * Mt.land_y) * p_chance
+          local a = (oh_land + (1 / shank_cd + mut_oh) * Mt.land_y) * dp_chance
           local q = 1 - math.exp(-12 * a)
           local m = 1 / a - 12 * (1 - q) / q
           local xs = {}
           for j = 1, 5 do xs[#xs + 1] = q ^ j * max(0.0, 1 - j * m / M.FIGHT) end
           local stacks = Py.sum(xs)
           local dp = dp_tick * stacks * p_mult
-          local ip2 = (hits - oh_land - 1 / shank_cd) * p_chance * ip_hit * p_mult
+          local ip2 = (hits - oh_land - 1 / shank_cd - mut_oh) * p_chance * ip_hit * p_mult
           if (1 + bf_w) * ip2 + dp > (1 + bf_w) * ip then
             Py.set(parts, "Instant Poison", ip2)
             Py.set(parts, "Deadly Poison", dp)
