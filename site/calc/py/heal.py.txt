@@ -86,24 +86,31 @@ def finish(s, sp):
     return sp
 
 
-def paladin(s):
+def paladin(s, oath=False):
+    """oath=True: Oath of Light (talent) sits on the tank for the whole fight (it lasts an hour), so Holy Light, Flash of
+    Light and Holy Shock get its flat bonus and Boundless Light gives nothing. SPECS tries both and keeps the better."""
     T = s['tal'].get; H = s['H']; c = s['scrit']
     hl_m = 1 + 0.04 * T('Healing Light', 0)
     cm = 1 + 0.5 * (1 + 0.1 * T('Holy Power', 0))                           # Holy Power: crit healing bonus +50%
     illum = 0.1 * T('Illumination', 0)                                        # mana back on crit, share of base cost
+    oath = oath and bool(T('Oath of Light'))
+    # Oath of Light bonuses at 60 after Blizzard's Dec 7 "+50%" (notes over Wowhead, whose tooltip shows 0): Flash of Light
+    # 175 and Holy Shock 345 from Blizzard's Dec 15 post ("current" values); Holy Light 600 is an estimate (third-party
+    # 400 x 1.5) until the in-game tooltip is read. Assumed to scale with level below 60 (lin()), also an estimate.
+    o_hl, o_fl, o_hs = (600 * A.lin(), 175 * A.lin(), 345 * A.lin()) if oath else (0, 0, 0)
     hs_on = bool(T('Holy Shock'))
-    hs_heal = (320 * Ra('Holy Shock', True) + 0.429 * H) * hl_m * hs_on
+    hs_heal = (384 * Ra('Holy Shock (heal)', True) + 0.429 * H + o_hs) * hl_m * hs_on   # heal ranks 137/187/276/384 (Wowhead Forever, after Dec 7's +20%)
     hs_cost = 325 * Rc('Holy Shock') * (1 - 0.02 * T('Benediction', 0))
     lv = (720 * Ra("Light's Vigil", True) + 0.143 * H) * bool(T("Light's Vigil")) * hs_on                                                   # Light's Vigil party heal (tooltip 700-740)
-    bl = 0.15 * T('Boundless Light', 0)                                       # Holy Shock crit on allies without the Oath
+    bl = 0 if oath else 0.15 * T('Boundless Light', 0)                        # Holy Shock crit on allies without the Oath
     sp = [
-        spell('Holy Light', (1609 * Ra('Holy Light') + 0.714 * H) * hl_m, 2.5, 660 * Rc('Holy Light'), crit=c, cm=cm, mana_back=illum * 660 * Rc('Holy Light')),
-        spell('Flash of Light', (316 * Ra('Flash of Light') + 0.429 * H) * hl_m * (Ra('Flash of Light') > 0), 1.5, 140 * Rc('Flash of Light'), crit=c, cm=cm, mana_back=illum * 140 * Rc('Flash of Light')),
+        spell('Holy Light', (1609 * Ra('Holy Light') + 0.714 * H + o_hl) * hl_m, 2.5, 660 * Rc('Holy Light'), crit=c, cm=cm, mana_back=illum * 660 * Rc('Holy Light')),
+        spell('Flash of Light', (316 * Ra('Flash of Light') + 0.429 * H + o_fl) * hl_m * (Ra('Flash of Light') > 0), 1.5, 140 * Rc('Flash of Light'), crit=c, cm=cm, mana_back=illum * 140 * Rc('Flash of Light')),
         spell('Holy Shock', hs_heal, 0, hs_cost, cap=1 / 10, crit=c + bl, cm=cm, mana_back=illum * 325 * Rc('Holy Shock')),
         # Light's Vigil (1.5 s cast, 6 s cooldown) then a Holy Shock with no cooldown that also heals the whole party
         spell("Light's Vigil + Holy Shock", 0, 1.5 + 1.5, 1340 * Rc("Light's Vigil") + hs_cost, cap=1 / 6, crit=c + bl, cm=cm,
               mana_back=illum * (1340 * Rc("Light's Vigil") + 325 * Rc('Holy Shock')), extra=dict()),
-        spell('Divine Favor (crit Holy Light)', (1609 * Ra('Holy Light') + 0.714 * H) * hl_m * bool(T('Divine Favor')), 2.5, 660 * Rc('Holy Light') + 0.04 * BASE_MANA['Paladin'] * A.lin(), cap=cap_cd(120), crit=1.0, cm=cm,
+        spell('Divine Favor (crit Holy Light)', (1609 * Ra('Holy Light') + 0.714 * H + o_hl) * hl_m * bool(T('Divine Favor')), 2.5, 660 * Rc('Holy Light') + 0.04 * BASE_MANA['Paladin'] * A.lin(), cap=cap_cd(120), crit=1.0, cm=cm,
               mana_back=illum * 660 * Rc('Holy Light')),
     ]
     vig = sp[3]; vig['heal'] = (hs_heal + PARTY * lv) * bool(T("Light's Vigil"))   # needs the Light's Vigil talent; crit applies to both parts
@@ -254,7 +261,7 @@ def oom(s, key, mps, r, sp):
     return None
 
 
-SPECS = {'holy-paladin': paladin, 'holy-priest': lambda s: priest(s, False),
+SPECS = {'holy-paladin': [paladin, lambda s: paladin(s, oath=True)], 'holy-priest': lambda s: priest(s, False),
          'discipline-priest': [lambda s: priest(s, True), lambda s: priest(s, True, shield=True)],
          'restoration-shaman': shaman, 'restoration-druid': druid}
 
