@@ -109,6 +109,11 @@ local function rogue(key, tname, _snd, expose)
     if #ps > 0 then ip_base = ps[1]; for i = 2, #ps do if ps[i] > ip_base then ip_base = ps[i] end end end
   end
   local ip_hit = ip_base + 0.01 * ap
+  local p_mult = (1 + 0.04 * T("Vile Poisons", 0) + venom) * pm
+  -- Deadly Poison on the off hand (ranks.json), Instant Poison on the main hand, kept where it does more
+  local dp_on = has_oh and K("Deadly Poison") and p_chance > 0
+  local dp_tick = (124 * R("Deadly Poison") + 0.009 * ap) / 12
+  local oh_land = haste_bf / oh.speed * Mt.land_w
   local dm_cost = 25 - refund
   local dm_b, dm_p
   if M.LV >= 60 then dm_b, dm_p = 156, 245 elseif M.LV >= 56 then dm_b, dm_p = 138, 217
@@ -152,7 +157,22 @@ local function rogue(key, tname, _snd, expose)
           Py.set(parts, "Hack and Slash (extra attacks)", hs_extra * mh_land * sw_mh * wm * arm)
           hits = hits + hs_extra * mh_land * Mt.land_w
         end
-        Py.set(parts, "Instant Poison", hits * p_chance * ip_hit * (1 + 0.04 * T("Vile Poisons", 0) + venom) * pm)
+        local ip = hits * p_chance * ip_hit * p_mult
+        Py.set(parts, "Instant Poison", ip)
+        if dp_on then
+          local a = (oh_land + 1 / shank_cd + iff(bname == "Mutilate", b, 0.0)) * p_chance
+          local q = 1 - math.exp(-12 * a)
+          local m = 1 / a - 12 * (1 - q) / q
+          local xs = {}
+          for j = 1, 5 do xs[#xs + 1] = q ^ j * max(0.0, 1 - j * m / M.FIGHT) end
+          local stacks = Py.sum(xs)
+          local dp = dp_tick * stacks * p_mult
+          local ip2 = (hits - oh_land - 1 / shank_cd) * p_chance * ip_hit * p_mult
+          if ip2 + dp > ip then
+            Py.set(parts, "Instant Poison", ip2)
+            Py.set(parts, "Deadly Poison", dp)
+          end
+        end
         if truthy(dm) then
           local other = br["Melee swings"] + br["Shank"] + vsum(parts) + bleed
           local cap = ((dm_b + dm_p * 5) + 0.04 * 5 * ap) * (1 + crit) * coup * 1.5
@@ -186,7 +206,7 @@ local function rogue(key, tname, _snd, expose)
   for k_, v_ in Py.items(best) do Py.set(br, k_, v_) end
   local tot = vsum(br)
   if n > 1 then
-    local direct = tot - Py.get(br, "Rupture", 0) - Py.get(br, "Garrote", 0)
+    local direct = tot - Py.get(br, "Rupture", 0) - Py.get(br, "Garrote", 0) - Py.get(br, "Deadly Poison", 0)
     if truthy(bf) then Py.set(br, "Blade Flurry (second target)", bf * direct) end
     tot = tot + bf * direct
   end
