@@ -1800,9 +1800,9 @@ def druid_stats(key, buffs=True):
 def bear_defense(s, T, bear_form):
     """The Bear tank's defense skill (5 x level + gear defense) and dodge in percent against a mob of your level: 0.9% base
     (1.12 and wowsims Forever; tables.json BASE_DODGE), agility, gear dodge, 0.04% per point of gear defense, Feral
-    Swiftness 2% a rank (Forever: all forms), Natural Reaction 1% a rank (Bear Form only). No racial dodge."""
+    Swiftness 2% a rank (Forever: all forms), Natural Reaction 2% a rank (Bear Form only; Dec 7 notes, was 1%). No racial dodge."""
     dodge = (BASE_DODGE['Druid'] + s['agility'] / agi_per_pct('Druid') + s['dodge'] + 0.04 * s['defense']
-             + 2 * T('Feral Swiftness', 0) + (T('Natural Reaction', 0) if bear_form else 0))
+             + 2 * T('Feral Swiftness', 0) + (2 * T('Natural Reaction', 0) if bear_form else 0))
     return dict(defense=5 * LV + s['defense'], dodge=dodge)
 
 
@@ -1978,27 +1978,28 @@ def druid(key, tname, tps=False):
     bf_rage = 5 * T('Blood Frenzy', 0) / 2               # per crit
     rage += swings * M.land_w * 0 + swings * csh * bf_rage
     # ---- abilities (per use): damage, threat factor, Rage, uses per second at most, GCD ----
-    # Threat factors (wowsims Forever): Maul and Swipe 1.75 x damage, Lacerate 10/3 x, Primal Bite 3 x,
+    # Threat factors: Maul 1.2 x, Lacerate's hit 1.5 x and its bleed 2.3 x, Primal Bite 2.1 x (Blizzard's Dec 7 notes, over
+    # wowsims Forever's 1.75, 10/3, 10/3 and 3); Swipe 1.75 x (wowsims Forever),
     # Faerie Fire 120 flat (free in Bear Form, 6 s cooldown, 1 s GCD); Bear Form multiplies all threat by 2.15.
     ferocity = T('Ferocity', 0)
     maul = (nd + 128 * R('Maul')) * arm * (1 + nat + sfury + rt) * ym                  # replaces a swing
     pbite = (nd + 77 * R('Primal Bite', talent=True)) * arm * (1 + nat + rt) * ym * bool(T('Primal Bite'))
     lac_on = bool(T('Lacerate'))
-    lac_hit = 0.5 * nd * arm * lac_on * (1 + nat + rt) * land * cmult             # 10% weapon damage per stack, 5 stacks
+    lac_hit = 1.0 * nd * arm * lac_on * (1 + nat + rt) * land * cmult             # 20% weapon damage per existing stack, 5 stacks (Dec 7 notes, was 10%)
     lac_bleed = 75 * R('Lacerate', talent=True) * 5 * lac_on * (1 + nat + genesis + rt) * land * cmult          # 15 s of a 5-stack bleed, no armor
     swipe = (83 * R('Swipe') + 0.03 * ap) * (R('Swipe', 'avail') > 0) * min(n, 3) * arm * (1 + nat + sfury + 0.1 * T('Feral Instinct', 0) + rt) * ym
     items = [
-        dict(name='Primal Bite', dmg=pbite, k=3.0, flat=0, cost=att(20 - ferocity), cap=1 / 6, gcd=1.5),
-        dict(name='Lacerate (keeping 5 stacks)', dmg=lac_hit + lac_bleed, k=10 / 3, flat=0, cost=att(15), cap=1 / 15, gcd=1.5),
-        dict(name='Lacerate (extra casts)', dmg=lac_hit, k=10 / 3, flat=0, cost=att(15), cap=1 / 1.5, gcd=1.5),
+        dict(name='Primal Bite', dmg=pbite, k=2.1, flat=0, cost=att(20 - ferocity), cap=1 / 6, gcd=1.5),
+        dict(name='Lacerate (keeping 5 stacks)', dmg=lac_hit + lac_bleed, k=0, flat=1.5 * lac_hit + 2.3 * lac_bleed, cost=att(15), cap=1 / 15, gcd=1.5),
+        dict(name='Lacerate (extra casts)', dmg=lac_hit, k=1.5, flat=0, cost=att(15), cap=1 / 1.5, gcd=1.5),
         dict(name='Swipe', dmg=swipe, k=1.75, flat=0, cost=att(20 - ferocity), cap=1 / 1.5, gcd=1.5),
-        dict(name='Maul', dmg=maul - white_hit, k=1.75, flat=0.75 * white_hit, cost=att(15 - ferocity) + rage_sw, cap=swings, gcd=0.0),   # net threat 1.75 x Maul - 1 x the lost swing
+        dict(name='Maul', dmg=maul - white_hit, k=1.2, flat=0.2 * white_hit, cost=att(15 - ferocity) + rage_sw, cap=swings, gcd=0.0),   # net threat 1.2 x Maul - 1 x the lost swing
     ]
     if tps:
         items.append(dict(name='Faerie Fire', dmg=0.0, k=0, flat=2 * LV * land * (R('Faerie Fire', 'avail') > 0), cost=0.0, cap=1 / 6, gcd=1.0))
     form = 2.15
     for it in items:
-        it['val'] = (it['dmg'] * it['k'] + it['flat']) * form if tps else it['dmg']   # Maul: 1.75 x (maul - swing) + 0.75 x swing = 1.75 x maul - swing
+        it['val'] = (it['dmg'] * it['k'] + it['flat']) * form if tps else it['dmg']   # Maul: 1.2 x (maul - swing) + 0.2 x swing = 1.2 x maul - swing; Lacerate's 5-stack: hit and bleed weighed apart in flat
     rage += swings * rage_sw
     r = lp_alloc(items, rage)
     if tps:

@@ -20,7 +20,7 @@ end
 -- model.py's bear_defense.
 local function bear_defense(s, T, bear_form)
   local dodge = (M.BASE_DODGE.Druid + s.agility / M.agi_per_pct("Druid") + s.dodge + 0.04 * s.defense
-    + 2 * T("Feral Swiftness", 0) + iff(bear_form, T("Natural Reaction", 0), 0))
+    + 2 * T("Feral Swiftness", 0) + iff(bear_form, 2 * T("Natural Reaction", 0), 0))
   return { defense = 5 * M.LV + s.defense, dodge = dodge }
 end
 
@@ -254,16 +254,16 @@ local function druid(key, tname, tps)
   local maul = (nd + 128 * R("Maul")) * arm * (1 + nat + sfury + rt) * ym
   local pbite = (nd + 77 * R("Primal Bite", nil, nil, true)) * arm * (1 + nat + rt) * ym * b2n(T("Primal Bite"))
   local lac_on = b2n(T("Lacerate"))
-  local lac_hit = 0.5 * nd * arm * lac_on * (1 + nat + rt) * land * cmult
+  local lac_hit = 1.0 * nd * arm * lac_on * (1 + nat + rt) * land * cmult
   local lac_bleed = 75 * R("Lacerate", nil, nil, true) * 5 * lac_on * (1 + nat + genesis + rt) * land * cmult
   local swipe = (83 * R("Swipe") + 0.03 * ap) * b2n(R("Swipe", "avail") > 0) * min(n, 3) * arm
     * (1 + nat + sfury + 0.1 * T("Feral Instinct", 0) + rt) * ym
   local items = {
-    { name = "Primal Bite", dmg = pbite, k = 3.0, flat = 0, cost = att(20 - ferocity), cap = 1 / 6, gcd = 1.5 },
-    { name = "Lacerate (keeping 5 stacks)", dmg = lac_hit + lac_bleed, k = 10 / 3, flat = 0, cost = att(15), cap = 1 / 15, gcd = 1.5 },
-    { name = "Lacerate (extra casts)", dmg = lac_hit, k = 10 / 3, flat = 0, cost = att(15), cap = 1 / 1.5, gcd = 1.5 },
+    { name = "Primal Bite", dmg = pbite, k = 2.1, flat = 0, cost = att(20 - ferocity), cap = 1 / 6, gcd = 1.5 },
+    { name = "Lacerate (keeping 5 stacks)", dmg = lac_hit + lac_bleed, k = 0, flat = 1.5 * lac_hit + 2.3 * lac_bleed, cost = att(15), cap = 1 / 15, gcd = 1.5 },
+    { name = "Lacerate (extra casts)", dmg = lac_hit, k = 1.5, flat = 0, cost = att(15), cap = 1 / 1.5, gcd = 1.5 },
     { name = "Swipe", dmg = swipe, k = 1.75, flat = 0, cost = att(20 - ferocity), cap = 1 / 1.5, gcd = 1.5 },
-    { name = "Maul", dmg = maul - white_hit, k = 1.75, flat = 0.75 * white_hit, cost = att(15 - ferocity) + rage_sw, cap = swings, gcd = 0.0 },
+    { name = "Maul", dmg = maul - white_hit, k = 1.2, flat = 0.2 * white_hit, cost = att(15 - ferocity) + rage_sw, cap = swings, gcd = 0.0 },
   }
   if tps then
     items[#items + 1] = { name = "Faerie Fire", dmg = 0.0, k = 0, flat = 2 * M.LV * land * b2n(R("Faerie Fire", "avail") > 0), cost = 0.0,
