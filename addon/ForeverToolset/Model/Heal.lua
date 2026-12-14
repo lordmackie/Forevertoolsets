@@ -86,26 +86,34 @@ function H.finish(s, sp)
   return sp
 end
 
-function H.paladin(s)
+-- oath = true: Oath of Light (talent) sits on the tank for the whole fight (it lasts an hour), so Holy Light, Flash of
+-- Light and Holy Shock get its flat bonus and Boundless Light gives nothing. SPECS tries both and keeps the better.
+function H.paladin(s, oath)
   local T = M.Tget(s.tal); local Hp = s.H; local c = s.scrit
   local spell = H.spell
   local hl_m = 1 + 0.04 * T("Healing Light", 0)
   local cm = 1 + 0.5 * (1 + 0.1 * T("Holy Power", 0))
   local illum = 0.1 * T("Illumination", 0)
+  oath = (oath or false) and truthy(T("Oath of Light"))
+  -- Oath of Light bonuses at 60 after Blizzard's Dec 7 "+50%" (notes over Wowhead, whose tooltip shows 0): Flash of Light
+  -- 175 and Holy Shock 345 from Blizzard's Dec 15 post ("current" values); Holy Light 600 is an estimate (third-party
+  -- 400 x 1.5) until the in-game tooltip is read. Assumed to scale with level below 60 (lin()), also an estimate.
+  local o_hl, o_fl, o_hs = 0, 0, 0
+  if oath then o_hl, o_fl, o_hs = 600 * M.lin(), 175 * M.lin(), 345 * M.lin() end
   local hs_on = b2n(T("Holy Shock"))
-  local hs_heal = (320 * Ra("Holy Shock", true) + 0.429 * Hp) * hl_m * hs_on
+  local hs_heal = (384 * Ra("Holy Shock (heal)", true) + 0.429 * Hp + o_hs) * hl_m * hs_on   -- heal ranks 137/187/276/384 (Wowhead Forever, after Dec 7's +20%)
   local hs_cost = 325 * Rc("Holy Shock") * (1 - 0.02 * T("Benediction", 0))
   local lv = (720 * Ra("Light's Vigil", true) + 0.143 * Hp) * b2n(T("Light's Vigil")) * hs_on
-  local bl = 0.15 * T("Boundless Light", 0)
+  local bl = iff(oath, 0, 0.15 * T("Boundless Light", 0))                  -- Holy Shock crit on allies without the Oath
   local sp = {
-    spell("Holy Light", (1609 * Ra("Holy Light") + 0.714 * Hp) * hl_m, 2.5, 660 * Rc("Holy Light"),
+    spell("Holy Light", (1609 * Ra("Holy Light") + 0.714 * Hp + o_hl) * hl_m, 2.5, 660 * Rc("Holy Light"),
       { crit = c, cm = cm, mana_back = illum * 660 * Rc("Holy Light") }),
-    spell("Flash of Light", (316 * Ra("Flash of Light") + 0.429 * Hp) * hl_m * b2n(Ra("Flash of Light") > 0), 1.5, 140 * Rc("Flash of Light"),
+    spell("Flash of Light", (316 * Ra("Flash of Light") + 0.429 * Hp + o_fl) * hl_m * b2n(Ra("Flash of Light") > 0), 1.5, 140 * Rc("Flash of Light"),
       { crit = c, cm = cm, mana_back = illum * 140 * Rc("Flash of Light") }),
     spell("Holy Shock", hs_heal, 0, hs_cost, { cap = 1 / 10, crit = c + bl, cm = cm, mana_back = illum * 325 * Rc("Holy Shock") }),
     spell("Light's Vigil + Holy Shock", 0, 1.5 + 1.5, 1340 * Rc("Light's Vigil") + hs_cost, { cap = 1 / 6, crit = c + bl, cm = cm,
       mana_back = illum * (1340 * Rc("Light's Vigil") + 325 * Rc("Holy Shock")), extra = {} }),
-    spell("Divine Favor (crit Holy Light)", (1609 * Ra("Holy Light") + 0.714 * Hp) * hl_m * b2n(T("Divine Favor")), 2.5,
+    spell("Divine Favor (crit Holy Light)", (1609 * Ra("Holy Light") + 0.714 * Hp + o_hl) * hl_m * b2n(T("Divine Favor")), 2.5,
       660 * Rc("Holy Light") + 0.04 * H.BASE_MANA.Paladin * M.lin(), { cap = H.cap_cd(120), crit = 1.0, cm = cm, mana_back = illum * 660 * Rc("Holy Light") }),
   }
   local vig = sp[4]; vig.heal = (hs_heal + H.PARTY * lv) * b2n(T("Light's Vigil"))
@@ -300,7 +308,7 @@ function H.druid(s)
 end
 
 -- key -> list of spec functions (Python: a function or a list of them)
-H.SPECS = { ["holy-paladin"] = { H.paladin },
+H.SPECS = { ["holy-paladin"] = { H.paladin, function(s) return H.paladin(s, true) end },
   ["holy-priest"] = { function(s) return H.priest(s, false) end },
   ["discipline-priest"] = { function(s) return H.priest(s, true) end, function(s) return H.priest(s, true, true) end },
   ["restoration-shaman"] = { H.shaman },
