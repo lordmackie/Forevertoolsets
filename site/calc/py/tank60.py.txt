@@ -3,8 +3,8 @@ Level-60 Protection Paladin tank model (WoW Forever).
 
 Spell and talent values: Wowhead's live WoW Forever data (Forever Tool Set project lists).
 Where Wowhead doesn't give a number, Classic formulas are used (project rule).
-Threat multipliers are additive (user rule): Righteous Fury +33% all and +90% more for Holy,
-Holy Shield +20%, Iron Creed +30% on Holy Strike -> e.g. Holy Strike's Holy part = 1 + .33 + .90 + .30.
+Threat multipliers are additive (user rule): Righteous Fury +80% all (Dec 7 notes, was 33%) and +90% more for Holy,
+Holy Shield +20%, Iron Creed +30% on Holy Strike -> e.g. Holy Strike's Holy part = 1 + .80 + .90 + .30.
 
 Single target: level-63 raid boss, tank in front (boss can parry), 180 s, boss swings every 2.0 s
 for 5,000 before armor. AoE: four level-60 elites, each swinging every 2.0 s for 2,000 before armor.
@@ -27,12 +27,12 @@ DEVOTION = 735                     # Devotion Aura rank 7
 
 # live Forever spell values (max rank)
 HOLY_STRIKE = dict(pct=0.50, flat=109, coef=0.429, cd=10, mana=20)
-HOLY_SHIELD = dict(dmg=221, coef=0.05, cd=10, charges=4, block=30, mana=240)
+HOLY_SHIELD = dict(dmg=181, coef=0.05, cd=10, charges=4, block=30, mana=240)
 CONSEC = dict(dmg=96 + 216, coef=0.333, cd=8, mana=565)        # 96 + 216 to the first 4 enemies, over 8 s
 SEALS = {   # per-swing proc, judgement, mana
     'righteousness': dict(swing=(2068 / 87 + 2068 / 25) / 2, swing_coef=(0.0765 + 0.12) / 2, speed_scaled=True,
                           judge=195, judge_coef=0.5, mana=200),
-    'fury': dict(swing=35, swing_coef=0.05, speed_scaled=False, judge=175, judge_coef=0.429, mana=200, absorb=0.5),
+    'fury': dict(swing=29, swing_coef=0.05, speed_scaled=False, judge=143.5, judge_coef=0.429, mana=200, absorb=1.0),   # Dec 7 notes: about -18%, absorb 100%
 }
 JUDGE_MANA = None                                                           # 0.06 * BASE_MANA, set by apply_level
 JOTC_MANA = 160                                                            # Seal of the Crusader before Judgement of the Crusader (rank at 52)
@@ -51,7 +51,7 @@ def talents_effects(t):
         redoubt=6 * g('Redoubt', 0), shield_spec_bv=0.15 * g('Shield Specialization', 0),
         shield_spec_mana=0.5 * g('Shield Specialization', 0), toughness=0.02 * g('Toughness', 0),
         swift=g("Swift Judgement", 0) > 0 and g("Templar's Bulwark", 0) > 0,
-        irf=0.03 * g('Improved Righteous Fury', 0), defense=4 * g('Anticipation', 0),
+        irf=0.04 * g('Improved Righteous Fury', 0), defense=4 * g('Anticipation', 0),
         holy_shield=g('Holy Shield', 0) > 0, reckoning=0.08 * g('Reckoning', 0),
         iron_creed=0.10 * g('Iron Creed', 0), iron_creed_dr=0.02 * g('Iron Creed', 0),
         shieldsworn=g('Shieldsworn', 0) > 0, hit=g('Precision', 0), parry=g('Deflection', 0),
@@ -165,7 +165,7 @@ def tank(gear, w, tal, seal='righteousness', fight=180.0, scenario='boss', n=1, 
     speed = w['speed'] / (1 + s['haste'] / 100)
     wdmg = w['dps'] * w['speed'] + s['ap'] / 14 * w['speed']
 
-    rf_all, rf_holy = (0.33, 0.90) if RF_ON else (0.0, 0.0)
+    rf_all, rf_holy = (0.80, 0.90) if RF_ON else (0.0, 0.0)
     T_phys, T_holy = 1 + rf_all, 1 + rf_all + rf_holy
     br, th = {}, {}
 
@@ -357,9 +357,10 @@ def apply_level(level, R, lin, pal):
     HOLY_SHIELD.update(dmg=O['HOLY_SHIELD']['dmg'] * p('Holy Shield', talent=True), mana=O['HOLY_SHIELD']['mana'] * p('Holy Shield', 'cost'))
     CONSEC.update(dmg=O['CONSEC']['dmg'] * p('Consecration') * (p('Consecration', 'avail') > 0), mana=O['CONSEC']['mana'] * p('Consecration', 'cost'))
     r_sor, r_sof = p('Seal of Righteousness', 'cost'), p('Seal of Fury', 'cost') * (p('Seal of Fury', 'avail') > 0)
+    d_sof = p('Seal of Fury') * (p('Seal of Fury', 'avail') > 0)        # Seal of Fury's damage follows its rank's damage share
     SEALS['righteousness'].update(swing=O['SEALS']['righteousness']['swing'] * r_sor, judge=O['SEALS']['righteousness']['judge'] * r_sor,
                                   mana=O['SEALS']['righteousness']['mana'] * r_sor)
-    SEALS['fury'].update(swing=O['SEALS']['fury']['swing'] * r_sof, judge=O['SEALS']['fury']['judge'] * r_sof,
+    SEALS['fury'].update(swing=O['SEALS']['fury']['swing'] * d_sof, judge=O['SEALS']['fury']['judge'] * d_sof,
                          mana=O['SEALS']['fury']['mana'] * max(r_sof, 0.01))
     BASE_HP, BASE_MANA = O['BASE_HP'] * lin(), O['BASE_MANA'] * lin()
     DEVOTION = O['DEVOTION'] * p('Devotion Aura')
