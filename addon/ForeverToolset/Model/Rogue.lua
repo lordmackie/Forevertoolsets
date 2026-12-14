@@ -96,7 +96,7 @@ local function rogue(key, tname, _snd, expose)
   local snd_dur = 21 * (1 + 0.15 * T("Improved Slice and Dice", 0))
   local snd_energy = (25 - refund) / snd_dur * b2n(snd_on); local snd_cp = cp_per_fin / snd_dur * b2n(snd_on)
   local cp_prem = iff(truthy(T("Premeditation")), 2 / 120, 0)
-  local pm = (M.spell_mult(t, hit, crit))
+  local pm, ph = M.spell_mult(t, hit, crit)
   local venom_up = iff(truthy(T("Venom")), min(1, 6 / shank_cd), 0)
   local p_chance = iff(M.LV >= 20, 0.20 + 0.02 * T("Improved Poisons", 0) + 0.20 * venom_up, 0.0)
   local venom = 0.30 * venom_up
@@ -109,6 +109,13 @@ local function rogue(key, tname, _snd, expose)
     if #ps > 0 then ip_base = ps[1]; for i = 2, #ps do if ps[i] > ip_base then ip_base = ps[i] end end end
   end
   local ip_hit = ip_base + 0.01 * ap
+  local p_mult = (1 + 0.04 * T("Vile Poisons", 0) + venom) * pm
+  -- Deadly Poison on the off hand (ranks.json), Instant Poison on the main hand, kept where it does more
+  local dp_on = has_oh and K("Deadly Poison") and p_chance > 0
+  local dp_chance = p_chance + 0.10
+  local dp_tick = (124 * R("Deadly Poison") + 0.009 * ap) / 12
+  local oh_land = haste_bf / oh.speed * Mt.land_w
+  local bf_w = iff(n > 1, bf, 0)
   local dm_cost = 25 - refund
   local dm_b, dm_p
   if M.LV >= 60 then dm_b, dm_p = 156, 245 elseif M.LV >= 56 then dm_b, dm_p = 138, 217
@@ -146,13 +153,29 @@ local function rogue(key, tname, _snd, expose)
         local bleed = 0.0
         if truthy(rup) then Py.set(parts, "Rupture", rup * rup_base * (1 + rup_add + hemo)); bleed = bleed + parts["Rupture"] end
         if truthy(gar_rate) then Py.set(parts, "Garrote", gar_rate * gar_base * (1 + gar_add + hemo)); bleed = bleed + parts["Garrote"] end
-        local hits = (haste_bf / mh.speed + haste_bf / oh.speed) * Mt.land_w + b + gs_rate + 1 / shank_cd + gar_rate + rup
+        local mut_oh = iff(bname == "Mutilate", b, 0.0)
+        local hits = (haste_bf / mh.speed + haste_bf / oh.speed) * Mt.land_w + (b + gs_rate + 1 / shank_cd + gar_rate + rup + mut_oh) * Mt.land_y
         if truthy(hs_extra) then
           local mh_land = haste_bf / mh.speed * Mt.land_w + (b + gs_rate + gar_rate + rup + k + dm) * Mt.land_y
           Py.set(parts, "Hack and Slash (extra attacks)", hs_extra * mh_land * sw_mh * wm * arm)
           hits = hits + hs_extra * mh_land * Mt.land_w
         end
-        Py.set(parts, "Instant Poison", hits * p_chance * ip_hit * (1 + 0.04 * T("Vile Poisons", 0) + venom) * pm)
+        local ip = hits * p_chance * ip_hit * p_mult
+        Py.set(parts, "Instant Poison", ip)
+        if dp_on then
+          local a = (oh_land + (1 / shank_cd + mut_oh) * Mt.land_y) * dp_chance * ph
+          local q = 1 - math.exp(-12 * a)
+          local m = 1 / a - 12 * (1 - q) / q
+          local xs = {}
+          for j = 1, 5 do xs[#xs + 1] = q ^ j * max(0.0, 1 - j * m / M.FIGHT) end
+          local stacks = Py.sum(xs)
+          local dp = dp_tick * stacks * p_mult / ph
+          local ip2 = (hits - oh_land - (1 / shank_cd + mut_oh) * Mt.land_y) * p_chance * ip_hit * p_mult
+          if (1 + bf_w) * ip2 + dp > (1 + bf_w) * ip then
+            Py.set(parts, "Instant Poison", ip2)
+            Py.set(parts, "Deadly Poison", dp)
+          end
+        end
         if truthy(dm) then
           local other = br["Melee swings"] + br["Shank"] + vsum(parts) + bleed
           local cap = ((dm_b + dm_p * 5) + 0.04 * 5 * ap) * (1 + crit) * coup * 1.5
@@ -186,7 +209,7 @@ local function rogue(key, tname, _snd, expose)
   for k_, v_ in Py.items(best) do Py.set(br, k_, v_) end
   local tot = vsum(br)
   if n > 1 then
-    local direct = tot - Py.get(br, "Rupture", 0) - Py.get(br, "Garrote", 0)
+    local direct = tot - Py.get(br, "Rupture", 0) - Py.get(br, "Garrote", 0) - Py.get(br, "Deadly Poison", 0)
     if truthy(bf) then Py.set(br, "Blade Flurry (second target)", bf * direct) end
     tot = tot + bf * direct
   end
