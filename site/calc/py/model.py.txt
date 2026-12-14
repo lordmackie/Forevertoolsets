@@ -657,26 +657,29 @@ def rogue(key, tname, _snd=True, expose=False):
     energy += shank_gain / shank_cd
     if T('Adrenaline Rush'): energy += 10 * up(15, 300)
     br['Shank'] = 0.5 * wn_oh * arm * M.yellow(2.0) / shank_cd if oh else 0.0
-    cp_shank = (2 if T('Boot Knife') == 5 else 0) / shank_cd
+    # Boot Knife: each Shank has a 20% a rank chance of 2 points and 10 Energy off the next finisher (Dec 7 notes)
+    bk = 0.2 * T('Boot Knife', 0)
+    cp_shank = 2 * bk / shank_cd
+    energy += 10 * bk / shank_cd
     # builder (best damage per energy among what the build has)
     opp = 0.04 * T('Opportunity', 0)
     builders = []
-    builders.append(('Sinister Strike', (wn + 68 * R('Sinister Strike')) * arm * (1 + 0.05 * T('Aggression', 0)) * M.yellow(lethal), 45 - 2.5 * T('Efficient Strikes', 0), 1, M.crit))
+    builders.append(('Sinister Strike', (wn + 68 * R('Sinister Strike')) * arm * (1 + 0.1 * T('Aggression', 0)) * M.yellow(lethal), 45 - 2.5 * T('Efficient Strikes', 0), 1, M.crit))
     if dagger and R('Backstab', 'avail'):
         c_bs = M.crit + 0.10 * T('Puncturing Wounds', 0)
         builders.append(('Backstab', (1.5 * wn + 150 * R('Backstab')) * arm * (1 + opp) * M.yellow(lethal, c_bs), 60, 1 + 0.15 * T('Puncturing Wounds', 0), c_bs))
     if T('Mutilate') and has_oh:
         c_mu = M.crit + 0.05 * T('Puncturing Wounds', 0)
-        mu = 79 * R('Mutilate', talent=True)
-        builders.append(('Mutilate', ((0.9 * wn + mu) + (0.9 * wn_oh + mu)) * arm * (1 + 0.2 + opp) * M.yellow(lethal, c_mu), 60, 2, c_mu))
+        mu = 88 * R('Mutilate', talent=True)                               # Dec 7 notes: 100% weapon damage, +50% vs Poisoned
+        builders.append(('Mutilate', ((1.0 * wn + mu) + (1.0 * wn_oh + mu)) * arm * (1 + 0.5 + opp) * M.yellow(lethal, c_mu), 60, 2, c_mu))
     if T('Hemorrhage'):
-        builders.append(('Hemorrhage', (1.45 if dagger else 1.0) * wn * arm * M.yellow(lethal), 35, 1, M.crit))
+        builders.append(('Hemorrhage', (2.1 if dagger else 1.45) * wn * arm * M.yellow(lethal), 35, 1, M.crit))
     sf = T('Seal Fate', 0) / 3
     # Ghostly Strike on cooldown when talented
     gs_rate = 1 / 20 if T('Ghostly Strike') else 0
     gs_dmg = (1.8 if dagger else 1.25) * wn * arm * M.yellow(lethal)
     # finishers: Eviscerate (5 CP); Death Mark on cooldown when talented
-    evis = (958 * R('Eviscerate') + 0.15 * ap) * (1 + 0.2 * T('Coup de Grace', 0) / 3 + 0.05 * T('Aggression', 0)) * M.yellow(2.0) * arm
+    evis = (1065 * R('Eviscerate') + 0.15 * ap) * (1 + 0.2 * T('Coup de Grace', 0) / 3 + 0.1 * T('Aggression', 0)) * M.yellow(2.0) * arm
     evis_cost = 35 - 15 * T('Flawless Execution', 0)
     ruth = 0.2 * T('Ruthlessness', 0)
     cp_per_fin = 5 - ruth
@@ -689,18 +692,21 @@ def rogue(key, tname, _snd=True, expose=False):
     p_chance = (0.20 + 0.02 * T('Improved Poisons', 0) + 0.20 * venom_up) if LV >= 20 else 0.0          # poisons from level 20
     venom = 0.30 * venom_up
     # Instant Poison: the best rank made at this level (Wowhead Forever: ranks I-VI at 20/28/36/44/52/60), plus 1% of
-    # attack power (launch notes)
-    ip_base = max([d_ for l_, d_ in ((20, 15), (28, 23), (36, 33), (44, 51), (52, 71), (60, 88)) if LV >= l_] or [0.0])
+    # attack power (launch notes). Dec 7 notes +20%
+    ip_base = max([d_ for l_, d_ in ((20, 18), (28, 28), (36, 40), (44, 61), (52, 85), (60, 106)) if LV >= l_] or [0.0])
     ip_hit = ip_base + 0.01 * ap
     dm_cost = 25 - refund
+    # Death Mark's cap by rank, base and per point (Wowhead Forever: the talent, then levels 48, 56, 60)
+    dm_b, dm_p = (156, 245) if LV >= 60 else (138, 217) if LV >= 56 else (98, 158) if LV >= 48 else (63, 102)
     coup = 1 + 0.2 * T('Coup de Grace', 0) / 3
     # Rupture (5 points, 16 s bleed: no armor, no crit; Classic AP coefficient 0.24 at 5 points) and Garrote (18 s bleed,
     # Classic AP coefficient 0.18). Garrote needs Stealth: once at the pull, and after every Ghostly Strike (talent: the next
-    # Garrote within 7 s needs no Stealth). Serrated Blades +30% Rupture; Hemorrhage on the target +15% to both.
+    # Garrote within 7 s needs no Stealth). Serrated Blades +30% Rupture; Hemorrhage on the target +40% to both (Dec 7 notes).
     # Death Mark stores Rupture and Garrote damage at twice the rate (talent tooltip).
     rup_dur = 16.0
-    rup_base = (469.2 * R('Rupture') + 0.24 * ap) * (1 + 0.1 * T('Serrated Blades', 0)) * M.land_y * K('Rupture')
-    gar_base = (552 * R('Garrote') + 0.18 * ap) * (1 + opp) * M.land_y * K('Garrote')   # Opportunity covers Garrote (launch notes)
+    # Bonuses add up (Serrated Blades or Opportunity, plus Hemorrhage's debuff)
+    rup_base = (551.2 * R('Rupture') + 0.24 * ap) * M.land_y * K('Rupture'); rup_add = 0.1 * T('Serrated Blades', 0)
+    gar_base = (654 * R('Garrote') + 0.18 * ap) * M.land_y * K('Garrote'); gar_add = opp   # Opportunity covers Garrote (launch notes)
     gar_rate = (gs_rate + 1 / FIGHT if gs_rate else 1 / FIGHT) * K('Garrote')
     gar_cp = 1 + T('Initiative', 0) / 3
     def solve(bname, bdmg, bcost, bcp, bcrit):
@@ -710,7 +716,7 @@ def rogue(key, tname, _snd=True, expose=False):
             if o and (not best_ or sum(o.values()) > sum(best_.values())): best_ = o
         return best_
     def solve1(bname, bdmg, bcost, bcp, bcrit, rup):
-        hemo = 1.15 if bname == 'Hemorrhage' else 1.0                      # Hemorrhage as the builder keeps its debuff up
+        hemo = 0.4 if bname == 'Hemorrhage' else 0.0                       # Hemorrhage as the builder keeps its debuff up
         # builders b/s, Eviscerates ev/s, Death Marks dm/s (6 s mark, 10 s cooldown)
         # energy: b*bcost + gs*40 + ev*(evis-refund) + dm*dm_cost + SnD = energy
         # points: b*bcp_eff + gs + Shank + Premeditation = (ev + dm)*cp_per_fin + SnD
@@ -720,17 +726,23 @@ def rogue(key, tname, _snd=True, expose=False):
         cp_free = cp_shank + gs_rate + cp_prem - snd_cp + gar_rate * gar_cp * M.land_y - rup * cp_per_fin - ea * cp_per_fin
         fc = evis_cost - refund
         out = {}
-        for dm in ([i / 200 for i in range(21)] if T('Death Mark') else (0.0,)):   # Death Marks per second, up to its 10 s cooldown
+        dms = [i / 200 for i in range(21)] if T('Death Mark') else [0.0]       # Death Marks per second, up to its 10 s cooldown
+        if T('Death Mark'):
+            # and the most Death Marks the Energy allows (no Eviscerate left), which falls between the steps above
+            dm_top = (e_left + cp_free / bcp_eff * bcost) / (dm_cost + cp_per_fin / bcp_eff * bcost)
+            if 0 < dm_top < 0.1: dms.append(dm_top)
+        for dm in dms:
             # builders b = ((k + dm) * points per finisher - free points) / points per builder, all paid from e_left
             per_ev = fc + cp_per_fin / bcp_eff * bcost
             k = (e_left - dm * dm_cost - (dm * cp_per_fin - cp_free) / bcp_eff * bcost) / per_ev   # Eviscerates per second
-            if k < 0: continue                                               # not enough Energy for that many Death Marks
+            if k < -1e-9: continue                                           # not enough Energy for that many Death Marks
+            k = max(0.0, k)                                                  # (rounding at dm_top)
             b = max(0.0, ((k + dm) * cp_per_fin - cp_free) / bcp_eff)
             parts = {bname: b * bdmg, 'Eviscerate': k * evis}
             if gs_rate: parts['Ghostly Strike'] = gs_rate * gs_dmg
             bleed = 0.0
-            if rup: parts['Rupture'] = rup * rup_base * hemo; bleed += parts['Rupture']
-            if gar_rate: parts['Garrote'] = gar_rate * gar_base * hemo; bleed += parts['Garrote']
+            if rup: parts['Rupture'] = rup * rup_base * (1 + rup_add + hemo); bleed += parts['Rupture']
+            if gar_rate: parts['Garrote'] = gar_rate * gar_base * (1 + gar_add + hemo); bleed += parts['Garrote']
             hits = (haste_bf / mh['speed'] + haste_bf / oh['speed']) * M.land_w + b + gs_rate + 1 / shank_cd + gar_rate + rup
             if hs_extra:                                                     # extra main-hand attacks from landed attacks
                 mh_land = haste_bf / mh['speed'] * M.land_w + (b + gs_rate + gar_rate + rup + k + dm) * M.land_y
@@ -739,9 +751,9 @@ def rogue(key, tname, _snd=True, expose=False):
             parts['Instant Poison'] = hits * p_chance * ip_hit * (1 + 0.04 * T('Vile Poisons', 0) + venom) * pm
             if dm:
                 # stores 12% per point of everything dealt to the target for 6 s, paid out up to a cap
-                # (rank 4: 156 + 245 per point + 0.04 AP per point, times 1 + sheet crit)
+                # (base + per point + 0.04 AP per point, times 1 + sheet crit, times 1.5 since the Dec 7 notes)
                 other = br['Melee swings'] + br['Shank'] + sum(parts.values()) + bleed     # bleeds count twice
-                cap = ((156 + 245 * 5) * lin() + 0.04 * 5 * ap) * (1 + crit) * coup
+                cap = ((dm_b + dm_p * 5) + 0.04 * 5 * ap) * (1 + crit) * coup * 1.5
                 parts['Death Mark'] = dm * min(0.12 * 5 * coup * 6 * other, cap)
             if not out or sum(parts.values()) > sum(out.values()): out = parts
         return out

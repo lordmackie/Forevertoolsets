@@ -64,11 +64,13 @@ local function rogue(key, tname, _snd, expose)
   energy = energy + shank_gain / shank_cd
   if truthy(T("Adrenaline Rush")) then energy = energy + 10 * M.up(15, 300) end
   Py.set(br, "Shank", 0.5 * wn_oh * arm * Mt:yellow(2.0) / shank_cd)      -- oh is always set here (a placeholder when empty)
-  local cp_shank = iff(T("Boot Knife") == 5, 2, 0) / shank_cd
+  local bk = 0.2 * T("Boot Knife", 0)
+  local cp_shank = 2 * bk / shank_cd
+  energy = energy + 10 * bk / shank_cd
   -- builder (best damage per energy among what the build has)
   local opp = 0.04 * T("Opportunity", 0)
   local builders = {}
-  builders[#builders + 1] = { "Sinister Strike", (wn + 68 * R("Sinister Strike")) * arm * (1 + 0.05 * T("Aggression", 0)) * Mt:yellow(lethal),
+  builders[#builders + 1] = { "Sinister Strike", (wn + 68 * R("Sinister Strike")) * arm * (1 + 0.1 * T("Aggression", 0)) * Mt:yellow(lethal),
     45 - 2.5 * T("Efficient Strikes", 0), 1, Mt.crit }
   if dagger and truthy(R("Backstab", "avail")) then
     local c_bs = Mt.crit + 0.10 * T("Puncturing Wounds", 0)
@@ -77,16 +79,16 @@ local function rogue(key, tname, _snd, expose)
   end
   if truthy(T("Mutilate")) and has_oh then
     local c_mu = Mt.crit + 0.05 * T("Puncturing Wounds", 0)
-    local mu = 79 * R("Mutilate", nil, nil, true)
-    builders[#builders + 1] = { "Mutilate", ((0.9 * wn + mu) + (0.9 * wn_oh + mu)) * arm * (1 + 0.2 + opp) * Mt:yellow(lethal, c_mu), 60, 2, c_mu }
+    local mu = 88 * R("Mutilate", nil, nil, true)
+    builders[#builders + 1] = { "Mutilate", ((1.0 * wn + mu) + (1.0 * wn_oh + mu)) * arm * (1 + 0.5 + opp) * Mt:yellow(lethal, c_mu), 60, 2, c_mu }
   end
   if truthy(T("Hemorrhage")) then
-    builders[#builders + 1] = { "Hemorrhage", iff(dagger, 1.45, 1.0) * wn * arm * Mt:yellow(lethal), 35, 1, Mt.crit }
+    builders[#builders + 1] = { "Hemorrhage", iff(dagger, 2.1, 1.45) * wn * arm * Mt:yellow(lethal), 35, 1, Mt.crit }
   end
   local sf = T("Seal Fate", 0) / 3
   local gs_rate = iff(truthy(T("Ghostly Strike")), 1 / 20, 0)
   local gs_dmg = iff(dagger, 1.8, 1.25) * wn * arm * Mt:yellow(lethal)
-  local evis = (958 * R("Eviscerate") + 0.15 * ap) * (1 + 0.2 * T("Coup de Grace", 0) / 3 + 0.05 * T("Aggression", 0)) * Mt:yellow(2.0) * arm
+  local evis = (1065 * R("Eviscerate") + 0.15 * ap) * (1 + 0.2 * T("Coup de Grace", 0) / 3 + 0.1 * T("Aggression", 0)) * Mt:yellow(2.0) * arm
   local evis_cost = 35 - 15 * T("Flawless Execution", 0)
   local ruth = 0.2 * T("Ruthlessness", 0)
   local cp_per_fin = 5 - ruth
@@ -101,22 +103,25 @@ local function rogue(key, tname, _snd, expose)
   local ip_base = 0.0
   do
     local ps = {}
-    for _, ld in ipairs({ { 20, 15 }, { 28, 23 }, { 36, 33 }, { 44, 51 }, { 52, 71 }, { 60, 88 } }) do
+    for _, ld in ipairs({ { 20, 18 }, { 28, 28 }, { 36, 40 }, { 44, 61 }, { 52, 85 }, { 60, 106 } }) do
       if M.LV >= ld[1] then ps[#ps + 1] = ld[2] end
     end
     if #ps > 0 then ip_base = ps[1]; for i = 2, #ps do if ps[i] > ip_base then ip_base = ps[i] end end end
   end
   local ip_hit = ip_base + 0.01 * ap
   local dm_cost = 25 - refund
+  local dm_b, dm_p
+  if M.LV >= 60 then dm_b, dm_p = 156, 245 elseif M.LV >= 56 then dm_b, dm_p = 138, 217
+  elseif M.LV >= 48 then dm_b, dm_p = 98, 158 else dm_b, dm_p = 63, 102 end
   local coup = 1 + 0.2 * T("Coup de Grace", 0) / 3
   local rup_dur = 16.0
-  local rup_base = (469.2 * R("Rupture") + 0.24 * ap) * (1 + 0.1 * T("Serrated Blades", 0)) * Mt.land_y * b2n(K("Rupture"))
-  local gar_base = (552 * R("Garrote") + 0.18 * ap) * (1 + opp) * Mt.land_y * b2n(K("Garrote"))
+  local rup_base = (551.2 * R("Rupture") + 0.24 * ap) * Mt.land_y * b2n(K("Rupture")); local rup_add = 0.1 * T("Serrated Blades", 0)
+  local gar_base = (654 * R("Garrote") + 0.18 * ap) * Mt.land_y * b2n(K("Garrote")); local gar_add = opp
   local gar_rate = iff(truthy(gs_rate), gs_rate + 1 / M.FIGHT, 1 / M.FIGHT) * b2n(K("Garrote"))
   local gar_cp = 1 + T("Initiative", 0) / 3
 
   local function solve1(bname, bdmg, bcost, bcp, bcrit, rup)
-    local hemo = iff(bname == "Hemorrhage", 1.15, 1.0)
+    local hemo = iff(bname == "Hemorrhage", 0.4, 0.0)
     local bcp_eff = bcp + sf * bcrit
     local ea = iff(expose, 1 / 30, 0.0)
     local e_left = energy - snd_energy - gs_rate * 40 - gar_rate * 50 - rup * (25 - refund) - ea * (25 - refund)
@@ -125,17 +130,22 @@ local function rogue(key, tname, _snd, expose)
     local out = Py.od()
     local dms = { 0.0 }
     if truthy(T("Death Mark")) then dms = {}; for i = 0, 20 do dms[#dms + 1] = i / 200 end end
+    if truthy(T("Death Mark")) then
+      local dm_top = (e_left + cp_free / bcp_eff * bcost) / (dm_cost + cp_per_fin / bcp_eff * bcost)
+      if 0 < dm_top and dm_top < 0.1 then dms[#dms + 1] = dm_top end
+    end
     for _, dm in ipairs(dms) do
       local per_ev = fc + cp_per_fin / bcp_eff * bcost
       local k = (e_left - dm * dm_cost - (dm * cp_per_fin - cp_free) / bcp_eff * bcost) / per_ev
-      if not (k < 0) then                              -- Python: if k < 0: continue (not enough Energy)
+      if not (k < -1e-9) then                          -- Python: if k < -1e-9: continue (not enough Energy)
+        k = max(0.0, k)
         local b = max(0.0, ((k + dm) * cp_per_fin - cp_free) / bcp_eff)
         local parts = Py.od()
         Py.set(parts, bname, b * bdmg); Py.set(parts, "Eviscerate", k * evis)
         if truthy(gs_rate) then Py.set(parts, "Ghostly Strike", gs_rate * gs_dmg) end
         local bleed = 0.0
-        if truthy(rup) then Py.set(parts, "Rupture", rup * rup_base * hemo); bleed = bleed + parts["Rupture"] end
-        if truthy(gar_rate) then Py.set(parts, "Garrote", gar_rate * gar_base * hemo); bleed = bleed + parts["Garrote"] end
+        if truthy(rup) then Py.set(parts, "Rupture", rup * rup_base * (1 + rup_add + hemo)); bleed = bleed + parts["Rupture"] end
+        if truthy(gar_rate) then Py.set(parts, "Garrote", gar_rate * gar_base * (1 + gar_add + hemo)); bleed = bleed + parts["Garrote"] end
         local hits = (haste_bf / mh.speed + haste_bf / oh.speed) * Mt.land_w + b + gs_rate + 1 / shank_cd + gar_rate + rup
         if truthy(hs_extra) then
           local mh_land = haste_bf / mh.speed * Mt.land_w + (b + gs_rate + gar_rate + rup + k + dm) * Mt.land_y
@@ -145,7 +155,7 @@ local function rogue(key, tname, _snd, expose)
         Py.set(parts, "Instant Poison", hits * p_chance * ip_hit * (1 + 0.04 * T("Vile Poisons", 0) + venom) * pm)
         if truthy(dm) then
           local other = br["Melee swings"] + br["Shank"] + vsum(parts) + bleed
-          local cap = ((156 + 245 * 5) * M.lin() + 0.04 * 5 * ap) * (1 + crit) * coup
+          local cap = ((dm_b + dm_p * 5) + 0.04 * 5 * ap) * (1 + crit) * coup * 1.5
           Py.set(parts, "Death Mark", dm * min(0.12 * 5 * coup * 6 * other, cap))
         end
         if Py.len(out) == 0 or vsum(parts) > vsum(out) then out = parts end
