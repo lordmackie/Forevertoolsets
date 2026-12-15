@@ -104,11 +104,17 @@ RAGE_TAKEN_ARMOR = TABLES['RAGE_TAKEN_ARMOR']   # [attacker level, assumed armor
 SPELL_CRIT = TABLES['SPELL_CRIT']           # class -> (base %, intellect per 1%)
 AMMO_DPS = TABLES['AMMO_DPS']               # Thorium-grade ammunition (Classic)
 HP_PER_STAMINA = TABLES['HP_PER_STAMINA']   # health per Stamina above 20 (Blizzard's Dec 1 hotfix: 15, was 10)
+BASE_HEALTH = TABLES['BASE_HEALTH']         # class -> base health at levels 1 to 60 (Classic's)
 
 
 def stamina_health(stamina):
     """Health from Stamina: 1 for each of the first 20 points, HP_PER_STAMINA for each point above 20."""
     return min(stamina, 20) + HP_PER_STAMINA * max(0, stamina - 20)
+
+
+def base_health(cls, level):
+    """Base health (before Stamina) of a class at a level."""
+    return BASE_HEALTH[cls][level - 1]
 
 
 def lp_alloc(items, budget, gcd_budget=1.0):
@@ -1059,7 +1065,7 @@ def mana_budget(key, s, haste):
     if cls == 'Warlock':
         # Life Tap: (430 + Spirit) health into mana (+20% mana with Improved Life Tap). No heals from others: the Warlock may
         # spend health down to 10% of its maximum, plus Demon Armor's regeneration and its own healing spells.
-        hp = 1414 * lin() + stamina_health(s['stamina'])
+        hp = base_health('Warlock', LV) + stamina_health(s['stamina'])
         hp_budget = (0.9 * hp * pool_scale() + 15 / 5 * FIGHT) / FIGHT
         if K('Life Tap', 'warlock'): acts.append(('Life Tap', (430 * R('Life Tap', cls='warlock') + s['spirit']) * (1 + 0.1 * T('Improved Life Tap', 0)), max(1.0, 1.5 / haste), 10.0, 430 + s['spirit']))
     wand = 0.0

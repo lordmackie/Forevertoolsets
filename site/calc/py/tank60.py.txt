@@ -10,10 +10,12 @@ Single target: level-63 raid boss, tank in front (boss can parry), 180 s, boss s
 for 5,000 before armor. AoE: four level-60 elites, each swinging every 2.0 s for 2,000 before armor.
 """
 DOT_CRIT = False      # Forever: periodic damage can crit; off by default so the Ret/tank doc numbers stay as published
-import json, math, re, copy
+import json, math, os, re, copy
 
 BASE = dict(strength=105, agility=65, stamina=100, intellect=70, spirit=82)   # Human paladin, level 60
-BASE_HP = 1381
+# base health at levels 1 to 60 (the model's table, sources in tables.json's _notes)
+BASE_HEALTH = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tables.json')))['model']['BASE_HEALTH']['Paladin']
+BASE_HP = None          # BASE_HEALTH at the level, set by apply_level
 # set by apply_level from the paladin table model.py passes (model's BASE_MANA, MELEE_BASE_CRIT, AGI_CRIT, SPELL_CRIT,
 # BASE_DODGE); base dodge is flat at every level;
 # the crit values stay at level 60 (char_stats scales agility and intellect per 1% crit with the level)
@@ -341,7 +343,7 @@ def apply_level(level, R, lin, pal):
     global _ORIG, LEVEL, BASE_HP, BASE_MANA, STAMINA_HEALTH, BASE_MELEE_CRIT, AGI_PER_CRIT, BASE_SPELL_CRIT, INT_PER_SCRIT, BASE_DODGE, DEVOTION, JUDGE_MANA, JOTC_MANA, JOTC, KINGS, HS_ON, J_ON, RF_ON
     if _ORIG is None:
         _ORIG = copy.deepcopy(dict(BASE=BASE, HOLY_STRIKE=HOLY_STRIKE, HOLY_SHIELD=HOLY_SHIELD, CONSEC=CONSEC, SEALS=SEALS,
-                                   BASE_HP=BASE_HP, BASE_MANA=pal['BASE_MANA'], DEVOTION=DEVOTION, TARGETS=TARGETS,
+                                   BASE_MANA=pal['BASE_MANA'], DEVOTION=DEVOTION, TARGETS=TARGETS,
                                    JOTC=JOTC, KINGS=KINGS))
     O = _ORIG
     LEVEL = level
@@ -362,7 +364,7 @@ def apply_level(level, R, lin, pal):
                                   mana=O['SEALS']['righteousness']['mana'] * r_sor)
     SEALS['fury'].update(swing=O['SEALS']['fury']['swing'] * d_sof, judge=O['SEALS']['fury']['judge'] * d_sof,
                          mana=O['SEALS']['fury']['mana'] * max(r_sof, 0.01))
-    BASE_HP, BASE_MANA = O['BASE_HP'] * lin(), O['BASE_MANA'] * lin()
+    BASE_HP, BASE_MANA = BASE_HEALTH[level - 1], O['BASE_MANA'] * lin()
     DEVOTION = O['DEVOTION'] * p('Devotion Aura')
     JUDGE_MANA = 0.06 * BASE_MANA
     JOTC_MANA = 160 * p('Seal of the Crusader', 'cost')

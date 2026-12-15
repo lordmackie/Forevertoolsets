@@ -27,9 +27,10 @@ For each spec at levels 10, 20, 30, 40, 50 and 60:
    Tanks: threat per second (40%) and survival (60%). At level 60 a tank's survival leans on the hits it can take
    in a row (two thirds, see below): its gear already avoids so many hits that the average alone overrated Dodge
    and Parry (owner's decision, Nov 25, 2026).
-   Survival, half and half: how long you last against an elite (one level above you for tanks), with health from
-   Stamina, armor, Defense, Dodge, Parry, block chance and block value, and health regeneration (the formula the
-   Gear Finder has used since launch: Classic's hit table and armor); and your health against one burst of hits
+   Survival, half and half: how long you last against an elite (one level above you for tanks), with your
+   class's base health at that level (model.base_health), health from Stamina, armor, Defense, Dodge, Parry, block
+   chance and block value, and health regeneration (the formula the Gear Finder has used since launch: Classic's
+   hit table and armor); and your health against one burst of hits
    (health and armor only), because avoidance doesn't help against an unlucky streak. The calculator doesn't
    measure survival, so these two do.
 3. The weights. Each stat is raised and lowered by one and two steps (10 points, 1% for percentage stats, 50 armor,
@@ -100,20 +101,11 @@ E = M = H = None                 # the calculator's engine, model and heal modul
 # ---------- survival (the Gear Finder's formula since launch: Classic hit table and armor) ----------
 AGI_DODGE = {'Warrior': 20, 'Paladin': 20, 'Shaman': 20, 'Druid': 20, 'Rogue': 14.5, 'Hunter': 26, 'Mage': 20,
              'Priest': 20, 'Warlock': 20}
-BASE_HP = {10: 150, 20: 330, 30: 560, 40: 820, 50: 1100, 60: 1381}
-
-
-def interp(t, L):
-    ks = sorted(t)
-    if L <= ks[0]: return t[ks[0]]
-    for a, b in zip(ks, ks[1:]):
-        if a <= L <= b: return t[a] + (L - a) / (b - a) * (t[b] - t[a])
-    return t[ks[-1]]
 
 
 def survival(cls, L, s, mob_lvl, shield=False, parry=True, armor_mult=1.0):
     """Seconds an elite of mob_lvl needs to kill you (relative: only its changes matter)."""
-    hp = interp(BASE_HP, L) + M.stamina_health(s['stamina'])
+    hp = M.base_health(cls, L) + M.stamina_health(s['stamina'])
     d = (5 * L + s['defense']) - 5 * mob_lvl
     miss = 5 + 0.04 * d
     dodge = 0.7 + s['agility'] / (AGI_DODGE[cls] * max(L, 10) / 60) + s['dodge'] + 0.04 * d
@@ -131,9 +123,9 @@ def survival(cls, L, s, mob_lvl, shield=False, parry=True, armor_mult=1.0):
     return hp / max(dmg / 2.0 - s['hp5'] / 5, 1e-6)
 
 
-def burst(L, s, mob_lvl, armor_mult=1.0):
+def burst(cls, L, s, mob_lvl, armor_mult=1.0):
     """Hits of an elite of mob_lvl you can take in a row: health over the damage of one hit after armor."""
-    hp = interp(BASE_HP, L) + M.stamina_health(s['stamina'])
+    hp = M.base_health(cls, L) + M.stamina_health(s['stamina'])
     armor = s['armor'] * armor_mult + 2 * s['agility']
     dr = min(0.75, armor / (armor + 400 + 85 * mob_lvl))
     return hp / ((0.33 * mob_lvl ** 2 + 30) * (1 - dr))
@@ -225,10 +217,10 @@ def measures(key, L, items):
     if role == 'tank':
         bear = cls == 'Druid'
         out['surv'] = survival(cls, L, sv, L + 1, shield=not bear, parry=not bear, armor_mult=3.5 if bear else 1.0)
-        out['burst'] = burst(L, sv, L + 1, armor_mult=3.5 if bear else 1.0)
+        out['burst'] = burst(cls, L, sv, L + 1, armor_mult=3.5 if bear else 1.0)
     else:
         out['surv'] = survival(cls, L, sv, L, parry=role in ('melee', 'ranged') and cls != 'Hunter')
-        out['burst'] = burst(L, sv, L)
+        out['burst'] = burst(cls, L, sv, L)
     return out
 
 
