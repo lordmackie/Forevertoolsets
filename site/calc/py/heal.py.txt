@@ -120,8 +120,12 @@ def paladin(s, oath=False):
 
 def priest(s, disc, shield=False):
     T = s['tal'].get; H = s['H']; c = s['scrit'] + 0.01 * T('Holy Specialization', 0)
-    sh = 1 + 0.02 * T('Spiritual Healing', 0) + 0.2 * A.up(15, 180) * bool(T('Power Infusion'))
+    pi = 0.2 * A.up(15, 180) * bool(T('Power Infusion'))                      # spell healing +20% for 15 s
+    sh = 1 + [0, 0.03, 0.07, 0.10][T('Spiritual Healing', 0)] + pi            # amount healed +3 / 7 / 10% (Forever tooltip)
     inst = 0.01 * T('Twin Disciplines', 0)                                    # instant heals +5%
+    # Power Word: Shield adds its bonuses (stacking rule): Improved PW:S +7 / 14 / 20% (Forever tooltip), Twin Disciplines
+    # (instant) and Power Infusion (Blizzard's Dec 15 post). Spiritual Healing raises the amount healed, not an absorb.
+    pws_m = 1 + [0, 0.07, 0.14, 0.20][T('Improved Power Word: Shield', 0)] + inst + pi
     imp = 1 - 0.05 * T('Improved Healing', 0)                                 # Heal, Greater Heal, Penance, PoM -15%
     ma = 1 - (0.1 if T('Mental Agility') == 3 else 0.033 * T('Mental Agility', 0))   # instant spells
     rh = 0.02 * T('Renewed Hope', 0) if shield else 0.0                       # +10% crit only while Weakened Soul is on the tank
@@ -140,7 +144,7 @@ def priest(s, disc, shield=False):
         spell('Flash Heal', fh, 1.5, 380 * Rc('Flash Heal'), crit=c + rh, extra=dict(absorb_on_crit=da * fh * 1.5)),
         spell('Renew', (830 * Ra('Renew') + 1.0 * H) * renew_m * (Ra('Renew') > 0), 0, 410 * Rc('Renew') * ma, cap=PARTY / renew_dur, crit=c, hot=True),
         spell('Prayer of Healing', (664 * Ra('Prayer of Healing') + 0.286 * H) * sh * (Ra('Prayer of Healing') > 0), 3.0, 1070 * Rc('Prayer of Healing'), targets=PARTY, crit=c, extra=dict(absorb_on_crit=da * (664 + 0.286 * H) * sh * PARTY * 1.5)),
-        spell('Power Word: Shield', (950 * Ra('Power Word: Shield') + 0.1 * H) * (Ra('Power Word: Shield') > 0) * (1 + 0.067 * T('Improved Power Word: Shield', 0)) * (sh + inst), 0,
+        spell('Power Word: Shield', (950 * Ra('Power Word: Shield') + 0.1 * H) * (Ra('Power Word: Shield') > 0) * pws_m, 0,
               500 * Rc('Power Word: Shield') * ma * (0.85 if T('Soul Warding') else 1), cap=PARTY / 15 if T('Soul Warding') else min(1 / 4, PARTY / 15), crit=0.0,
               lo=(PARTY / 15 if shield else 0.0)),   # Weakened Soul: once per target per 15 s
         spell('Inner Focus (free crit Greater Heal)', gh * bool(T('Inner Focus')), 3.0 - 0.1 * T('Divine Fury', 0), 0, cap=cap_cd(180), crit=c + rh + 0.25,
