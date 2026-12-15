@@ -5,7 +5,8 @@
   "engine.HEALER": "Healer specs per class, in order (the first wins ties).",
   "model.TALENT_SPELLS": "Abilities a talent teaches (from Wowhead's WoW Forever talent and spell data): unknown without the talent. Lists here; Python and Lua turn them into sets.",
   "model.BASE": "Base stats at level 60: [strength, agility, stamina, intellect, spirit].",
-  "model.SPELL_CRIT": "Spell crit: [base %, intellect per 1% at level 60]. Also read by heal.py.",
+  "model.MELEE_BASE_CRIT": "Base melee crit % by class (classes not listed have none). Paladin 0.7: measured in Forever (Paladin 34, two agility values with weapon skill known, 2026-12-01: base 0.700 at the same 11.63 agility per 1% as dodge), matching wowsims' ClassBaseCrit (sim/core/base_stats.go); 0.65 was the level-70 dodge value.",
+  "model.SPELL_CRIT": "Spell crit: [base %, intellect per 1% at level 60]. Also read by heal.py. Paladin base 3.5: measured in Forever (Paladin 34, two intellect values, 2026-12-01: base 3.500, 34.71 intellect per 1% at 34), matching wowsims' ClassBaseCrit (sim/core/base_stats.go); was 3.3, source unknown.",
   "model.AMMO_DPS": "Thorium-grade ammunition (Classic).",
   "model.HP_PER_STAMINA": "Health per point of Stamina above 20; the first 20 give 1 each (Blizzard's WoW Forever hotfixes, Dec 1: 15, was 10). Read by model.stamina_health.",
   "model.COST": "Mana per cast at level 60 (Wowhead WoW Forever tooltips). Computed values: Arcane Blast = 0.15 * 1213 (15% of the Mage base mana; exactly 181.95), Shadow Word: Pain x4 = 4 * 470, Moonfire x4 = 4 * 375, Insect Swarm x4 = 4 * 160, Wrath + 2 Starfire (Eclipse) = 120 + 2 * 340.",
@@ -73,7 +74,7 @@
   "MELEE_BASE_CRIT": {
    "Shaman": 1.7,
    "Druid": 0.9,
-   "Paladin": 0.65
+   "Paladin": 0.7
   },
   "BASE_DODGE": {
    "Druid": 0.9,
@@ -86,7 +87,7 @@
    "Warlock": [1.7, 60.6],
    "Druid": [1.8, 60],
    "Shaman": [2.3, 59.2],
-   "Paladin": [3.3, 54]
+   "Paladin": [3.5, 54]
   },
   "AMMO_DPS": 17.5,
   "HP_PER_STAMINA": 15,
