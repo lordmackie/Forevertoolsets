@@ -386,8 +386,7 @@ function M.cost_mult(key, T, crit)
       * iff(key == "frost-mage", 1 - 0.05 * T("Frost Channeling", 0), 1) * (1 + 0.30 * M.up(15, 180) * b2n(T("Arcane Power")))
   end
   if cls == "Priest" then
-    if key == "shadow-priest" then return iff(truthy(T("Shadowform")), 0.5, 1) * (1 - 0.017 * T("Mental Agility", 0)) end
-    return 1 - 0.033 * T("Mental Agility", 0)
+    return iff(key == "shadow-priest" and truthy(T("Shadowform")), 0.5, 1.0)   -- Mental Agility is on each spell's own cost, in priest()
   end
   if cls == "Warlock" then return 1 - 0.025 * T("Cataclysm", 0) end
   if cls == "Shaman" then return (1 - 0.02 * T("Convection", 0)) * iff(truthy(T("Elemental Focus")), 0.9, 1.0) end

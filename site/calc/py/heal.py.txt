@@ -127,7 +127,7 @@ def priest(s, disc, shield=False):
     # (instant) and Power Infusion (Blizzard's Dec 15 post). Spiritual Healing raises the amount healed, not an absorb.
     pws_m = 1 + [0, 0.07, 0.14, 0.20][T('Improved Power Word: Shield', 0)] + inst + pi
     imp = 1 - 0.05 * T('Improved Healing', 0)                                 # Heal, Greater Heal, Penance, PoM -15%
-    ma = 1 - (0.1 if T('Mental Agility') == 3 else 0.033 * T('Mental Agility', 0))   # instant spells
+    ma = 1 - [0, 0.03, 0.07, 0.10][T('Mental Agility', 0)]                    # instant spells cost 3 / 7 / 10% less (Forever tooltip)
     rh = 0.02 * T('Renewed Hope', 0) if shield else 0.0                       # +10% crit only while Weakened Soul is on the tank
     da = 0.05 * T('Divine Aegis', 0)                                          # crit heals add a 15% shield
     litany = 0.05 * T('Litany of Light', 0)                                   # +10% of base cost back when switching spells
