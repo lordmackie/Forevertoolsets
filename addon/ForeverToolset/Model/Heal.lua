@@ -208,7 +208,7 @@ function H.priest(s, disc, shield)
   -- (instant) and Power Infusion (Blizzard's Dec 15 post). Spiritual Healing raises the amount healed, not an absorb.
   local pws_m = 1 + ({ 0, 0.07, 0.14, 0.20 })[T("Improved Power Word: Shield", 0) + 1] + inst + pi
   local imp = 1 - 0.05 * T("Improved Healing", 0)                             -- Heal, Greater Heal, Penance, PoM -15%
-  local ma = 1 - iff(T("Mental Agility") == 3, 0.1, 0.033 * T("Mental Agility", 0))
+  local ma = 1 - ({ 0, 0.03, 0.07, 0.10 })[T("Mental Agility", 0) + 1]         -- instant spells cost 3 / 7 / 10% less (Forever tooltip)
   local rh = iff(shield, 0.02 * T("Renewed Hope", 0), 0.0)                    -- +10% crit only while Weakened Soul is on the tank
   local da = 0.05 * T("Divine Aegis", 0)                                      -- crit heals add a 15% shield
   local litany = 0.05 * T("Litany of Light", 0)

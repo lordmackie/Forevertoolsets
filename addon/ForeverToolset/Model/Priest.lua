@@ -20,6 +20,11 @@ local function priest_stats(key, buffs)
     hit = iff(shadow, hit_sh, hit_h), reads = M.CASTER_READS }
 end
 
+-- The damage spells Mental Agility makes cheaper (the talent's class mask in Forever's game files, wowsims/forever). Not Mind
+-- Blast, Mind Flay or Penance, nor Shadow Word: Death: an instant, but the mask leaves it out.
+local MENTAL_AGILITY_SPELLS = { ["Shadow Word: Pain"] = true, ["Shadow Word: Pain x4"] = true, ["Devouring Plague"] = true,
+  ["Smite"] = true, ["Holy Fire"] = true, ["Holy Nova"] = true }
+
 local function priest(key, tname)
   local t = M.TGT[tname]; local n = t.n
   local s, v = priest_stats(key); local tal = s.tal; local T = M.Tget(tal)
@@ -86,6 +91,11 @@ local function priest(key, tname)
     else
       ent = { mk("Holy Nova", "fill", nova * 4, 1.5, { always = true }), mk("Smite", "fill", smite, 2.5 - df, { dr = smite_dr }) }
     end
+  end
+  -- Mental Agility: 3 / 7 / 10% off the spells it reaches (Forever tooltip). It multiplies with Shadowform's half cost (cost_mult).
+  local ma = 1 - ({ 0, 0.03, 0.07, 0.10 })[T("Mental Agility", 0) + 1]
+  for _, e in ipairs(ent) do
+    if MENTAL_AGILITY_SPELLS[e.name] then e.cost = M.COST[e.name] * ma end
   end
   return M.rot_mana(key, s, ent, haste, M.cost_mult(key, T))
 end
