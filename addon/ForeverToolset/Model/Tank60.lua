@@ -14,7 +14,9 @@ T6.BASE = Py.od()
 for _, kv in ipairs({ { "strength", 105 }, { "agility", 65 }, { "stamina", 100 }, { "intellect", 70 }, { "spirit", 82 } }) do
   Py.set(T6.BASE, kv[1], kv[2])
 end
-T6.BASE_HP = 1381
+-- base health at levels 1 to 60 (the model's table, sources in tables.json's _notes)
+T6.BASE_HEALTH = ns.ModelData.model.BASE_HEALTH.Paladin
+T6.BASE_HP = nil          -- BASE_HEALTH at the level, set by apply_level
 -- BASE_MANA, BASE_MELEE_CRIT, AGI_PER_CRIT, BASE_SPELL_CRIT, INT_PER_SCRIT, BASE_DODGE: set by apply_level from the paladin
 -- table Paladin.lua passes (the model's BASE_MANA, MELEE_BASE_CRIT, AGI_CRIT, SPELL_CRIT, BASE_DODGE); base dodge is flat
 -- at every level; the crit values stay at level 60
@@ -243,7 +245,7 @@ end
 local function deep(t) if type(t) ~= "table" then return t end local o = {} for k, v in pairs(t) do o[k] = deep(v) end return o end
 -- BASE_MANA comes from apply_level's first paladin table (Python: _ORIG, taken on the first call)
 local O = { BASE = deep(T6.BASE), HOLY_STRIKE = deep(T6.HOLY_STRIKE), HOLY_SHIELD = deep(T6.HOLY_SHIELD), CONSEC = deep(T6.CONSEC),
-  SEALS = deep(T6.SEALS), BASE_HP = T6.BASE_HP, DEVOTION = T6.DEVOTION, TARGETS = deep(T6.TARGETS),
+  SEALS = deep(T6.SEALS), DEVOTION = T6.DEVOTION, TARGETS = deep(T6.TARGETS),
   JOTC = T6.JOTC, KINGS = T6.KINGS }
 local function update(t, src) for k, v in pairs(src) do t[k] = v end end
 
@@ -272,7 +274,7 @@ function T6.apply_level(level, R, lin, pal)
   update(T6.SEALS.righteousness, { swing = OS.righteousness.swing * r_sor, judge = OS.righteousness.judge * r_sor,
     mana = OS.righteousness.mana * r_sor })
   update(T6.SEALS.fury, { swing = OS.fury.swing * d_sof, judge = OS.fury.judge * d_sof, mana = OS.fury.mana * max(r_sof, 0.01) })
-  T6.BASE_HP, T6.BASE_MANA = O.BASE_HP * lin(), O.BASE_MANA * lin()
+  T6.BASE_HP, T6.BASE_MANA = T6.BASE_HEALTH[level], O.BASE_MANA * lin()
   T6.DEVOTION = O.DEVOTION * p("Devotion Aura")
   T6.JUDGE_MANA = 0.06 * T6.BASE_MANA
   T6.JOTC_MANA = 160 * p("Seal of the Crusader", "cost")
