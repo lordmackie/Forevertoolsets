@@ -201,8 +201,12 @@ function H.priest(s, disc, shield)
   shield = shield or false
   local T = M.Tget(s.tal); local Hp = s.H; local c = s.scrit + 0.01 * T("Holy Specialization", 0)
   local spell, PARTY = H.spell, H.PARTY
-  local sh = 1 + 0.02 * T("Spiritual Healing", 0) + 0.2 * M.up(15, 180) * b2n(T("Power Infusion"))
+  local pi = 0.2 * M.up(15, 180) * b2n(T("Power Infusion"))                  -- spell healing +20% for 15 s
+  local sh = 1 + ({ 0, 0.03, 0.07, 0.10 })[T("Spiritual Healing", 0) + 1] + pi   -- amount healed +3 / 7 / 10% (Forever tooltip)
   local inst = 0.01 * T("Twin Disciplines", 0)                                -- instant heals +5%
+  -- Power Word: Shield adds its bonuses (stacking rule): Improved PW:S +7 / 14 / 20% (Forever tooltip), Twin Disciplines
+  -- (instant) and Power Infusion (Blizzard's Dec 15 post). Spiritual Healing raises the amount healed, not an absorb.
+  local pws_m = 1 + ({ 0, 0.07, 0.14, 0.20 })[T("Improved Power Word: Shield", 0) + 1] + inst + pi
   local imp = 1 - 0.05 * T("Improved Healing", 0)                             -- Heal, Greater Heal, Penance, PoM -15%
   local ma = 1 - iff(T("Mental Agility") == 3, 0.1, 0.033 * T("Mental Agility", 0))
   local rh = iff(shield, 0.02 * T("Renewed Hope", 0), 0.0)                    -- +10% crit only while Weakened Soul is on the tank
@@ -226,7 +230,7 @@ function H.priest(s, disc, shield)
     spell("Prayer of Healing", (664 * Ra("Prayer of Healing") + 0.286 * Hp) * sh * b2n(Ra("Prayer of Healing") > 0), 3.0, 1070 * Rc("Prayer of Healing"),
       { targets = PARTY, crit = c, extra = { absorb_on_crit = da * (664 + 0.286 * Hp) * sh * PARTY * 1.5 } }),
     spell("Power Word: Shield", (950 * Ra("Power Word: Shield") + 0.1 * Hp) * b2n(Ra("Power Word: Shield") > 0)
-      * (1 + 0.067 * T("Improved Power Word: Shield", 0)) * (sh + inst), 0,
+      * pws_m, 0,
       500 * Rc("Power Word: Shield") * ma * iff(soul, 0.85, 1), { cap = iff(soul, PARTY / 15, min(1 / 4, PARTY / 15)), crit = 0.0,
       lo = iff(shield, PARTY / 15, 0.0) }),                                   -- Weakened Soul: once per target per 15 s
     spell("Inner Focus (free crit Greater Heal)", gh * b2n(T("Inner Focus")), 3.0 - df, 0, { cap = H.cap_cd(180), crit = c + rh + 0.25,
