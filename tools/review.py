@@ -17,7 +17,8 @@ What it does, in order:
      the worktree. Nothing comes from the implementing thread: no PR text, no chat.
   4. Starts each lens as its own headless `claude -p` run, in parallel: read-only tools, its model, a cost cap and a
      JSON schema for the findings. The brief is the lens's agent file in .claude/agents/, taken from the merge-base
-     when it is there, so a branch cannot soften its own reviewer.
+     when it is there, so a branch cannot soften its own reviewer. A lens whose model is at its usage limit runs once
+     more on its `fallback` model, and the report and the review log say so (agent-review/25).
   5. Drops, mechanically, every finding without evidence or citing a file or line that does not exist, and merges
      duplicates (no voting).
   6. Starts the verifier (.claude/agents/review-verify.md) in the same worktree with a limited shell. It marks each
@@ -48,11 +49,13 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import verify  # noqa: E402  (git, branch, merge_base, ticket_ref, ticket_path, tree_key, cache_load, lenses, LENS_NAMES)
 
-LENSES = {   # lens id: its agent file, model and cost cap (decisions 4 and 5); the agent files' frontmatter must agree
+# lens id: its agent file, model and cost cap (decisions 4 and 5); the agent files' frontmatter must agree. Optional
+# (agent-review/25): effort (else the CLI's default), and fallback, the model to use when `model` is at its usage limit.
+LENSES = {
     'scope': dict(agent='review-scope', model='sonnet', budget=2.0, rules=()),
     'port': dict(agent='review-port', model='sonnet', budget=2.0,
                  rules=('.claude/skills/wow-forever-addon/references/lua-model-port.md',)),
-    'modeling': dict(agent='review-modeling', model='opus', budget=2.0,
+    'modeling': dict(agent='review-modeling', model='fable', budget=5.0, effort='medium', fallback='opus',
                      rules=('.claude/rules/model.md', '.claude/skills/build-calculator/SKILL.md')),
 }
 VERIFIER = dict(agent='review-verify', model='opus', budget=3.0)
@@ -189,11 +192,33 @@ def parse_result(code, stdout, stderr):
     return dict(status='ok', reason='', data=data, cost=cost)
 
 
+def usage_limit(r):
+    """Does this failed run's error read as a usage limit? Tolerant (agent-review/25, decision 4): "limit" together with
+    "usage" or "reset". A cost cap is "incomplete", not "failed", and a sign-in error is never a limit."""
+    text = r['reason']
+    return (r['status'] == 'failed' and not text.startswith('not signed in')
+            and bool(re.search(r'limit', text, re.I)) and bool(re.search(r'usage|reset', text, re.I)))
+
+
+def run_lens(spec, run):
+    """(result, model that gave it, the first model's limit message or None). `run(spec)` is one claude run. A run
+    stopped by its model's usage limit is run once more on spec['fallback'], with everything else the same; that
+    second result stands, failed or not. Cost and seconds count both runs."""
+    first = run(spec)
+    if not spec.get('fallback') or not usage_limit(first):
+        return first, spec['model'], None
+    second = run(dict(spec, model=spec['fallback']))
+    return (dict(second, cost=first['cost'] + second['cost'], seconds=first['seconds'] + second['seconds']),
+            spec['fallback'], first['reason'])
+
+
 def base_argv(exe, spec, meta, body, tools, schema, add_dirs, settings):
     argv = [exe, '-p', '--model', spec['model'], '--tools', tools, '--append-system-prompt', body,
             '--json-schema', json.dumps(schema), '--output-format', 'json', '--max-budget-usd', f'{spec["budget"]:g}',
             '--no-session-persistence', '--strict-mcp-config', '--disable-slash-commands',
             '--setting-sources', 'local', '--settings', json.dumps(settings), '--permission-mode', 'dontAsk']
+    if spec.get('effort'):
+        argv += ['--effort', spec['effort']]
     for d in add_dirs:
         argv += ['--add-dir', d]
     return argv
@@ -327,14 +352,21 @@ def counts(rep):
     return c
 
 
+def fell_back(r):
+    """'Fable limit' for a run that fell back because of that model's usage limit, else ''."""
+    return f'{r["limited"].capitalize()} limit' if r.get('limited') else ''
+
+
 def headline(rep):
+    fb = ''.join(f'; {verify.LENS_NAMES[r["lens"]]} ran on {r["model"].capitalize()}, {fell_back(r)} reached'
+                 for r in rep['runs'] if fell_back(r))
     if rep['failed']:
-        return f'review failed: {rep["failed"]}'
+        return f'review failed: {rep["failed"]}{fb}'
     c = counts(rep)
     s = f'{c["unsettled"]} unsettled, {c["confirmed"]} confirmed, {c["waived"]} waived, {c["disproven"]} disproven'
     bad = [f'{verify.LENS_NAMES.get(r["lens"], r["lens"])} {r["status"]}' for r in rep['runs'] if r['status'] != 'ok'
            and r['status'] != 'not needed']
-    return s + (f' ({"; ".join(bad)})' if bad else '')
+    return s + (f' ({"; ".join(bad)})' if bad else '') + fb
 
 
 def summary_line(rep):
@@ -448,7 +480,8 @@ def render(rep, link):
     for r in rep['runs']:
         name = 'Verifier' if r['lens'] == 'verify' else verify.LENS_NAMES[r['lens']]
         status = r['status'] + (f': {r["reason"]}' if r.get('reason') else '')
-        L.append(f'| {name} | {r["model"]} | {status} | {r.get("findings", "")} | {r["cost"]:.2f} | {r["seconds"]} | '
+        model = r['model'] + (f' ({fell_back(r)} reached)' if fell_back(r) else '')
+        L.append(f'| {name} | {model} | {status} | {r.get("findings", "")} | {r["cost"]:.2f} | {r["seconds"]} | '
                  f'{r.get("brief", "")} |')
     L.append(f'| Total | | | | {sum(r["cost"] for r in rep["runs"]):.2f} | | |')
     if rep.get('notes'):
@@ -481,7 +514,9 @@ LOG_HEAD = ['# Agent review: review log', '',
 
 def log_row(rep):
     c = counts(rep)
-    lenses = ', '.join(rep['lenses']) + (f' ({headline(rep)})' if run_problems(rep) else '')
+    ran = {r['lens']: r['model'] + (f', {fell_back(r)}' if fell_back(r) else '') for r in rep['runs']}
+    lenses = ', '.join(f'{i} ({ran[i]})' if i == 'modeling' and i in ran else i for i in rep['lenses'])
+    lenses += (f' ({headline(rep)})' if run_problems(rep) else '')
     return (f'| {rep["ticket"]} | {rep["when"][:10]} | {rep["commit"][:7]} | {lenses} | {c["confirmed"] + c["waived"]} | '
             f'{c["disproven"]} | {c["unsettled"]} | ? | ? |')
 
@@ -629,23 +664,31 @@ def review(owner_asked=False):
         def one(lens):
             spec = LENSES[lens]
             meta, body, source = agent_file(spec['agent'], ctx['mb'])
-            argv = base_argv(exe, spec, meta, body, READ_TOOLS, FINDINGS_SCHEMA, [inp], {'permissions': {
-                'allow': ['Read', 'Grep', 'Glob']}})
-            return lens, spec, source, run_claude(argv, prompt_for(lens, paths, changed, spec['rules']), tree, clean_env())
+            prompt = prompt_for(lens, paths, changed, spec['rules'])
+
+            def run(sp):
+                argv = base_argv(exe, sp, meta, body, READ_TOOLS, FINDINGS_SCHEMA, [inp], {'permissions': {
+                    'allow': ['Read', 'Grep', 'Glob']}})
+                return run_claude(argv, prompt, tree, clean_env())
+            return (lens, spec, source, *run_lens(spec, run))
 
         with concurrent.futures.ThreadPoolExecutor(len(lens_ids)) as pool:
             results = list(pool.map(one, lens_ids))
         kept = []
-        for lens, spec, source, r in results:
+        for lens, spec, source, r, model, limit in results:
             found = (r['data'] or {}).get('findings') if r['status'] == 'ok' else None
             k, d = screen(lens, found or [], roots)
             kept += k
             rep['dropped'] += d
-            rep['runs'].append(dict(lens=lens, model=spec['model'], status=r['status'], reason=r['reason'],
+            rep['runs'].append(dict(lens=lens, model=model, status=r['status'], reason=r['reason'],
                                     findings=len(found) if found is not None else '', cost=r['cost'],
                                     seconds=r['seconds'], brief=source))
-        if all(r['status'] == 'failed' for _, _, _, r in results):
-            reasons = sorted({r['reason'] for _, _, _, r in results})
+            if limit:
+                rep['runs'][-1]['limited'] = spec['model']
+                rep['notes'].append(f'{verify.LENS_NAMES[lens]} ran on {model}: the {spec["model"]} run stopped at its '
+                                    f'usage limit. Its message: {limit}')
+        if all(r['status'] == 'failed' for _, _, _, r, _, _ in results):
+            reasons = sorted({r['reason'] for _, _, _, r, _, _ in results})
             rep['failed'] = '; '.join(reasons)
         rep['findings'] = dedupe(kept)
         if rep['findings']:
@@ -864,6 +907,43 @@ def self_test():
     check('an answer that says budget is not a cost cap', parse_result(0, said, '')['status'] == 'ok')
     multi = json.dumps(dict(type='result', subtype='error_during_execution', is_error=True, result='a\nb | c'))
     check('reasons are one line without pipes', parse_result(1, multi, '')['reason'] == 'a b / c', parse_result(1, multi, ''))
+    # a model at its usage limit (agent-review/25). These messages follow the texts in Claude Code 2.1.332, not a captured
+    # run: pin the real one here the first time a report's Notes show it.
+    err = lambda text: json.dumps(dict(type='result', subtype='success', is_error=True, total_cost_usd=0.1, result=text))
+    limit = parse_result(1, err("You've hit your Fable limit · resets 3pm"), '')
+    limits = [('limit and reset', limit, True),
+              ('usage limit', parse_result(1, err('Claude AI USAGE LIMIT reached|1765800000'), ''), True),
+              ('a limit without usage or reset', parse_result(1, err('Prompt is over the context limit'), ''), False),
+              ('cost cap', parse_result(1, cap, ''), False), ('not signed in', parse_result(1, nolog, ''), False),
+              ('sign-in error that names a usage limit',
+               parse_result(1, err('OAuth token expired; usage limit unknown'), ''), False),
+              ('other failure', parse_result(1, multi, ''), False), ('ok', parse_result(0, ok, ''), False)]
+    for name, r, want in limits:
+        check(f'usage limit: {name}', usage_limit(r) == want, r)
+    good = dict(parse_result(0, ok, ''), seconds=5)
+
+    def lens_run(lens, *results):
+        left, models = [dict(dict(seconds=5), **r) for r in results], []
+
+        def run(sp):
+            models.append((sp['model'], sp.get('effort'), sp['budget']))
+            return left.pop(0)
+        return (*run_lens(LENSES[lens], run), models)
+    r, model, msg, models = lens_run('modeling', limit, good)
+    check('fallback: a usage limit runs the lens again on opus, same cap and effort', (r['status'], model, models)
+          == ('ok', 'opus', [('fable', 'medium', 5.0), ('opus', 'medium', 5.0)]) and 'Fable limit' in msg, (model, models))
+    check('fallback: cost and seconds count both runs', abs(r['cost'] - 0.5) < 1e-9 and r['seconds'] == 10, r)
+    for name, first, _ in limits[2:]:
+        got = lens_run('modeling', first)
+        check(f'no fallback: {name}', got[1:] == ('fable', None, [('fable', 'medium', 5.0)]), got)
+    got = lens_run('modeling', limit, parse_result(1, multi, ''))
+    check("fallback: its own failure is reported as failed", got[0]['status'] == 'failed' and got[0]['reason'] == 'a b / c'
+          and len(got[3]) == 2, got)
+    check('fallback: only once', len(lens_run('modeling', limit, limit)[3]) == 2)
+    check('no fallback for a lens without one', lens_run('scope', limit)[1:] == ('sonnet', None, [('sonnet', None, 2.0)]))
+    argv = {k: base_argv('c', sp, {}, 'b', READ_TOOLS, {}, [], {}) for k, sp in [*LENSES.items(), ('verify', VERIFIER)]}
+    check('effort: medium for modeling, the default for the rest', [k for k, a in argv.items() if '--effort' in a]
+          == ['modeling'] and argv['modeling'][argv['modeling'].index('--effort') + 1] == 'medium', argv['modeling'])
     # lenses from the changed paths (decision 15)
     tiers = [(['site/calc/py/tables.json'], ['scope', 'port', 'modeling']), (['tools/stat_weights.py'], ['scope', 'port', 'modeling']),
              (['addon/ForeverToolset/Model/Engine.lua', 'README.md'], ['scope', 'port', 'modeling']),
@@ -907,6 +987,16 @@ def self_test():
     check('log appends other tickets', update_log(log2, dict(rep2, ticket='x/02')).count('\n| x/0') == 2)
     rep3 = dict(rep, failed='not signed in', findings=[], runs=[])
     check('failed review headline', headline(rep3) == 'review failed: not signed in', headline(rep3))
+    mrun = dict(lens='modeling', model='fable', status='ok', reason='', findings=0, cost=1.0, seconds=9, brief='merge-base')
+    rep4 = dict(rep, lenses=['scope', 'modeling'], findings=[], runs=[rep['runs'][0], mrun])
+    check('log names the modeling model', '| scope, modeling (fable) |' in log_row(rep4), log_row(rep4))
+    check('no fallback, no mark', 'limit' not in headline(rep4) and '| fable | ok |' in render(rep4, 'r.md'), headline(rep4))
+    rep5 = dict(rep4, runs=[rep['runs'][0], dict(mrun, model='opus', limited='fable')])
+    check('log marks the fallback', '| scope, modeling (opus, Fable limit) |' in log_row(rep5), log_row(rep5))
+    check('report marks the fallback', '| Modeling rules and regressions | opus (Fable limit reached) | ok |'
+          in render(rep5, 'r.md') and headline(rep5).endswith('; Modeling rules and regressions ran on Opus, Fable limit '
+                                                              'reached'), headline(rep5))
+    check('a completed fallback does not block', blocks(rep5) == [], blocks(rep5))
     # blocking (agent-review/17)
     con = lambda **k: dict(dict(id='F1', lenses=['scope'], claim='c', verdict='confirmed'), **k)
     okruns = [dict(lens='scope', status='ok'), dict(lens='verify', status='ok')]
