@@ -109,7 +109,8 @@ def paladin(s, oath=False, infusion=False):
     # 15 s. With a Holy Shock every 10 s it is up unless the last 1.5 casts all failed to crit. Flash of Light crits are left out.
     infusion = infusion and hs_on and bool(T('Infusion of Light'))
     inf_up = 1 - (1 - min(1.0, c + bl)) ** 1.5 if infusion else 0.0
-    hl_ct = 2.5 - 0.5 * T('Infusion of Light', 0) * inf_up                    # Holy Light's average cast time
+    # Holy Light's average cast time: that share of the time goes to fast casts, the rest to 2.5 s ones, so average the casts per second
+    hl_ct = 1 / (inf_up / (2.5 - 0.5 * T('Infusion of Light', 0)) + (1 - inf_up) / 2.5)
     lv_cost = 1072 * Rc("Light's Vigil")                                      # mana 584/800/1072: Wowhead Forever's 730/1000/1340 less 20% (Blizzard, Dec 15)
     sp = [
         spell('Holy Light', (1609 * Ra('Holy Light') + 0.714 * H + o_hl) * hl_m, hl_ct, 660 * Rc('Holy Light'), crit=c, cm=cm, mana_back=illum * 660 * Rc('Holy Light')),

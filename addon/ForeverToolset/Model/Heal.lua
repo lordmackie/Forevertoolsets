@@ -112,7 +112,8 @@ function H.paladin(s, oath, infusion)
   infusion = (infusion or false) and hs_on == 1 and truthy(T("Infusion of Light"))
   local inf_up = 0.0
   if infusion then inf_up = 1 - (1 - min(1.0, c + bl)) ^ 1.5 end
-  local hl_ct = 2.5 - 0.5 * T("Infusion of Light", 0) * inf_up              -- Holy Light's average cast time
+  -- Holy Light's average cast time: that share of the time goes to fast casts, the rest to 2.5 s ones, so average the casts per second
+  local hl_ct = 1 / (inf_up / (2.5 - 0.5 * T("Infusion of Light", 0)) + (1 - inf_up) / 2.5)
   local lv_cost = 1072 * Rc("Light's Vigil")                                -- mana 584/800/1072: Wowhead Forever's 730/1000/1340 less 20% (Blizzard, Dec 15)
   local sp = {
     spell("Holy Light", (1609 * Ra("Holy Light") + 0.714 * Hp + o_hl) * hl_m, hl_ct, 660 * Rc("Holy Light"),
