@@ -187,7 +187,7 @@ function H.oom(s, key, mps, r, sp)
     regen = regen + occ * avg_cost * b2n(M.K("Omen of Clarity", "druid"))
   end
   if key == "restoration-shaman" then
-    if truthy(T("Mana Tide Totem")) then events[#events + 1] = { 0.0, 300.0, 290 * 4 * M.R("Mana Tide Totem", nil, nil, true) } end
+    if truthy(T("Mana Tide Totem")) then events[#events + 1] = { 0.0, 300.0, 362.5 * 4 * M.R("Mana Tide Totem", nil, nil, true) } end   -- 110/166/246/362.5 by rank every 3 s for 12 s (Wowhead Forever +25%, Blizzard, Dec 15)
     local cr = {}
     for i, x in ipairs(sp) do cr[i] = r[x.name] * min(1, x.crit) end
     local crit_rate = psum(cr)
@@ -263,23 +263,32 @@ function H.priest(s, disc, shield)
   return H.finish(s, sp), { litany = litany }
 end
 
-function H.shaman(s)
+-- riptide = true: the rotation keeps Riptide (talent) up on the tank, so Chain Heal always gets its bonus. SPECS tries
+-- both and keeps the better.
+function H.shaman(s, riptide)
   local T = M.Tget(s.tal); local Hp = s.H; local c = s.scrit + 0.01 * T("Tidal Mastery", 0)
   local spell, PARTY = H.spell, H.PARTY
   local pur = 1 + 0.02 * T("Purification", 0)
-  local tf = 1 - 0.01 * T("Tidal Focus", 0)
+  local pur_ct = 0.1 * T("Purification", 0)                                   -- Healing Wave and Chain Heal cast 0.1 s a rank faster (Blizzard, Dec 15)
+  local tf = 1 - 0.02 * T("Tidal Focus", 0)                                   -- healing spells cost 2% a rank less (Blizzard, Dec 15; was 1%)
+  riptide = (riptide or false) and truthy(T("Riptide"))
   local hw = (1642 * Ra("Healing Wave") + 0.857 * Hp) * (pur + 0.25 * (T("Healing Way", 0) / 3))
   local ch1 = (506 * Ra("Chain Heal") + 0.714 * Hp) * pur * b2n(Ra("Chain Heal") > 0)
   local sp = {
-    spell("Healing Wave", hw, 3.0 - 0.1 * T("Improved Healing Wave", 0), 620 * Rc("Healing Wave") * tf, { crit = c }),
+    spell("Healing Wave", hw, 3.0 - 0.1 * T("Improved Healing Wave", 0) - pur_ct, 620 * Rc("Healing Wave") * tf, { crit = c }),
     spell("Lesser Healing Wave", (841 * Ra("Lesser Healing Wave") + 0.429 * Hp) * pur * b2n(Ra("Lesser Healing Wave") > 0), 1.5,
       380 * Rc("Lesser Healing Wave") * tf, { crit = c }),
-    -- Chain Heal: +25% on the first target when Riptide is on it; no one else to jump to
-    spell("Chain Heal", ch1 * (1 + iff(truthy(T("Riptide")), 0.25, 0)), 2.5, 405 * Rc("Chain Heal") * tf, { crit = c }),
+    -- Chain Heal: +50% on the first target when Riptide is on it (Blizzard, Dec 15; was 25%); no one else to jump to
+    spell("Chain Heal", ch1 * (1 + iff(riptide, 0.5, 0)), 2.5 - pur_ct, 405 * Rc("Chain Heal") * tf, { crit = c }),
     spell("Nature's Swiftness Healing Wave", hw * b2n(T("Nature's Swiftness")), 0, 620 * Rc("Healing Wave") * tf, { cap = H.cap_cd(180), crit = c }),
   }
   if truthy(T("Riptide")) then
-    sp[#sp + 1] = spell("Riptide", (953 * Ra("Riptide", true) + 0.5 * Hp) * pur, 0, 230 * Rc("Riptide") * tf, { cap = 1 / 12, crit = c, hot = true })
+    -- Riptide (Blizzard, Dec 15): a tick on application, then 5 in 15 s, each with 20% of healing power; 8 s cooldown. 805
+    -- over 15 s at level 60 is the game files' amount (wowsims/forever); Wowhead's 953 is the rank's value at level 68.
+    -- Recast early, it only adds its first tick: the running ticks keep their pace (assumed).
+    local tick = (805 * Ra("Riptide", true) / 5 + 0.2 * Hp) * pur
+    sp[#sp + 1] = spell("Riptide", 6 * tick, 0, 230 * Rc("Riptide") * tf, { cap = 1 / 15, crit = c, hot = true, lo = iff(riptide, 1 / 15, 0.0) })
+    sp[#sp + 1] = spell("Riptide (refreshing early)", tick, 0, 230 * Rc("Riptide") * tf, { cap = 1 / 8 - 1 / 15, crit = c, hot = true })
   end
   -- Healing Stream Totem heals the whole party all fight: 11 + 2.2% healing every 2 s, +30% Restorative Totems
   local stream = b2n(Ra("Healing Stream Totem") > 0) * PARTY * (11 * Rc("Healing Stream Totem") + 0.022 * Hp) / 2
@@ -328,5 +337,5 @@ H.SPECS = { ["holy-paladin"] = { H.paladin, function(s) return H.paladin(s, true
     function(s) return H.paladin(s, false, true) end, function(s) return H.paladin(s, true, true) end },
   ["holy-priest"] = { function(s) return H.priest(s, false) end },
   ["discipline-priest"] = { function(s) return H.priest(s, true) end, function(s) return H.priest(s, true, true) end },
-  ["restoration-shaman"] = { H.shaman },
+  ["restoration-shaman"] = { H.shaman, function(s) return H.shaman(s, true) end },
   ["restoration-druid"] = { H.druid } }

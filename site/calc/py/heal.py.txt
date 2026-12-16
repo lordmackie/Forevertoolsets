@@ -171,21 +171,30 @@ def priest(s, disc, shield=False):
     return finish(s, sp), dict(litany=litany)
 
 
-def shaman(s):
+def shaman(s, riptide=False):
+    """riptide=True: the rotation keeps Riptide (talent) up on the tank, so Chain Heal always gets its bonus. SPECS tries
+    both and keeps the better."""
     T = s['tal'].get; H = s['H']; c = s['scrit'] + 0.01 * T('Tidal Mastery', 0)
     pur = 1 + 0.02 * T('Purification', 0)
-    tf = 1 - 0.01 * T('Tidal Focus', 0)
+    pur_ct = 0.1 * T('Purification', 0)                                       # Healing Wave and Chain Heal cast 0.1 s a rank faster (Blizzard, Dec 15)
+    tf = 1 - 0.02 * T('Tidal Focus', 0)                                       # healing spells cost 2% a rank less (Blizzard, Dec 15; was 1%)
+    riptide = riptide and bool(T('Riptide'))
     hw = (1642 * Ra('Healing Wave') + 0.857 * H) * (pur + 0.25 * (T('Healing Way', 0) / 3))
     ch1 = (506 * Ra('Chain Heal') + 0.714 * H) * pur * (Ra('Chain Heal') > 0)
     sp = [
-        spell('Healing Wave', hw, 3.0 - 0.1 * T('Improved Healing Wave', 0), 620 * Rc('Healing Wave') * tf, crit=c),
+        spell('Healing Wave', hw, 3.0 - 0.1 * T('Improved Healing Wave', 0) - pur_ct, 620 * Rc('Healing Wave') * tf, crit=c),
         spell('Lesser Healing Wave', (841 * Ra('Lesser Healing Wave') + 0.429 * H) * pur * (Ra('Lesser Healing Wave') > 0), 1.5, 380 * Rc('Lesser Healing Wave') * tf, crit=c),
-        # Chain Heal: 3 targets at 100/50/25%; +25% on the first target when Riptide is on it
-        spell('Chain Heal', ch1 * (1 + (0.25 if T('Riptide') else 0)), 2.5, 405 * Rc('Chain Heal') * tf, crit=c),   # no one else to jump to
+        # Chain Heal: 3 targets at 100/50/25%; +50% on the first target when Riptide is on it (Blizzard, Dec 15; was 25%)
+        spell('Chain Heal', ch1 * (1 + (0.5 if riptide else 0)), 2.5 - pur_ct, 405 * Rc('Chain Heal') * tf, crit=c),   # no one else to jump to
         spell("Nature's Swiftness Healing Wave", hw * bool(T("Nature's Swiftness")), 0, 620 * Rc('Healing Wave') * tf, cap=cap_cd(180), crit=c),
     ]
     if T('Riptide'):
-        sp.append(spell('Riptide', (953 * Ra('Riptide', True) + 0.5 * H) * pur, 0, 230 * Rc('Riptide') * tf, cap=1 / 12, crit=c, hot=True))
+        # Riptide (Blizzard, Dec 15): a tick on application, then 5 in 15 s, each with 20% of healing power; 8 s cooldown. 805
+        # over 15 s at level 60 is the game files' amount (wowsims/forever); Wowhead's 953 is the rank's value at level 68.
+        # Recast early, it only adds its first tick: the running ticks keep their pace (assumed).
+        tick = (805 * Ra('Riptide', True) / 5 + 0.2 * H) * pur
+        sp.append(spell('Riptide', 6 * tick, 0, 230 * Rc('Riptide') * tf, cap=1 / 15, crit=c, hot=True, lo=(1 / 15 if riptide else 0.0)))
+        sp.append(spell('Riptide (refreshing early)', tick, 0, 230 * Rc('Riptide') * tf, cap=1 / 8 - 1 / 15, crit=c, hot=True))
     # Healing Stream Totem (water) heals the whole party all fight: 11 + 2.2% healing every 2 s, +30% Restorative Totems
     stream = (Ra('Healing Stream Totem') > 0) * PARTY * (11 * Rc('Healing Stream Totem') + 0.022 * H) / 2 * (1 + 0.1 * T('Restorative Totems', 0)) * pur * (1 + c * 0.5)
     return finish(s, sp), dict(passive_hps=('Healing Stream Totem', stream), passive_mps=80 * Rc('Healing Stream Totem') * (Ra('Healing Stream Totem') > 0) * (1 - 0.05 * T('Totemic Focus', 0)) / 300)
@@ -259,7 +268,7 @@ def oom(s, key, mps, r, sp):
         occ = 1 / (10 + 1 / max(casts * 2 * max(ct, 1.5) / 60, 1e-9))          # 2 procs a minute by cast time, 10 s cooldown
         regen += occ * avg_cost * A.K('Omen of Clarity', 'druid')              # Omen of Clarity from level 20
     if key == 'restoration-shaman':
-        if T('Mana Tide Totem'): events.append((0.0, 300.0, 290 * 4 * A.R('Mana Tide Totem', talent=True)))   # Mana Tide Totem: 290 every 3 s for 12 s
+        if T('Mana Tide Totem'): events.append((0.0, 300.0, 362.5 * 4 * A.R('Mana Tide Totem', talent=True)))   # Mana Tide Totem: 110/166/246/362.5 by rank every 3 s for 12 s (Wowhead Forever +25%, Blizzard, Dec 15)
         crit_rate = sum(r[x['name']] * min(1, x['crit']) for x in sp)
         regen += min(crit_rate, 1 / 6) * 0.02 * s['mana'] * bool(T('Water Shield'))                     # Water Shield: one globe every few seconds
     t, dt = 0.0, 0.5
@@ -278,7 +287,7 @@ def oom(s, key, mps, r, sp):
 SPECS = {'holy-paladin': [paladin, lambda s: paladin(s, oath=True), lambda s: paladin(s, infusion=True), lambda s: paladin(s, oath=True, infusion=True)],
          'holy-priest': lambda s: priest(s, False),
          'discipline-priest': [lambda s: priest(s, True), lambda s: priest(s, True, shield=True)],
-         'restoration-shaman': shaman, 'restoration-druid': druid}
+         'restoration-shaman': [shaman, lambda s: shaman(s, riptide=True)], 'restoration-druid': druid}
 
 
 def run():

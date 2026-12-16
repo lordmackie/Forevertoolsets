@@ -412,6 +412,12 @@ local function regen_frac(cls, T, hunter)
   return 0.0
 end
 
+-- Mana from one Mana Tide Totem (talent): 4 ticks of 110 / 166.25 / 246.25 / 362.5 by rank (Wowhead Forever's 88 / 133 /
+-- 197 / 290, +25% in Blizzard's Dec 15 hotfix)
+function M.mana_tide(T)
+  return 362.5 * 4 * M.R("Mana Tide Totem", nil, "shaman", true) * b2n(T("Mana Tide Totem"))
+end
+
 function M.mana_limit(key, s, dps, mps, haste, extra_time)
   local cls, T = s.cls, M.Tget(s.tal)
   local base, rg = M.BASE_MANA[cls] * M.lin(), M.REGEN[cls]
@@ -430,7 +436,7 @@ function M.mana_limit(key, s, dps, mps, haste, extra_time)
   end
   if cls == "Druid" and M.K("Innervate", "druid") then avail = avail + tick * (5 - frac) * 20 * M.cdfrac(360) end
   if cls == "Shaman" then
-    avail = avail + (352 * M.cdfrac(300) * b2n(T("Mana Tide Totem")) + 0.02 * pool * FIGHT / 6 * b2n(T("Water Shield")))
+    avail = avail + (M.mana_tide(T) * M.cdfrac(300) + 0.02 * pool * FIGHT / 6 * b2n(T("Water Shield")))
   end
   if cls == "Warlock" and need > avail and M.K("Life Tap", "warlock") then
     local tap = (430 + s.spirit) * (1 + 0.1 * T("Improved Life Tap", 0))
@@ -463,7 +469,7 @@ function M.mana_budget(key, s, haste)
   end
   if cls == "Druid" and M.K("Innervate", "druid") then avail = avail + tick * (5 - frac) * 20 * M.cdfrac(360) end
   if cls == "Shaman" then
-    avail = avail + (352 * M.cdfrac(300) * b2n(T("Mana Tide Totem")) + 0.02 * pool * FIGHT / 6 * b2n(T("Water Shield")))
+    avail = avail + (M.mana_tide(T) * M.cdfrac(300) + 0.02 * pool * FIGHT / 6 * b2n(T("Water Shield")))
   end
   if cls == "Warlock" then
     local hp = M.base_health("Warlock", M.LV) + M.stamina_health(s.stamina)

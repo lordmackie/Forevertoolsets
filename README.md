@@ -98,6 +98,7 @@ Builds a character the way you would in game and works out what it does: **DPS f
 - **Healers:** healing per second, casting non-stop on one target, and how long until they run out of mana.
   - A Holy Paladin with Infusion of Light casts Holy Shock on cooldown when that heals more. Its crits make Holy Light up to 1 second faster for 15 seconds, so the result counts the share of the fight that is up.
   - A Priest's Power Word: Shield adds up its bonuses (Improved Power Word: Shield, Twin Disciplines, Power Infusion). Spiritual Healing raises the amount healed, so it doesn't raise the Shield. Penance's healing adds up Spiritual Healing and Twin Disciplines the same way.
+  - A Restoration Shaman's Riptide is one heal over time on one target: six ticks per 15 seconds, and casting it again early adds only one more tick. Chain Heal gets Riptide's bonus only in a rotation that keeps Riptide up. Mana Tide Totem gives the mana of the rank you have at your level.
   - Mental Agility makes a Priest's Smite, Holy Fire and instant spells 3 / 7 / 10% cheaper, as its tooltip says, and combines with Shadowform's half cost by multiplying. Shadow Word: Death gets no discount: the game files leave it out.
 - **Your character sheet:** your unbuffed stats, like the in-game sheet with buffs off, next to the stats the model actually uses (your own buffs, forms, target debuffs and fight averages).
 
