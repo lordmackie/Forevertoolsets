@@ -1491,7 +1491,7 @@ def priest(key, tname):
     smite = (176.5 * R('Smite') + 0.714 * sp_h) * h_mult * spell_mult(t, hit_h, h_c)[0]
     smite_dr = ('priest', 'Smite', 176.5, 0.714 * sp_h, h_mult * spell_mult(t, hit_h, h_c)[0], LV)
     hf = (220 * R('Holy Fire') + 0.857 * sp_h) * h_mult * spell_mult(t, hit_h, h_c)[0] + (75 * R('Holy Fire') + 0.165 * sp_h) * h_mult * spell_mult(t, hit_h, h_c)[0]
-    pen = 3 * (92 * R('Penance', talent=True) + 0.229 * sp_h) * h_mult * spell_mult(t, hit_h, h_c)[0]
+    pen = 3 * (92 * R('Penance', talent=True) + 0.19 * sp_h) * h_mult * spell_mult(t, hit_h, h_c)[0]     # 0.19 a bolt: the game files (wowsims/forever)
     nova = (194.5 * R('Holy Nova', talent=True) + 0.107 * sp_h) * (1 if (T('Holy Nova') or R('Holy Nova', 'avail')) else 0) * (h_mult + twin) * spell_mult(t, hit_h, h_c)[0]
     if shadow:
         if n == 1:
