@@ -1007,6 +1007,12 @@ def mana_gem():
     return 0.0
 
 
+def mana_tide(T):
+    """Mana from one Mana Tide Totem (talent): 4 ticks of 110 / 166.25 / 246.25 / 362.5 by rank (Wowhead Forever's 88 / 133 /
+    197 / 290, +25% in Blizzard's Dec 15 hotfix)."""
+    return 362.5 * 4 * R('Mana Tide Totem', cls='shaman', talent=True) * bool(T('Mana Tide Totem'))
+
+
 def mana_limit(key, s, dps, mps, haste, extra_time=0.0):
     """Scale a caster's DPS by the mana it can afford over the fight. Returns (dps, note)."""
     cls, T = s['cls'], s['tal'].get
@@ -1026,7 +1032,7 @@ def mana_limit(key, s, dps, mps, haste, extra_time=0.0):
     if cls == 'Druid' and K('Innervate', 'druid'):
         avail += tick * (5 - frac) * 20 * cdfrac(360)             # Innervate (level 40, 6 min cooldown): +400% for 20 s
     if cls == 'Shaman':
-        avail += 352 * cdfrac(300) * bool(T('Mana Tide Totem')) + 0.02 * pool * FIGHT / 6 * bool(T('Water Shield'))                              # Mana Tide Totem, Water Shield (about one globe per 6 s)
+        avail += mana_tide(T) * cdfrac(300) + 0.02 * pool * FIGHT / 6 * bool(T('Water Shield'))                              # Mana Tide Totem, Water Shield (about one globe per 6 s)
     if cls == 'Warlock' and need > avail and K('Life Tap', 'warlock'):      # Life Tap pays the rest with health and GCDs
         tap = (430 + s['spirit']) * (1 + 0.1 * T('Improved Life Tap', 0))
         taps = (need - avail) / tap
@@ -1060,7 +1066,7 @@ def mana_budget(key, s, haste):
         avail += mana_gem() * cdfrac(120)                        # mana gem (Agate at 28 ... Ruby at 58), 2 min cooldown
         if K('Evocation', 'mage'): acts.append(('Evocation', tick * 16 * 8, 8.0, cdfrac(480) / FIGHT, 0.0))   # 8 min cooldown
     if cls == 'Druid' and K('Innervate', 'druid'): avail += tick * (5 - frac) * 20 * cdfrac(360)   # Innervate (level 40, 6 min cd)
-    if cls == 'Shaman': avail += 352 * cdfrac(300) * bool(T('Mana Tide Totem')) + 0.02 * pool * FIGHT / 6 * bool(T('Water Shield'))   # Mana Tide, Water Shield
+    if cls == 'Shaman': avail += mana_tide(T) * cdfrac(300) + 0.02 * pool * FIGHT / 6 * bool(T('Water Shield'))   # Mana Tide, Water Shield
     if cls == 'Warlock':
         # Life Tap: (430 + Spirit) health into mana (+20% mana with Improved Life Tap). No heals from others: the Warlock may
         # spend health down to 10% of its maximum, plus Demon Armor's regeneration and its own healing spells.
@@ -1491,7 +1497,7 @@ def priest(key, tname):
     smite = (176.5 * R('Smite') + 0.714 * sp_h) * h_mult * spell_mult(t, hit_h, h_c)[0]
     smite_dr = ('priest', 'Smite', 176.5, 0.714 * sp_h, h_mult * spell_mult(t, hit_h, h_c)[0], LV)
     hf = (220 * R('Holy Fire') + 0.857 * sp_h) * h_mult * spell_mult(t, hit_h, h_c)[0] + (75 * R('Holy Fire') + 0.165 * sp_h) * h_mult * spell_mult(t, hit_h, h_c)[0]
-    pen = 3 * (92 * R('Penance', talent=True) + 0.229 * sp_h) * h_mult * spell_mult(t, hit_h, h_c)[0]
+    pen = 3 * (92 * R('Penance', talent=True) + 0.19 * sp_h) * h_mult * spell_mult(t, hit_h, h_c)[0]     # 0.19 a bolt: the game files (wowsims/forever)
     nova = (194.5 * R('Holy Nova', talent=True) + 0.107 * sp_h) * (1 if (T('Holy Nova') or R('Holy Nova', 'avail')) else 0) * (h_mult + twin) * spell_mult(t, hit_h, h_c)[0]
     if shadow:
         if n == 1:

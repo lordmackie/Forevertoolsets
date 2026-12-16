@@ -67,7 +67,7 @@ local function priest(key, tname)
   local smite = (176.5 * R("Smite") + 0.714 * sp_h) * h_mult * sm_h
   local smite_dr = { "priest", "Smite", 176.5, 0.714 * sp_h, h_mult * sm_h, M.LV }
   local hf = (220 * R("Holy Fire") + 0.857 * sp_h) * h_mult * sm_h + (75 * R("Holy Fire") + 0.165 * sp_h) * h_mult * sm_h
-  local pen = 3 * (92 * R("Penance", nil, nil, true) + 0.229 * sp_h) * h_mult * sm_h
+  local pen = 3 * (92 * R("Penance", nil, nil, true) + 0.19 * sp_h) * h_mult * sm_h     -- 0.19 a bolt: the game files (wowsims/forever)
   local nova = (194.5 * R("Holy Nova", nil, nil, true) + 0.107 * sp_h) * iff(truthy(T("Holy Nova")) or truthy(R("Holy Nova", "avail")), 1, 0)
     * (h_mult + twin) * sm_h
   local ent

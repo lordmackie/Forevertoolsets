@@ -87,37 +87,48 @@ function H.finish(s, sp)
 end
 
 -- oath = true: Oath of Light (talent) sits on the tank for the whole fight (it lasts an hour), so Holy Light, Flash of
--- Light and Holy Shock get its flat bonus and Boundless Light gives nothing. SPECS tries both and keeps the better.
-function H.paladin(s, oath)
+-- Light and Holy Shock get its flat bonus and Boundless Light gives nothing.
+-- infusion = true: Holy Shock is cast on cooldown, and its crits keep Infusion of Light (talent) up for part of the fight.
+-- SPECS tries every combination and keeps the best.
+function H.paladin(s, oath, infusion)
   local T = M.Tget(s.tal); local Hp = s.H; local c = s.scrit
   local spell = H.spell
   local hl_m = 1 + 0.04 * T("Healing Light", 0)
   local cm = 1 + 0.5 * (1 + 0.1 * T("Holy Power", 0))
-  local illum = 0.1 * T("Illumination", 0)
+  local illum = 0.14 * T("Illumination", 0)                                  -- 70% at 5/5 (Blizzard, Dec 15; was 50%)
   oath = (oath or false) and truthy(T("Oath of Light"))
-  -- Oath of Light bonuses at 60 after Blizzard's Dec 7 "+50%" (notes over Wowhead, whose tooltip shows 0): Flash of Light
-  -- 175 and Holy Shock 345 from Blizzard's Dec 15 post ("current" values); Holy Light 600 is an estimate (third-party
-  -- 400 x 1.5) until the in-game tooltip is read. Assumed to scale with level below 60 (lin()), also an estimate.
+  -- Oath of Light bonuses at 60 (notes over Wowhead, whose tooltip shows 0): Holy Shock 600 and Flash of Light 350 from
+  -- Blizzard's Dec 15 hotfix (were 345 and 175); Holy Light 600 from the game files (wowsims/forever), which also give
+  -- each bonus as a fixed amount per level, so lin(). It costs no mana (Dec 15).
   local o_hl, o_fl, o_hs = 0, 0, 0
-  if oath then o_hl, o_fl, o_hs = 600 * M.lin(), 175 * M.lin(), 345 * M.lin() end
+  if oath then o_hl, o_fl, o_hs = 600 * M.lin(), 350 * M.lin(), 600 * M.lin() end
   local hs_on = b2n(T("Holy Shock"))
-  local hs_heal = (384 * Ra("Holy Shock (heal)", true) + 0.429 * Hp + o_hs) * hl_m * hs_on   -- heal ranks 137/187/276/384 (Wowhead Forever, after Dec 7's +20%)
+  local hs_heal = (768 * Ra("Holy Shock (heal)", true) + 0.429 * Hp + o_hs) * hl_m * hs_on   -- heal ranks 274/374/552/768: Wowhead Forever's 137/187/276/384 doubled (Blizzard, Dec 15)
   local hs_cost = 325 * Rc("Holy Shock") * (1 - 0.02 * T("Benediction", 0))
   local lv = (720 * Ra("Light's Vigil", true) + 0.143 * Hp) * b2n(T("Light's Vigil")) * hs_on
   local bl = iff(oath, 0, 0.15 * T("Boundless Light", 0))                  -- Holy Shock crit on allies without the Oath
+  -- Infusion of Light (Blizzard, Dec 15: no charges): a Holy Shock crit makes every Holy Light cast 0.5 s a rank faster for
+  -- 15 s. With a Holy Shock every 10 s it is up unless the last 1.5 casts all failed to crit. Flash of Light crits are left out.
+  infusion = (infusion or false) and hs_on == 1 and truthy(T("Infusion of Light"))
+  local inf_up = 0.0
+  if infusion then inf_up = 1 - (1 - min(1.0, c + bl)) ^ 1.5 end
+  -- Holy Light's average cast time: that share of the time goes to fast casts, the rest to 2.5 s ones, so average the casts per second
+  local hl_ct = 1 / (inf_up / (2.5 - 0.5 * T("Infusion of Light", 0)) + (1 - inf_up) / 2.5)
+  local lv_cost = 1072 * Rc("Light's Vigil")                                -- mana 584/800/1072: Wowhead Forever's 730/1000/1340 less 20% (Blizzard, Dec 15)
   local sp = {
-    spell("Holy Light", (1609 * Ra("Holy Light") + 0.714 * Hp + o_hl) * hl_m, 2.5, 660 * Rc("Holy Light"),
+    spell("Holy Light", (1609 * Ra("Holy Light") + 0.714 * Hp + o_hl) * hl_m, hl_ct, 660 * Rc("Holy Light"),
       { crit = c, cm = cm, mana_back = illum * 660 * Rc("Holy Light") }),
     spell("Flash of Light", (316 * Ra("Flash of Light") + 0.429 * Hp + o_fl) * hl_m * b2n(Ra("Flash of Light") > 0), 1.5, 140 * Rc("Flash of Light"),
       { crit = c, cm = cm, mana_back = illum * 140 * Rc("Flash of Light") }),
-    spell("Holy Shock", hs_heal, 0, hs_cost, { cap = 1 / 10, crit = c + bl, cm = cm, mana_back = illum * 325 * Rc("Holy Shock") }),
-    spell("Light's Vigil + Holy Shock", 0, 1.5 + 1.5, 1340 * Rc("Light's Vigil") + hs_cost, { cap = 1 / 6, crit = c + bl, cm = cm,
-      mana_back = illum * (1340 * Rc("Light's Vigil") + 325 * Rc("Holy Shock")), extra = {} }),
-    spell("Divine Favor (crit Holy Light)", (1609 * Ra("Holy Light") + 0.714 * Hp + o_hl) * hl_m * b2n(T("Divine Favor")), 2.5,
+    spell("Holy Shock", hs_heal, 0, hs_cost, { cap = 1 / 10, crit = c + bl, cm = cm, mana_back = illum * 325 * Rc("Holy Shock"),
+      lo = iff(infusion, 1 / 10, 0.0) }),
+    spell("Light's Vigil + Holy Shock", 0, 1.5 + 1.5, lv_cost + hs_cost, { cap = 1 / 6, crit = c + bl, cm = cm,
+      mana_back = illum * (lv_cost + 325 * Rc("Holy Shock")), extra = {} }),
+    spell("Divine Favor (crit Holy Light)", (1609 * Ra("Holy Light") + 0.714 * Hp + o_hl) * hl_m * b2n(T("Divine Favor")), hl_ct,
       660 * Rc("Holy Light") + 0.04 * H.BASE_MANA.Paladin * M.lin(), { cap = H.cap_cd(120), crit = 1.0, cm = cm, mana_back = illum * 660 * Rc("Holy Light") }),
   }
   local vig = sp[4]; vig.heal = (hs_heal + H.PARTY * lv) * b2n(T("Light's Vigil"))
-  return H.finish(s, sp), { infusion = T("Infusion of Light", 0) }
+  return H.finish(s, sp), {}
 end
 
 -- most healing per second within cast time and cooldowns (linear program)
@@ -177,7 +188,7 @@ function H.oom(s, key, mps, r, sp)
     regen = regen + occ * avg_cost * b2n(M.K("Omen of Clarity", "druid"))
   end
   if key == "restoration-shaman" then
-    if truthy(T("Mana Tide Totem")) then events[#events + 1] = { 0.0, 300.0, 290 * 4 * M.R("Mana Tide Totem", nil, nil, true) } end
+    if truthy(T("Mana Tide Totem")) then events[#events + 1] = { 0.0, 300.0, 362.5 * 4 * M.R("Mana Tide Totem", nil, nil, true) } end   -- 110/166/246/362.5 by rank every 3 s for 12 s (Wowhead Forever +25%, Blizzard, Dec 15)
     local cr = {}
     for i, x in ipairs(sp) do cr[i] = r[x.name] * min(1, x.crit) end
     local crit_rate = psum(cr)
@@ -201,11 +212,11 @@ function H.priest(s, disc, shield)
   shield = shield or false
   local T = M.Tget(s.tal); local Hp = s.H; local c = s.scrit + 0.01 * T("Holy Specialization", 0)
   local spell, PARTY = H.spell, H.PARTY
-  local pi = 0.2 * M.up(15, 180) * b2n(T("Power Infusion"))                  -- spell healing +20% for 15 s
+  local pi = 0.2 * M.up(15, 180) * b2n(T("Power Infusion"))                  -- spell healing +20% for 15 s; always on the Priest too (Blizzard, live Dec 15)
   local sh = 1 + ({ 0, 0.03, 0.07, 0.10 })[T("Spiritual Healing", 0) + 1] + pi   -- amount healed +3 / 7 / 10% (Forever tooltip)
   local inst = 0.01 * T("Twin Disciplines", 0)                                -- instant heals +5%
   -- Power Word: Shield adds its bonuses (stacking rule): Improved PW:S +7 / 14 / 20% (Forever tooltip), Twin Disciplines
-  -- (instant) and Power Infusion (Blizzard's Dec 15 post). Spiritual Healing raises the amount healed, not an absorb.
+  -- (instant) and Power Infusion (Blizzard, live Dec 15). Spiritual Healing raises the amount healed, not an absorb.
   local pws_m = 1 + ({ 0, 0.07, 0.14, 0.20 })[T("Improved Power Word: Shield", 0) + 1] + inst + pi
   local imp = 1 - 0.05 * T("Improved Healing", 0)                             -- Heal, Greater Heal, Penance, PoM -15%
   local ma = 1 - ({ 0, 0.03, 0.07, 0.10 })[T("Mental Agility", 0) + 1]         -- instant spells cost 3 / 7 / 10% less (Forever tooltip)
@@ -231,8 +242,8 @@ function H.priest(s, disc, shield)
       { targets = PARTY, crit = c, extra = { absorb_on_crit = da * (664 + 0.286 * Hp) * sh * PARTY * 1.5 } }),
     spell("Power Word: Shield", (950 * Ra("Power Word: Shield") + 0.1 * Hp) * b2n(Ra("Power Word: Shield") > 0)
       * pws_m, 0,
-      500 * Rc("Power Word: Shield") * ma * iff(soul, 0.85, 1), { cap = iff(soul, PARTY / 15, min(1 / 4, PARTY / 15)), crit = 0.0,
-      lo = iff(shield, PARTY / 15, 0.0) }),                                   -- Weakened Soul: once per target per 15 s
+      500 * Rc("Power Word: Shield") * ma * iff(soul, 0.4, 1), { cap = iff(soul, PARTY / 15, min(1 / 4, PARTY / 15)), crit = 0.0,
+      lo = iff(shield, PARTY / 15, 0.0) }),                                   -- Weakened Soul: once per target per 15 s. Soul Warding: 60% cheaper (Blizzard, Dec 15; was 15%)
     spell("Inner Focus (free crit Greater Heal)", gh * b2n(T("Inner Focus")), 3.0 - df, 0, { cap = H.cap_cd(180), crit = c + rh + 0.25,
       extra = { absorb_on_crit = da * gh * 1.5 } }),
   }
@@ -244,30 +255,41 @@ function H.priest(s, disc, shield)
       { cap = 1 / 10, targets = 1, crit = c, extra = { absorb_on_crit = da * (413 + 0.429 * Hp) * (sh + inst) * 1.5 } })
   end
   if truthy(T("Penance")) then
-    local pen = (425 * Ra("Penance", true) + 0.19 * Hp) * sh
+    -- a bolt: heal ranks 268/418/558/850, Wowhead Forever's 134/209/279/425 doubled (Blizzard, Dec 15). Twin Disciplines
+    -- adds to Spiritual Healing on it (wowsims/forever's measurements of live logs)
+    local pen = (850 * Ra("Penance (heal)", true) + 0.19 * Hp) * (sh + inst)
     sp[#sp + 1] = spell("Penance", pen, 2.0, 385 * Rc("Penance") * imp, { cap = 1 / 12, targets = 3, crit = c + rh,
       extra = { absorb_on_crit = da * pen * 3 * 1.5 } })
   end
   return H.finish(s, sp), { litany = litany }
 end
 
-function H.shaman(s)
+-- riptide = true: the rotation keeps Riptide (talent) up on the tank, so Chain Heal always gets its bonus. SPECS tries
+-- both and keeps the better.
+function H.shaman(s, riptide)
   local T = M.Tget(s.tal); local Hp = s.H; local c = s.scrit + 0.01 * T("Tidal Mastery", 0)
   local spell, PARTY = H.spell, H.PARTY
   local pur = 1 + 0.02 * T("Purification", 0)
-  local tf = 1 - 0.01 * T("Tidal Focus", 0)
+  local pur_ct = 0.1 * T("Purification", 0)                                   -- Healing Wave and Chain Heal cast 0.1 s a rank faster (Blizzard, Dec 15)
+  local tf = 1 - 0.02 * T("Tidal Focus", 0)                                   -- healing spells cost 2% a rank less (Blizzard, Dec 15; was 1%)
+  riptide = (riptide or false) and truthy(T("Riptide"))
   local hw = (1642 * Ra("Healing Wave") + 0.857 * Hp) * (pur + 0.25 * (T("Healing Way", 0) / 3))
-  local ch1 = (506 * Ra("Chain Heal") + 0.714 * Hp) * pur * b2n(Ra("Chain Heal") > 0)
+  local ch1 = (506 * Ra("Chain Heal") + 0.714 * Hp) * b2n(Ra("Chain Heal") > 0)
   local sp = {
-    spell("Healing Wave", hw, 3.0 - 0.1 * T("Improved Healing Wave", 0), 620 * Rc("Healing Wave") * tf, { crit = c }),
+    spell("Healing Wave", hw, 3.0 - 0.1 * T("Improved Healing Wave", 0) - pur_ct, 620 * Rc("Healing Wave") * tf, { crit = c }),
     spell("Lesser Healing Wave", (841 * Ra("Lesser Healing Wave") + 0.429 * Hp) * pur * b2n(Ra("Lesser Healing Wave") > 0), 1.5,
       380 * Rc("Lesser Healing Wave") * tf, { crit = c }),
-    -- Chain Heal: +25% on the first target when Riptide is on it; no one else to jump to
-    spell("Chain Heal", ch1 * (1 + iff(truthy(T("Riptide")), 0.25, 0)), 2.5, 405 * Rc("Chain Heal") * tf, { crit = c }),
+    -- Chain Heal: +50% on the first target when Riptide is on it (Blizzard, Dec 15; was 25%), added to Purification; no one else to jump to
+    spell("Chain Heal", ch1 * (pur + iff(riptide, 0.5, 0)), 2.5 - pur_ct, 405 * Rc("Chain Heal") * tf, { crit = c }),
     spell("Nature's Swiftness Healing Wave", hw * b2n(T("Nature's Swiftness")), 0, 620 * Rc("Healing Wave") * tf, { cap = H.cap_cd(180), crit = c }),
   }
   if truthy(T("Riptide")) then
-    sp[#sp + 1] = spell("Riptide", (953 * Ra("Riptide", true) + 0.5 * Hp) * pur, 0, 230 * Rc("Riptide") * tf, { cap = 1 / 12, crit = c, hot = true })
+    -- Riptide (Blizzard, Dec 15): a tick on application, then 5 in 15 s, each with 20% of healing power; 8 s cooldown. 805
+    -- over 15 s at level 60 is the game files' amount (wowsims/forever); Wowhead's 953 is the rank's value at level 68.
+    -- Recast early, it only adds its first tick: the running ticks keep their pace (assumed).
+    local tick = (805 * Ra("Riptide", true) / 5 + 0.2 * Hp) * pur
+    sp[#sp + 1] = spell("Riptide", 6 * tick, 0, 230 * Rc("Riptide") * tf, { cap = 1 / 15, crit = c, hot = true, lo = iff(riptide, 1 / 15, 0.0) })
+    sp[#sp + 1] = spell("Riptide (refreshing early)", tick, 0, 230 * Rc("Riptide") * tf, { cap = 1 / 8 - 1 / 15, crit = c, hot = true })
   end
   -- Healing Stream Totem heals the whole party all fight: 11 + 2.2% healing every 2 s, +30% Restorative Totems
   local stream = b2n(Ra("Healing Stream Totem") > 0) * PARTY * (11 * Rc("Healing Stream Totem") + 0.022 * Hp) / 2
@@ -312,8 +334,9 @@ function H.druid(s)
 end
 
 -- key -> list of spec functions (Python: a function or a list of them)
-H.SPECS = { ["holy-paladin"] = { H.paladin, function(s) return H.paladin(s, true) end },
+H.SPECS = { ["holy-paladin"] = { H.paladin, function(s) return H.paladin(s, true) end,
+    function(s) return H.paladin(s, false, true) end, function(s) return H.paladin(s, true, true) end },
   ["holy-priest"] = { function(s) return H.priest(s, false) end },
   ["discipline-priest"] = { function(s) return H.priest(s, true) end, function(s) return H.priest(s, true, true) end },
-  ["restoration-shaman"] = { H.shaman },
+  ["restoration-shaman"] = { H.shaman, function(s) return H.shaman(s, true) end },
   ["restoration-druid"] = { H.druid } }
