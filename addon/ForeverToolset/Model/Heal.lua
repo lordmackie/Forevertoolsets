@@ -274,13 +274,13 @@ function H.shaman(s, riptide)
   local tf = 1 - 0.02 * T("Tidal Focus", 0)                                   -- healing spells cost 2% a rank less (Blizzard, Dec 15; was 1%)
   riptide = (riptide or false) and truthy(T("Riptide"))
   local hw = (1642 * Ra("Healing Wave") + 0.857 * Hp) * (pur + 0.25 * (T("Healing Way", 0) / 3))
-  local ch1 = (506 * Ra("Chain Heal") + 0.714 * Hp) * pur * b2n(Ra("Chain Heal") > 0)
+  local ch1 = (506 * Ra("Chain Heal") + 0.714 * Hp) * b2n(Ra("Chain Heal") > 0)
   local sp = {
     spell("Healing Wave", hw, 3.0 - 0.1 * T("Improved Healing Wave", 0) - pur_ct, 620 * Rc("Healing Wave") * tf, { crit = c }),
     spell("Lesser Healing Wave", (841 * Ra("Lesser Healing Wave") + 0.429 * Hp) * pur * b2n(Ra("Lesser Healing Wave") > 0), 1.5,
       380 * Rc("Lesser Healing Wave") * tf, { crit = c }),
-    -- Chain Heal: +50% on the first target when Riptide is on it (Blizzard, Dec 15; was 25%); no one else to jump to
-    spell("Chain Heal", ch1 * (1 + iff(riptide, 0.5, 0)), 2.5 - pur_ct, 405 * Rc("Chain Heal") * tf, { crit = c }),
+    -- Chain Heal: +50% on the first target when Riptide is on it (Blizzard, Dec 15; was 25%), added to Purification; no one else to jump to
+    spell("Chain Heal", ch1 * (pur + iff(riptide, 0.5, 0)), 2.5 - pur_ct, 405 * Rc("Chain Heal") * tf, { crit = c }),
     spell("Nature's Swiftness Healing Wave", hw * b2n(T("Nature's Swiftness")), 0, 620 * Rc("Healing Wave") * tf, { cap = H.cap_cd(180), crit = c }),
   }
   if truthy(T("Riptide")) then
